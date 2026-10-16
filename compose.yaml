@@ -1,0 +1,134 @@
+name: wayline-ts
+
+x-env-files: &env-files
+  - ${WAYLINE_ENV_FILE:-.env.compose}
+
+x-wayline-service: &wayline-service
+  image: back-wayline-ts:${APP_VERSION}
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 10s
+  networks:
+    - internal
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 20
+  start_period: 5s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    env_file: *env-files
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    restart: unless-stopped
+    networks:
+      - internal
+
+  user:
+    <<: *wayline-service
+    command: ["/app/user.mjs"]
+    env_file: *env-files
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_SCHEMA: user
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key.pem
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+    secrets:
+      - source: jwt_private_key
+        target: jwt_private_key.pem
+
+  hub:
+    <<: *wayline-service
+    command: ["/app/hub.mjs"]
+    env_file: *env-files
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+
+  ai:
+    <<: *wayline-service
+    command: ["/app/ai.mjs"]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+
+  gateway:
+    <<: *wayline-service
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/app/gateway.mjs"]
+    env_file: *env-files
+    environment:
+      USER_SERVICE_URL: http://user:8080
+      HUB_SERVICE_URL: http://hub:8080
+      AI_SERVICE_URL: http://ai:8080
+      VERSION: ${APP_VERSION}
+    depends_on:
+      user:
+        condition: service_healthy
+      hub:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+    ports:
+      - "${GATEWAY_PORT}:8080"
+
+volumes:
+  postgres-data:
+
+networks:
+  internal:
+    name: ${COMPOSE_NETWORK}
+    driver: bridge
+
+secrets:
+  jwt_private_key:
+    file: ./secrets/jwt_private_key.pem
