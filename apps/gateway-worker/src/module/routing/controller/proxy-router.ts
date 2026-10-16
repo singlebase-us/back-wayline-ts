@@ -1,0 +1,97 @@
+import { internalHeaders } from "@wayline/contracts";
+import { Hono } from "hono";
+import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudflare/bindings";
+import type { GatewayEnvironment } from "../../../platform/http/context";
+import type { GatewayErrorBody } from "../app/gateway-error-dto";
+import { gatewayErrors } from "../domain/errors";
+import type { GatewayErrorStatus, GatewayRoutingError } from "../domain/errors";
+import type { RouteResolver } from "../domain/route";
+import type { RouteTarget } from "../domain/route";
+
+export type ResolveUpstream = (env: GatewayBindings, target: RouteTarget) => ServiceBinding;
+
+export function createProxyRouter(
+  resolver: RouteResolver,
+  resolveUpstream: ResolveUpstream,
+): Hono<GatewayEnvironment> {
+  const router = new Hono<GatewayEnvironment>();
+  router.all("/", (c) => gatewayError(c, gatewayErrors.rootForbidden));
+  router.all("*", async (c) => {
+    const sourceUrl = new URL(c.req.url);
+    const route = resolver.resolve(sourceUrl.pathname);
+    if (!route) return gatewayError(c, gatewayErrors.routeNotFound);
+
+    const upstreamUrl = new URL(route.upstreamPath, `https://${route.target}.internal`);
+    upstreamUrl.search = sourceUrl.search;
+    const headers = trustedHeaders(c.req.raw.headers, c.get("principal"));
+    const timeoutSignal = AbortSignal.timeout(positiveInteger(c.env.UPSTREAM_TIMEOUT_MS, 30_000));
+    const requestInit: RequestInit = {
+      method: c.req.method,
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.any([c.req.raw.signal, timeoutSignal]),
+    };
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      requestInit.body = c.req.raw.body;
+    }
+    try {
+      return await resolveUpstream(c.env, route.target).fetch(
+        new Request(upstreamUrl, requestInit),
+      );
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          message: "service binding request failed",
+          target: route.target,
+          request_id: c.get("requestId"),
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return gatewayError(
+        c,
+        timeoutSignal.aborted ? gatewayErrors.upstreamTimeout : gatewayErrors.upstreamUnavailable,
+      );
+    }
+  });
+  return router;
+}
+
+function trustedHeaders(
+  source: Headers,
+  principal: GatewayEnvironment["Variables"]["principal"],
+): Headers {
+  const headers = new Headers(source);
+  headers.delete("Authorization");
+  headers.delete(internalHeaders.userId);
+  headers.delete(internalHeaders.adminId);
+  headers.delete(internalHeaders.tenantId);
+  if (principal?.actorType === "user") headers.set(internalHeaders.userId, principal.id);
+  if (principal?.actorType === "admin") headers.set(internalHeaders.adminId, principal.id);
+  return headers;
+}
+
+function gatewayError(
+  c: {
+    get(key: "requestId"): string;
+    json(body: GatewayErrorBody, status: GatewayErrorStatus): Response;
+  },
+  error: GatewayRoutingError,
+): Response {
+  return c.json(
+    {
+      error: {
+        code: error.code,
+        message: error.publicMessage,
+        request_id: c.get("requestId"),
+      },
+    },
+    error.status,
+  );
+}
+
+function positiveInteger(input: string | undefined, fallback: number): number {
+  if (input === undefined) return fallback;
+  const value = Number.parseInt(input, 10);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
