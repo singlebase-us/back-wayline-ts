@@ -1,0 +1,102 @@
+import eslint from "@eslint/js";
+import tseslint from "typescript-eslint";
+
+export default tseslint.config(
+  {
+    ignores: [
+      "**/dist/**",
+      "docker-dist/**",
+      "**/coverage/**",
+      "**/node_modules/**",
+      "eslint.config.mjs",
+    ],
+  },
+  eslint.configs.recommended,
+  ...tseslint.configs.recommendedTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: [
+            "apps/*-worker/src/docker.ts",
+            "apps/gateway-worker/src/platform/node/*.ts",
+            "scripts/*.mjs",
+          ],
+        },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/consistent-type-imports": "error",
+      "@typescript-eslint/no-import-type-side-effects": "error",
+      "@typescript-eslint/require-await": "off",
+    },
+  },
+  {
+    files: ["apps/*-worker/src/module/*/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "hono",
+                "pg",
+                "jose",
+                "bcryptjs",
+                "@wayline/platform",
+                "@wayline/platform/**",
+                "**/controller/**",
+                "**/infra/**",
+              ],
+              message:
+                "Domain modules may not depend on controllers, infrastructure, or frameworks.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/*-worker/src/module/*/service/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "hono",
+                "pg",
+                "jose",
+                "bcryptjs",
+                "@wayline/platform",
+                "@wayline/platform/**",
+                "**/controller/**",
+                "**/infra/**",
+              ],
+              message: "Application services may depend only on app and domain modules.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/*-worker/src/module/*/controller/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/infra/**"],
+              message: "Controllers may not depend on concrete infrastructure adapters.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+);

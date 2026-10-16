@@ -1,0 +1,17 @@
+{
+  "name": "@wayline/platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./http/middleware": "./src/http/middleware.ts",
+    "./http/response": "./src/http/response.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@wayline/contracts": "workspace:*",
+    "hono": "latest"
+  }
+}

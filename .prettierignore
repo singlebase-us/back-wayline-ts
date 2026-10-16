@@ -1,0 +1,6 @@
+**/.wrangler
+**/dist
+coverage
+docker-dist
+node_modules
+openapi

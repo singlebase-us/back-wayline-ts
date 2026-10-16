@@ -1,0 +1,37 @@
+{
+  "name": "back-wayline-ts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "api:generate": "node --import tsx scripts/generate-openapi.ts",
+    "api:check": "node --import tsx scripts/generate-openapi.ts --check",
+    "build": "pnpm --filter './apps/*' -r build",
+    "docker:build": "node scripts/build-docker.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm api:check && pnpm build && pnpm docker:build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit && pnpm -r --if-present typecheck"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@eslint/js": "latest",
+    "@types/node": "latest",
+    "esbuild": "latest",
+    "eslint": "latest",
+    "prettier": "latest",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "latest",
+    "tsx": "latest",
+    "vitest": "latest",
+    "wrangler": "latest",
+    "yaml": "latest"
+  }
+}

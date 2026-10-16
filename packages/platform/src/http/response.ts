@@ -1,0 +1,50 @@
+import type { Context } from "hono";
+
+export interface SuccessBody<T> {
+  code: 0;
+  message: "ok";
+  data?: T;
+}
+
+export interface ErrorBody {
+  code: number;
+  message: string;
+}
+
+export interface CodedError extends Error {
+  readonly code: number;
+  readonly status: 400 | 401 | 403 | 404 | 409 | 500 | 503;
+  readonly publicMessage: string;
+}
+
+export function success<T>(c: Context, data: T, status: 200 | 201 = 200): Response {
+  const body: SuccessBody<T> = { code: 0, message: "ok", data };
+  return c.json(body, status);
+}
+
+export function errorResponse(c: Context, error: unknown): Response {
+  if (isCodedError(error)) {
+    const body: ErrorBody = { code: error.code, message: error.publicMessage };
+    return c.json(body, error.status);
+  }
+  console.error(
+    JSON.stringify({
+      level: "error",
+      message: "unhandled request error",
+      request_id: c.get("requestId") as string | undefined,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+  const body: ErrorBody = { code: 500000, message: "service error" };
+  return c.json(body, 500);
+}
+
+function isCodedError(error: unknown): error is CodedError {
+  if (!(error instanceof Error)) return false;
+  const candidate = error as Partial<CodedError>;
+  return (
+    typeof candidate.code === "number" &&
+    typeof candidate.status === "number" &&
+    typeof candidate.publicMessage === "string"
+  );
+}
