@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "./create-admin.ts",
+    "../src/platform/bootstrap/create-admin-app.ts",
+    "../src/platform/database/**/*.ts",
+    "../src/module/user/**/*.ts"
+  ]
+}
