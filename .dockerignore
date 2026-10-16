@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.compose.example
+**/.wrangler
+**/dist
+coverage
+docker-dist
+node_modules
+secrets
+*.log
