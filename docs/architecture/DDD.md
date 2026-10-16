@@ -1,0 +1,73 @@
+# DDD 分层约定
+
+每个 Worker 使用同一目录语法：
+
+```text
+src/
+├── index.ts
+├── module/
+│   └── <domain-name>/
+│       ├── domain/
+│       ├── app/
+│       ├── service/
+│       ├── controller/
+│       └── infra/
+└── platform/
+    ├── bootstrap/
+    ├── database/
+    ├── cloudflare/
+    └── http/
+```
+
+没有职责的目录不创建空壳。例如 Hub Organization 暂无已确认的 HTTP 用例，因此当前只有
+`domain` 与 `infra`；AI 暂无已确认业务领域，因此只有 Health module。
+
+## 各层职责
+
+| 目录         | 职责                                              | 可以依赖                            |
+| ------------ | ------------------------------------------------- | ----------------------------------- |
+| `domain`     | Entity、Value、领域错误、port interface           | 同一 domain                         |
+| `app`        | 输入输出 DTO、用例所需契约                        | domain                              |
+| `service`    | 用例编排与业务规则                                | app、domain                         |
+| `controller` | Hono/Web 输入输出翻译                             | service、app、domain、platform HTTP |
+| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter | domain、必要的 app contract         |
+| `platform`   | Worker bootstrap、数据库连接、运行时装配          | 所有 module 的公开 interface        |
+| `index.ts`   | Cloudflare Worker 入口                            | platform bootstrap                  |
+
+## 固定依赖方向
+
+```text
+index
+  └─> platform/bootstrap
+        ├─> controller ─> service ─> app/domain
+        └─> infra ─────────────────> app/domain
+```
+
+禁止：
+
+- `domain → Hono / pg / Drizzle / jose / bcrypt / platform / controller / infra`
+- `service → Hono / pg / Drizzle / jose / bcrypt / controller / infra`
+- `controller → 具体 infra adapter`
+- 一个 Worker 深度导入另一个 Worker 的 `src/module` 或 `src/platform`
+
+ESLint 会检查最关键的 domain 反向依赖。测试跟随所属 module；跨 Worker 行为只能通过公开
+wire contract 或测试 fixture 验证。
+
+## 与原 Go 结构的对应关系
+
+| Go                                | TypeScript/Hono                   |
+| --------------------------------- | --------------------------------- |
+| `services/<name>/internal/module` | `apps/<name>-worker/src/module`   |
+| `internal/platform`               | `apps/<name>-worker/src/platform` |
+| `cmd/<name>/main.go`              | `src/index.ts`                    |
+| Gin controller/router             | Hono controller/router            |
+| domain Repository interface       | domain port interface             |
+| GORM/PostgreSQL repository        | infra Drizzle repository adapter  |
+| bootstrap application             | platform bootstrap                |
+
+## 数据库边界
+
+- `platform/database` 管理 `pg` 连接，并向 infra 提供 Drizzle database。
+- `module/*/infra` 定义 Drizzle table schema，并实现 domain Repository port。
+- Drizzle schema 只描述运行时查询所需的类型映射，不负责数据库迁移。
+- DDL 继续由 `migrations/<service>/*.sql` 管理；不引入 Drizzle Kit migration。
