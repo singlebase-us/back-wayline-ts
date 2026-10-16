@@ -1,0 +1,36 @@
+import { MockFetcher } from "@wayline/testing";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { describe, expect, it } from "vitest";
+import { ServiceBindingJwksVerifier } from "./service-binding-jwks-verifier";
+
+describe("gateway JWKS verification", () => {
+  it("verifies a valid RS256 user token from the JWKS adapter", async () => {
+    const { privateKey, publicKey } = await generateKeyPair("RS256", {
+      modulusLength: 2048,
+      extractable: true,
+    });
+    const publicJwk = {
+      ...(await exportJWK(publicKey)),
+      kid: "integration-key",
+      alg: "RS256",
+      use: "sig",
+    };
+    const token = await new SignJWT({ actor_type: "user" })
+      .setProtectedHeader({ alg: "RS256", kid: "integration-key" })
+      .setSubject("9f723f10-b43b-4a79-9a22-97c1de38cf27")
+      .setIssuer("wayline")
+      .setAudience("wayline-api")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    const verifier = new ServiceBindingJwksVerifier(
+      new MockFetcher(() => Response.json({ keys: [publicJwk] })),
+      { issuer: "wayline", audience: "wayline-api" },
+    );
+
+    await expect(verifier.verify(token)).resolves.toEqual({
+      id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
+      actorType: "user",
+    });
+  });
+});
