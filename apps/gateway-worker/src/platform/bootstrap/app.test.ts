@@ -1,0 +1,117 @@
+import { MockFetcher } from "@wayline/testing";
+import { describe, expect, it } from "vitest";
+import type { TokenVerifier } from "../../module/identity/domain/token-verifier";
+import { createGatewayApp, type GatewayBindings } from "./app";
+
+const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
+
+function testEnv(userService: MockFetcher): GatewayBindings {
+  return {
+    USER_SERVICE: userService,
+    HUB_SERVICE: new MockFetcher(() => new Response("hub")),
+    AI_SERVICE: new MockFetcher(() => new Response("ai")),
+    VERSION: "test",
+  };
+}
+
+describe("gateway worker", () => {
+  it("reports health without calling a downstream service", async () => {
+    const downstream = new MockFetcher(() => new Response("unexpected"));
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const response = await app.request("http://gateway/api/v1/health", {}, testEnv(downstream));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      code: 0,
+      message: "ok",
+      data: { status: "ok", service: "back-wayline-gateway", version: "test" },
+    });
+    expect(downstream.requests).toHaveLength(0);
+  });
+
+  it("strips the prefix and untrusted identity headers before forwarding", async () => {
+    const downstream = new MockFetcher((request) =>
+      Response.json({
+        path: new URL(request.url).pathname,
+        query: new URL(request.url).search,
+        userId: request.headers.get("X-User-ID"),
+        adminId: request.headers.get("X-Admin-ID"),
+        tenantId: request.headers.get("X-Tenant-ID"),
+        authorization: request.headers.get("Authorization"),
+      }),
+    );
+    const verifier: TokenVerifier = { verify: async () => ({ id: userId, actorType: "user" }) };
+    const app = createGatewayApp({ verifier });
+    const response = await app.request(
+      "http://gateway/user/api/v1/hub/me?source=web",
+      {
+        headers: {
+          Authorization: "Bearer valid-token",
+          "X-User-ID": "forged",
+          "X-Admin-ID": "forged",
+          "X-Tenant-ID": "forged",
+        },
+      },
+      testEnv(downstream),
+    );
+    expect(await response.json()).toEqual({
+      path: "/api/v1/hub/me",
+      query: "?source=web",
+      userId,
+      adminId: null,
+      tenantId: null,
+      authorization: null,
+    });
+  });
+
+  it("forwards an invalid token as an anonymous request", async () => {
+    const downstream = new MockFetcher((request) =>
+      Response.json({ userId: request.headers.get("X-User-ID") }),
+    );
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const response = await app.request(
+      "http://gateway/user/api/v1/hub/me",
+      { headers: { Authorization: "Bearer invalid", "X-User-ID": "forged" } },
+      testEnv(downstream),
+    );
+    expect(await response.json()).toEqual({ userId: null });
+  });
+
+  it("rejects root and unknown routes using the gateway error contract", async () => {
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const env = testEnv(new MockFetcher(() => new Response("unexpected")));
+    const root = await app.request("http://gateway/", {}, env);
+    const missing = await app.request("http://gateway/missing", {}, env);
+    expect(root.status).toBe(503);
+    expect(await root.json<{ error: { code: string } }>()).toMatchObject({
+      error: { code: "gateway_root_forbidden" },
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  it("preserves the upstream timeout error contract", async () => {
+    const downstream = new MockFetcher(
+      (request) =>
+        new Promise<Response>((_resolve, reject) => {
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              reject(new Error("request aborted"));
+            },
+            { once: true },
+          );
+        }),
+    );
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const env = { ...testEnv(downstream), UPSTREAM_TIMEOUT_MS: "1" };
+    const response = await app.request("http://gateway/user/healthz", {}, env);
+
+    expect(response.status).toBe(504);
+    expect(await response.json<{ error: { code: string } }>()).toMatchObject({
+      error: { code: "gateway_upstream_timeout" },
+    });
+  });
+});
+
+function rejectingVerifier(): TokenVerifier {
+  return { verify: () => Promise.reject(new Error("invalid token")) };
+}
