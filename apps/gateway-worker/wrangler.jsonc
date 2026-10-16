@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "back-wayline-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-16",
+  "observability": {
+    "enabled": true,
+  },
+  "vars": {
+    "VERSION": "0.1.0",
+    "JWT_ISSUER": "wayline",
+    "JWT_AUDIENCE": "wayline-api",
+    "JWKS_FETCH_TIMEOUT_MS": "3000",
+    "UPSTREAM_TIMEOUT_MS": "30000",
+  },
+  "services": [
+    {
+      "binding": "USER_SERVICE",
+      "service": "back-wayline-user",
+    },
+    {
+      "binding": "HUB_SERVICE",
+      "service": "back-wayline-hub",
+    },
+    {
+      "binding": "AI_SERVICE",
+      "service": "back-wayline-ai",
+    },
+  ],
+}
