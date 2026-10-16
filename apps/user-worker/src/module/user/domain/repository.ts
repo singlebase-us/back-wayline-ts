@@ -1,0 +1,10 @@
+import type { ActorType, User } from "./user";
+
+export interface UserRepository {
+  createHubUser(user: User): Promise<void>;
+  createAdminUser(user: User): Promise<void>;
+  findHubUserById(id: string): Promise<User | null>;
+  findHubUserByEmail(email: string): Promise<User | null>;
+  findAdminUserByEmail(email: string): Promise<User | null>;
+  recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;
+}
