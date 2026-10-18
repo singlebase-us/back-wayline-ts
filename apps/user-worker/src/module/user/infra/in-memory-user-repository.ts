@@ -22,6 +22,10 @@ export class InMemoryUserRepository implements UserRepository {
     return this.hubUsers.get(email.toLowerCase()) ?? null;
   }
 
+  async findAdminUserById(id: string): Promise<User | null> {
+    return [...this.adminUsers.values()].find((user) => user.id === id) ?? null;
+  }
+
   async findAdminUserByEmail(email: string): Promise<User | null> {
     return this.adminUsers.get(email.toLowerCase()) ?? null;
   }

@@ -42,7 +42,7 @@ describe("gateway worker", () => {
     const verifier: TokenVerifier = { verify: async () => ({ id: userId, actorType: "user" }) };
     const app = createGatewayApp({ verifier });
     const response = await app.request(
-      "http://gateway/user/api/v1/hub/me?source=web",
+      "http://gateway/user/api/v1/user/me?source=web",
       {
         headers: {
           Authorization: "Bearer valid-token",
@@ -54,7 +54,7 @@ describe("gateway worker", () => {
       testEnv(downstream),
     );
     expect(await response.json()).toEqual({
-      path: "/api/v1/hub/me",
+      path: "/api/v1/user/me",
       query: "?source=web",
       userId,
       adminId: null,
@@ -69,7 +69,7 @@ describe("gateway worker", () => {
     );
     const app = createGatewayApp({ verifier: rejectingVerifier() });
     const response = await app.request(
-      "http://gateway/user/api/v1/hub/me",
+      "http://gateway/user/api/v1/user/me",
       { headers: { Authorization: "Bearer invalid", "X-User-ID": "forged" } },
       testEnv(downstream),
     );

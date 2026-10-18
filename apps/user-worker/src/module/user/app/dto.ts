@@ -4,6 +4,12 @@ export interface RegisterHubUserRequest {
   password: string;
 }
 
+export interface CreateAdminUserRequest {
+  username: string;
+  email: string;
+  password: string;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;

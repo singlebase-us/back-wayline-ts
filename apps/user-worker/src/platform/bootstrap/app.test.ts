@@ -47,9 +47,28 @@ function fixture() {
 }
 
 describe("user worker", () => {
+  it("uses the user API namespace instead of the legacy hub namespace", async () => {
+    const { app } = fixture();
+    const legacyRegister = await app.request("http://user/api/v1/hub/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Alice",
+        email: "alice@example.com",
+        password: "password123",
+      }),
+    });
+    const legacyLogin = await app.request("http://user/api/v1/hub/login", { method: "POST" });
+    const legacyMe = await app.request("http://user/api/v1/hub/me");
+
+    expect(legacyRegister.status).toBe(404);
+    expect(legacyLogin.status).toBe(404);
+    expect(legacyMe.status).toBe(404);
+  });
+
   it("registers, normalizes and logs in a Hub user", async () => {
     const { app, repository, tokens } = fixture();
-    const response = await app.request("http://user/api/v1/hub/register", {
+    const response = await app.request("http://user/api/v1/user/register", {
       method: "POST",
       headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.8" },
       body: JSON.stringify({
@@ -86,6 +105,127 @@ describe("user worker", () => {
     expect(response.status).toBe(200);
     expect(tokens.lastActor).toBe("admin");
     expect(await response.json()).toMatchObject({ data: { user: { username: "Admin" } } });
+
+    const hubLoginWithAdminPassword = await app.request("http://user/api/v1/user/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "same@example.com", password: "admin-password" }),
+    });
+    expect(hubLoginWithAdminPassword.status).toBe(401);
+    expect(await hubLoginWithAdminPassword.json()).toEqual({
+      code: 410003,
+      message: "invalid email or password",
+    });
+  });
+
+  it("does not expose public Admin registration", async () => {
+    const { app } = fixture();
+    const response = await app.request("http://user/api/v1/admin/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Admin",
+        email: "admin@example.com",
+        password: "password123",
+      }),
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  it("allows an active Admin to create another Admin", async () => {
+    const { app, repository, tokens } = fixture();
+    await repository.createAdminUser({
+      ...user(knownId, "root@example.com", "root-password"),
+      username: "Root",
+    });
+
+    const created = await app.request("http://user/api/v1/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-ID": knownId },
+      body: JSON.stringify({
+        username: " Operator ",
+        email: " Operator@Example.COM ",
+        password: "operator-password",
+      }),
+    });
+
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({
+      code: 0,
+      message: "ok",
+      data: { username: "Operator", email: "operator@example.com" },
+    });
+
+    const login = await app.request("http://user/api/v1/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "operator@example.com",
+        password: "operator-password",
+      }),
+    });
+    expect(login.status).toBe(200);
+    expect(tokens.lastActor).toBe("admin");
+  });
+
+  it("rejects non-Admin callers when creating an Admin", async () => {
+    const { app, repository } = fixture();
+    await repository.createHubUser(user(knownId, "customer@example.com", "password123"));
+
+    const request = () => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Operator",
+        email: "operator@example.com",
+        password: "operator-password",
+      }),
+    });
+    const anonymous = await app.request("http://user/api/v1/admin/users", request());
+    const hubUser = await app.request("http://user/api/v1/admin/users", {
+      ...request(),
+      headers: {
+        ...request().headers,
+        "X-User-ID": knownId,
+      },
+    });
+    const hubUserIdInAdminHeader = await app.request("http://user/api/v1/admin/users", {
+      ...request(),
+      headers: {
+        ...request().headers,
+        "X-Admin-ID": knownId,
+      },
+    });
+
+    expect(anonymous.status).toBe(401);
+    expect(hubUser.status).toBe(401);
+    expect(hubUserIdInAdminHeader.status).toBe(401);
+    expect(await anonymous.json()).toEqual({
+      code: 410005,
+      message: "authentication required",
+    });
+  });
+
+  it("rejects a disabled Admin when creating an Admin", async () => {
+    const { app, repository } = fixture();
+    await repository.createAdminUser({
+      ...user(knownId, "disabled-admin@example.com", "password123"),
+      status: "disabled",
+    });
+
+    const response = await app.request("http://user/api/v1/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-ID": knownId },
+      body: JSON.stringify({
+        username: "Operator",
+        email: "operator@example.com",
+        password: "operator-password",
+      }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: 410004, message: "user is disabled" });
   });
 
   it("returns the current Hub user only from a trusted identity header", async () => {
@@ -94,7 +234,7 @@ describe("user worker", () => {
       ...user(knownId, "alice@example.com", "password123"),
       username: "Alice",
     });
-    const response = await app.request("http://user/api/v1/hub/me", {
+    const response = await app.request("http://user/api/v1/user/me", {
       headers: { "X-User-ID": knownId },
     });
     expect(response.status).toBe(200);
@@ -105,11 +245,24 @@ describe("user worker", () => {
     });
   });
 
+  it("does not accept an Admin identity as a Hub User identity", async () => {
+    const { app } = fixture();
+    const response = await app.request("http://user/api/v1/user/me", {
+      headers: { "X-Admin-ID": knownId },
+    });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      code: 410005,
+      message: "authentication required",
+    });
+  });
+
   it("preserves duplicate, invalid credential and unauthorized errors", async () => {
     const { app, repository } = fixture();
     await repository.createHubUser(user(knownId, "alice@example.com", "password123"));
 
-    const duplicate = await app.request("http://user/api/v1/hub/register", {
+    const duplicate = await app.request("http://user/api/v1/user/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -118,12 +271,12 @@ describe("user worker", () => {
         password: "password123",
       }),
     });
-    const wrongPassword = await app.request("http://user/api/v1/hub/login", {
+    const wrongPassword = await app.request("http://user/api/v1/user/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "alice@example.com", password: "wrong" }),
     });
-    const missingIdentity = await app.request("http://user/api/v1/hub/me");
+    const missingIdentity = await app.request("http://user/api/v1/user/me");
 
     expect(duplicate.status).toBe(409);
     expect(await duplicate.json()).toEqual({ code: 410002, message: "email already registered" });
@@ -141,7 +294,7 @@ describe("user worker", () => {
 
   it("maps OpenAPI request validation failures to the existing error contract", async () => {
     const { app } = fixture();
-    const response = await app.request("http://user/api/v1/hub/register", {
+    const response = await app.request("http://user/api/v1/user/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -166,7 +319,7 @@ describe("user worker", () => {
       status: "disabled",
     });
 
-    const response = await app.request("http://user/api/v1/hub/login", {
+    const response = await app.request("http://user/api/v1/user/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "disabled@example.com", password: "password123" }),

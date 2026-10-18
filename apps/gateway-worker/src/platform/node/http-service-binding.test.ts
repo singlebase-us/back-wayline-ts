@@ -16,7 +16,7 @@ describe("HttpServiceBinding", () => {
     const binding = new HttpServiceBinding("http://user:8080/base/");
 
     const response = await binding.fetch(
-      new Request("https://user.internal/api/v1/hub/login?source=docker", {
+      new Request("https://user.internal/api/v1/user/login?source=docker", {
         method: "POST",
         headers: { Authorization: "Bearer token" },
         body: "{}",
@@ -24,7 +24,7 @@ describe("HttpServiceBinding", () => {
     );
 
     expect(await response.json()).toEqual({
-      url: "http://user:8080/base/api/v1/hub/login?source=docker",
+      url: "http://user:8080/base/api/v1/user/login?source=docker",
       method: "POST",
       authorization: "Bearer token",
     });

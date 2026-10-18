@@ -1,4 +1,10 @@
-import type { AuthResponse, LoginRequest, RegisterHubUserRequest, UserResponse } from "../app/dto";
+import type {
+  AuthResponse,
+  CreateAdminUserRequest,
+  LoginRequest,
+  RegisterHubUserRequest,
+  UserResponse,
+} from "../app/dto";
 import { userErrors } from "../domain/errors";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { UserRepository } from "../domain/repository";
@@ -53,6 +59,19 @@ export class UserService {
     if (!user) throw userErrors.unauthorized;
     if (user.status !== "active") throw userErrors.userDisabled;
     return presentUser(user);
+  }
+
+  async createAdminUserByAdmin(
+    actorAdminId: string,
+    request: CreateAdminUserRequest,
+  ): Promise<UserResponse> {
+    if (!uuidPattern.test(actorAdminId.trim())) throw userErrors.unauthorized;
+    const actor = await this.repository.findAdminUserById(actorAdminId.trim());
+    if (!actor) throw userErrors.unauthorized;
+    if (actor.status !== "active") throw userErrors.userDisabled;
+    return presentUser(
+      await this.createAdminUser(request.username, request.email, request.password),
+    );
   }
 
   async createAdminUser(username: string, emailInput: string, password: string): Promise<User> {

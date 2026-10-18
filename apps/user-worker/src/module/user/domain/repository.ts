@@ -5,6 +5,7 @@ export interface UserRepository {
   createAdminUser(user: User): Promise<void>;
   findHubUserById(id: string): Promise<User | null>;
   findHubUserByEmail(email: string): Promise<User | null>;
+  findAdminUserById(id: string): Promise<User | null>;
   findAdminUserByEmail(email: string): Promise<User | null>;
   recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;
 }

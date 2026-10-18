@@ -34,6 +34,10 @@ export class PostgresUserRepository implements UserRepository {
     return await this.find(this.tables.hubUser, (table) => sql`lower(${table.email}) = ${email}`);
   }
 
+  async findAdminUserById(id: string): Promise<User | null> {
+    return await this.find(this.tables.adminUser, (table) => eq(table.id, id));
+  }
+
   async findAdminUserByEmail(email: string): Promise<User | null> {
     return await this.find(this.tables.adminUser, (table) => sql`lower(${table.email}) = ${email}`);
   }

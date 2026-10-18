@@ -165,6 +165,22 @@ components:
         - code
         - message
         - data
+    CreateAdminUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          example: Operator
+        email:
+          type: string
+          example: operator@wayline.example
+        password:
+          type: string
+          example: correct-horse-battery-staple
+      required:
+        - username
+        - email
+        - password
   parameters: {}
 paths:
   /healthz:
@@ -221,7 +237,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JWKS"
-  /api/v1/hub/register:
+  /api/v1/user/register:
     post:
       summary: 注册 Hub 用户
       tags:
@@ -246,7 +262,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /api/v1/hub/login:
+  /api/v1/user/login:
     post:
       summary: Hub 用户登录
       tags:
@@ -280,6 +296,7 @@ paths:
   /api/v1/admin/login:
     post:
       summary: 管理员登录
+      description: 管理员账号只能通过受控的内部流程创建，不提供公开注册接口。
       tags:
         - 身份认证
       requestBody:
@@ -308,9 +325,50 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /api/v1/hub/me:
+  /api/v1/admin/users:
+    post:
+      summary: 创建管理员账号
+      description: 仅允许已认证且状态为 active 的管理员创建其他管理员账号。
+      tags:
+        - 管理员
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        description: 管理员账号信息
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAdminUserRequest"
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSuccess"
+        "401":
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: 管理员已禁用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: 邮箱已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/user/me:
     get:
       summary: 获取当前 Hub 用户基本信息
+      description: 只接受 Gateway 注入的可信 X-User-ID；Admin 身份不能访问此接口。
       tags:
         - Hub 用户
       security:
