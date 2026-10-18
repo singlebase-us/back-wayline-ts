@@ -5,12 +5,12 @@ The User context owns Wayline credentials, authentication and the two deliberate
 ## Language
 
 **Hub User**:
-A person who signs in to use Hub capabilities. A Hub User is stored independently from every Admin User.
-_Avoid_: Customer, member, Supabase User
+A customer-side representative who signs in to use Hub capabilities. A Hub User is stored independently from every Admin User and never represents Wayline delivery staff.
+_Avoid_: Developer, operator, Admin User, Supabase User
 
 **Admin User**:
-An operator identity with a separate credential store and JWT actor type.
-_Avoid_: Hub User with a role, superuser
+An internally provisioned operator identity with a separate credential store and JWT actor type. It is not a Developer Profile and cannot be registered publicly.
+_Avoid_: Hub User with a role, Developer Profile, self-registered admin, superuser
 
 **Actor Type**:
 The JWT claim distinguishing a Hub User (`user`) from an Admin User (`admin`).

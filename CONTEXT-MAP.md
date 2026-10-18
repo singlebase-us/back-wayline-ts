@@ -5,7 +5,7 @@
 - [Gateway](./apps/gateway-worker/CONTEXT.md) — authenticates caller identity and routes traffic to an owning context.
 - [User](./apps/user-worker/CONTEXT.md) — owns Hub User and Admin User identities and credentials.
 - [Hub](./apps/hub-worker/CONTEXT.md) — owns organizations and future Hub collaboration concepts.
-- AI — reserved deployable context; no confirmed business language yet.
+- AI — reserved deployable context; excluded from the first MVP and has no confirmed business language yet.
 
 ## Relationships
 
