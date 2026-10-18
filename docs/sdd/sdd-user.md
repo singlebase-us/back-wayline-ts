@@ -1,0 +1,335 @@
+# User Worker 软件设计说明
+
+> 状态：MVP U4 已完成
+>
+> 版本：0.4
+>
+> 最后更新：2026-10-18
+>
+> 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
+
+## 1. 目标
+
+User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他后端服务所需的最小身份基础设施：
+
+- Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
+- Admin User 使用内部创建的账号登录；
+- 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
+- Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
+- 签发 RS256 Wayline JWT，并通过 JWKS 向 Gateway 发布公钥；
+- 提供存活与数据库就绪检查；
+- 同时支持 Cloudflare Worker 和 Docker 两种运行时。
+
+## 2. 非目标
+
+第一版不实现：
+
+- Admin User 公开注册或匿名创建；
+- Google OAuth 或其他第三方登录；
+- Developer Profile；
+- Organization、Membership 或任何 Hub 业务数据；
+- 管理后台或其他前端页面；
+- 刷新令牌、会话列表、主动令牌撤销和密码找回；
+- 用户资料编辑、密码修改和邮箱验证；
+- 对外直接暴露 User Worker。
+
+Developer Profile 属于 Hub 上下文，与 Admin User、Hub User 均不关联。
+
+## 3. 上下文与边界
+
+### 3.1 数据所有权
+
+User Worker 独占 `user` PostgreSQL Schema。其他服务不得直接读取或写入这些表。
+
+User Worker 拥有：
+
+- Hub User 身份、凭据和状态；
+- Admin User 身份、凭据和状态；
+- 外部身份绑定的预留模型；
+- 最近登录时间和 IP；
+- JWT 私钥使用和 JWKS 发布。
+
+User Worker 不拥有 Developer Profile 或组织角色。
+
+### 3.2 调用关系
+
+- 公网请求必须先经过 Gateway；
+- Gateway 从 User Worker 的私有 Service Binding 获取 JWKS；
+- Gateway 验证 JWT 后删除原始 `Authorization`，向下游注入 `X-User-ID` 或 `X-Admin-ID`；
+- User Worker 的 `/api/v1/user/me` 只接受 Gateway 注入的 `X-User-ID`；
+- User Worker 不根据请求体、邮箱或 Developer Profile 推导调用者身份。
+
+## 4. 领域模型
+
+### 4.1 Hub User
+
+客户方登录身份，字段包括：
+
+- `id: UUID`
+- `username: string`
+- `email: string`
+- `passwordHash: string | null`
+- `status: active | disabled`
+- `lastLoginAt: timestamptz | null`
+- `lastLoginIp: inet | null`
+- `createdAt: timestamptz`
+- `updatedAt: timestamptz`
+
+邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 为未来外部身份登录预留可空能力；第一版通过邮箱密码注册的账号必须写入密码哈希。
+
+### 4.2 Admin User
+
+Wayline 内部运营身份，字段与 Hub User 结构相同，但存储在独立表中：
+
+- 不提供公开注册接口；
+- 首个账号通过受保护的初始化命令创建，后续账号可由 active Admin User 通过内部 API 创建；
+- 邮箱只在 Admin User 集合内忽略大小写唯一；
+- 与同邮箱的 Hub User 仍是两个完全独立的身份。
+
+### 4.3 Actor Type
+
+JWT 中的 `actor_type` 只有：
+
+- `user`：Hub User；
+- `admin`：Admin User。
+
+Actor Type 是身份种类，不是 Organization Role。
+
+## 5. API 契约
+
+除 JWKS 外，成功响应统一为：
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {}
+}
+```
+
+错误响应统一为：
+
+```json
+{
+  "code": 410001,
+  "message": "invalid request"
+}
+```
+
+### 5.1 业务 API
+
+| 方法   | 路径                     | 调用方     | 说明                              |
+| ------ | ------------------------ | ---------- | --------------------------------- |
+| `POST` | `/api/v1/user/register`  | 匿名       | 注册 Hub User 并返回访问令牌      |
+| `POST` | `/api/v1/user/login`     | 匿名       | Hub User 登录                     |
+| `GET`  | `/api/v1/user/me`        | Hub User   | 根据可信 `X-User-ID` 返回本人资料 |
+| `POST` | `/api/v1/admin/login`    | 匿名       | Admin User 登录                   |
+| `POST` | `/api/v1/admin/users`    | Admin User | 创建新的 Admin User               |
+| `GET`  | `/.well-known/jwks.json` | Gateway    | 发布 JWT 验签公钥                 |
+
+明确不提供 `/api/v1/admin/register`。
+
+创建管理员接口只接受 Gateway 注入的可信 `X-Admin-ID`。调用者必须存在且状态为 active；Hub User、匿名调用者和 disabled Admin User 均无权创建管理员。
+
+### 5.2 运维 API
+
+| 方法  | 路径             | 说明                   |
+| ----- | ---------------- | ---------------------- |
+| `GET` | `/healthz`       | 进程存活，不访问数据库 |
+| `GET` | `/readyz`        | 检查数据库连接         |
+| `GET` | `/api/v1/health` | 服务状态兼容接口       |
+
+### 5.3 错误码
+
+| 错误码   | HTTP    | 含义                       |
+| -------- | ------- | -------------------------- |
+| `410001` | 400     | 请求格式或字段不合法       |
+| `410002` | 409     | 对应身份集合内邮箱已存在   |
+| `410003` | 401     | 邮箱或密码错误             |
+| `410004` | 403     | 用户已禁用                 |
+| `410005` | 401     | 缺少或无法识别可信身份     |
+| `500000` | 500/503 | 未处理服务错误或依赖不可用 |
+
+登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
+
+## 6. 认证流程
+
+### 6.1 注册
+
+1. 校验并规范化用户名、邮箱和密码；
+2. 使用 bcrypt 生成密码哈希；
+3. 创建 active Hub User；
+4. 记录登录时间和有效来源 IP；
+5. 签发 `actor_type=user` 的 JWT；
+6. 返回令牌和基础用户资料。
+
+### 6.2 登录
+
+1. 按调用端点选择 Hub User 或 Admin User 存储；
+2. 使用规范化邮箱查找身份；
+3. 验证密码，并在失败时统一返回 `410003`；
+4. 拒绝 disabled 身份；
+5. 记录登录时间和有效来源 IP；
+6. 签发与身份集合一致的 Actor Type。
+
+### 6.3 创建 Admin User
+
+1. 从可信 `X-Admin-ID` 读取调用者 ID；
+2. 在 Admin User 存储中按 ID 查找调用者；
+3. 不存在或身份头不合法时返回 `410005`；
+4. 调用者为 disabled 时返回 `410004`；
+5. 校验并规范化新管理员的用户名、邮箱和密码；
+6. 使用 bcrypt 生成密码哈希并创建 active Admin User；
+7. 返回新管理员基础资料，不为新管理员自动签发令牌。
+
+### 6.4 JWT
+
+- 算法：RS256；
+- Header：`alg`、`kid`；
+- Claims：`sub`、`actor_type`、`iss`、`aud`、`iat`、`exp`；
+- 私钥只从运行时 Secret 或只读 Secret 文件加载；
+- JWKS 只发布 RSA 公钥参数，不返回私钥信息。
+
+第一版不实现 refresh token 或服务端 session。账号禁用不会立即撤销已经签发的短期访问令牌，依赖访问令牌过期；这是后续安全能力而非本轮范围。
+
+## 7. 持久化设计
+
+SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责运行时类型映射。
+
+| 表                       | 用途                                        |
+| ------------------------ | ------------------------------------------- |
+| `user.hub_user`          | Hub User 身份和凭据                         |
+| `user.admin_user`        | Admin User 身份和凭据                       |
+| `user.hub_user_identity` | 后续 OAuth 身份绑定预留，第一版无运行时用例 |
+
+约束：
+
+- 两类用户各自维护大小写不敏感的邮箱唯一索引；
+- 用户状态限制为 `active` 或 `disabled`；
+- 外部身份的 `(provider, provider_subject)` 全局唯一；
+- 一个 Hub User 对同一 provider 最多绑定一次；
+- User Schema 不与 Hub Schema 建立外键。
+
+## 8. 代码结构
+
+遵循仓库 DDD 分层约定：
+
+```text
+apps/user-worker/
+├── scripts/create-admin.ts
+└── src/
+    ├── module/health/
+    ├── module/user/
+    │   ├── app/
+    │   ├── controller/
+    │   ├── domain/
+    │   ├── infra/
+    │   └── service/
+    └── platform/
+        ├── bootstrap/
+        └── database/
+```
+
+- domain 不依赖 Hono、Drizzle、bcrypt 或 jose；
+- controller 负责 HTTP、Zod 和 OpenAPI 翻译；
+- service 负责注册、登录和状态规则；
+- infra 负责 PostgreSQL、bcrypt 和 RS256；
+- platform 负责 Cloudflare/Docker 运行时装配。
+
+## 9. 配置
+
+| 配置                                           | 类型             | 说明                                       |
+| ---------------------------------------------- | ---------------- | ------------------------------------------ |
+| `DATABASE` / `DATABASE_URL`                    | Binding / URL    | Cloudflare Hyperdrive 或 Docker PostgreSQL |
+| `DATABASE_SCHEMA`                              | string           | 默认 `user`                                |
+| `JWT_PRIVATE_KEY_PEM` / `JWT_PRIVATE_KEY_FILE` | secret           | PKCS#8 RSA 私钥                            |
+| `JWT_KEY_ID`                                   | string           | JWKS key ID                                |
+| `JWT_ISSUER`                                   | string           | JWT issuer                                 |
+| `JWT_AUDIENCE`                                 | string           | JWT audience                               |
+| `JWT_ACCESS_TTL_SECONDS`                       | positive integer | 访问令牌有效期                             |
+| `BCRYPT_COST`                                  | positive integer | bcrypt cost                                |
+
+管理员初始化命令额外要求显式数据库写入确认变量，避免误连接真实数据库后写入。
+
+## 10. 测试策略
+
+必须覆盖：
+
+- Hub User 注册、输入规范化、自动登录；
+- Hub User 与 Admin User 同邮箱时仍保持身份隔离；
+- Admin 登录签发 `actor_type=admin`；
+- 不存在 Admin 公开注册 API；
+- 只有 active Admin User 可以创建新的 Admin User；
+- `X-Admin-ID` 不能代替 `X-User-ID` 访问 Hub User 本人接口；
+- 重复邮箱、错误密码、禁用身份和非法输入；
+- JWT 可由自身 JWKS 验证，且 issuer/audience/actor type 正确；
+- Drizzle Schema 与 migration 的表和关键列一致；
+- 健康检查和数据库就绪检查；
+- OpenAPI 静态产物与代码一致；
+- TypeScript、Lint、测试、构建通过。
+
+不在单元测试中连接真实 Cloudflare 或远端 PostgreSQL。
+
+## 11. 实施计划与状态
+
+| 迭代 | 内容                                                | 状态   |
+| ---- | --------------------------------------------------- | ------ |
+| U0   | 对照 PRD 审计现有身份、JWT、数据库和运行时实现      | 已完成 |
+| U1   | 固化 Admin 无公开注册、身份存储隔离和可信身份头测试 | 已完成 |
+| U2   | 校验并更新 User OpenAPI 静态产物                    | 已完成 |
+| U3   | 运行 User Worker 类型检查、测试、Lint 和构建        | 已完成 |
+| U4   | 增加由 active Admin User 创建管理员的受保护 API     | 已完成 |
+
+## 12. 当前实现审计
+
+截至 2026-10-18：
+
+- 注册、两类登录、Hub User `me`、JWKS、健康检查均已实现；
+- 首个 Admin User 通过受保护的 CLI 创建，后续 Admin User 可由 active Admin User 通过 API 创建；
+- PostgreSQL Repository、内存测试 Repository、bcrypt 和 RS256 adapter 已实现；
+- Cloudflare 与 Docker 入口已实现；
+- Admin 登录和 Hub User 本人接口的 OpenAPI 描述已明确账号创建与可信身份头边界；
+- 回归测试明确覆盖 Admin 无公开注册、同邮箱双身份凭据隔离和 Admin 身份不能冒充 Hub User；
+- 最终检查通过：Prettier、ESLint、User Worker TypeScript 检查、3 个 User 测试文件共 16 项测试、3 个 Gateway 测试文件共 7 项测试、User OpenAPI 一致性检查、Shell 语法检查和 Cloudflare dry-run 构建。
+
+## 13. 迭代记录
+
+### 2026-10-18 / U0
+
+- 根据 PRD 将第一版范围收敛为身份基础设施；
+- 明确 Admin User 不公开注册；
+- 明确 Developer Profile 不属于 User Worker；
+- 完成现有实现和测试基线审计。
+
+### 2026-10-18 / U1
+
+- 增加同邮箱 Hub User 与 Admin User 不能串用密码的回归测试；
+- 增加 `/api/v1/admin/register` 不存在的契约测试；
+- 增加 `X-Admin-ID` 不能访问 Hub User `me` 接口的回归测试。
+
+### 2026-10-18 / U2
+
+- 在 Admin 登录 OpenAPI 中明确管理员只允许内部受控创建；
+- 在 Hub User `me` OpenAPI 中明确可信身份头和 Actor Type 限制；
+- 重新生成并校验 JSON/YAML OpenAPI 静态产物。
+
+### 2026-10-18 / U3
+
+- `pnpm format:check` 通过；
+- `pnpm lint` 通过；
+- `pnpm --filter @wayline/user-worker typecheck` 通过；
+- `pnpm exec vitest run apps/user-worker` 通过，共 12 项测试；
+- `pnpm api:check -- --service user` 通过；
+- `pnpm --filter @wayline/user-worker build` Cloudflare dry-run 构建通过。
+
+### 2026-10-18 / U4
+
+- 决定新增 `POST /api/v1/admin/users`，不复用公开注册语义；
+- 首个管理员继续通过 CLI 初始化；
+- 接口必须验证可信 `X-Admin-ID` 对应一个仍为 active 的 Admin User。
+- 将 Hub User 身份 API 统一到 `/api/v1/user/*`，不保留 `/api/v1/hub/*` 兼容别名；
+- Admin User 身份 API 保持 `/api/v1/admin/*`。
+- 完成 Controller、Service、Repository、内存/PostgreSQL adapter 和 OpenAPI 实现；
+- 覆盖 active Admin 创建成功、匿名/Hub User 拒绝、伪造身份拒绝和 disabled Admin 拒绝；
+- 更新 Gateway 路由测试、Compose 冒烟脚本和迁移文档中的 User API 路径；
+- 通过 U4 的格式、Lint、类型、User/Gateway 测试、OpenAPI、Shell 和构建检查。
