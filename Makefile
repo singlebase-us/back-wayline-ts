@@ -42,7 +42,16 @@ help:
 		'make logs            Follow logs; optionally set SERVICE=user' \
 		'make smoke           Exercise the running stack through Gateway with curl' \
 		'make compose-config  Validate the resolved Compose model' \
-		'make clean           Stop the stack and delete its PostgreSQL volume'
+		'make clean           Stop the stack and delete its PostgreSQL volume' \
+		'make db-migrate user docker  Apply User migrations to local PostgreSQL'
+	@printf '%s\n' \
+		'make cf-config                                      Sync .env.dev/.env.prod to Wrangler' \
+		'make deploy dev|prod                                Deploy all Workers to one environment' \
+		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
+		'make cloud-hyperdrive-user WAYLINE_CLOUD_ENV=dev  Create the User Hyperdrive config' \
+		'make cloud-hyperdrive-hub WAYLINE_CLOUD_ENV=dev   Create the Hub Hyperdrive config' \
+		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
+		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload the User Worker JWT secret'
 
 install:
 	$(PNPM) install
@@ -105,6 +114,8 @@ docker-build: env
 
 up: env key compose-config
 	$(COMPOSE) up -d --build --wait
+	$(MAKE) db-migrate user docker
+	$(MAKE) db-migrate hub docker
 
 down: env
 	$(COMPOSE) down
@@ -132,8 +143,20 @@ deploy:
 	@case "$(word 2,$(MAKECMDGOALS))" in dev|prod) ;; *) printf '%s\n' 'usage: make deploy <dev|prod>'; exit 2;; esac
 	$(MAKE) cloud-deploy WAYLINE_CLOUD_ENV=$(word 2,$(MAKECMDGOALS))
 
-# Positional environment arguments for `make deploy`.
-dev prod:
+db-migrate:
+	@if [ "$(words $(MAKECMDGOALS))" -ne 3 ]; then printf '%s\n' 'usage: make db-migrate <folder> <docker|dev|prod>'; exit 2; fi
+	@case "$(word 3,$(MAKECMDGOALS))" in docker|dev|prod) ;; *) printf '%s\n' 'usage: make db-migrate <folder> <docker|dev|prod>'; exit 2;; esac
+	@$(MAKE) --no-print-directory migrate-install
+	@WAYLINE_ENV_FILE="$(ENV_FILE)" bash scripts/db-migrate.sh $(word 2,$(MAKECMDGOALS)) $(word 3,$(MAKECMDGOALS)) "$(MIGRATE)"
+
+migrate-install:
+	@if [ ! -x "$(MIGRATE)" ]; then \
+		mkdir -p "$(TOOLS_DIR)"; \
+		GOBIN="$(TOOLS_DIR)" go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION); \
+	fi
+
+# Positional environment arguments for `make deploy` and `make db-migrate`.
+dev prod docker:
 	@:
 
 cloud-hyperdrive-user:
