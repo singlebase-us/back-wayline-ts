@@ -30,6 +30,6 @@ export function createUserTables(schemaName = "user") {
 
 function assertPostgresIdentifier(value: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(value)) {
-    throw new Error("DATABASE_SCHEMA must be a valid PostgreSQL identifier");
+    throw new Error("USER_DATABASE_SCHEMA must be a valid PostgreSQL identifier");
   }
 }

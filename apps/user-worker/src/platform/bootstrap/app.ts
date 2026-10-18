@@ -17,14 +17,14 @@ import { UserService } from "../../module/user/service/user-service";
 import { PostgresClient } from "../database/postgres-client";
 
 export interface UserBindings {
-  DATABASE: Hyperdrive;
-  DATABASE_SCHEMA: string;
-  JWT_PRIVATE_KEY_PEM: string;
-  JWT_KEY_ID: string;
-  JWT_ISSUER: string;
-  JWT_AUDIENCE: string;
-  JWT_ACCESS_TTL_SECONDS: string;
-  BCRYPT_COST: string;
+  USER_DATABASE: Hyperdrive;
+  USER_DATABASE_SCHEMA: string;
+  USER_JWT_PRIVATE_KEY_PEM: string;
+  USER_JWT_KEY_ID: string;
+  USER_JWT_ISSUER: string;
+  USER_JWT_AUDIENCE: string;
+  USER_JWT_ACCESS_TTL_SECONDS: string;
+  USER_BCRYPT_COST: string;
 }
 
 export interface UserAppDependencies {
@@ -58,19 +58,19 @@ export async function fetchUserWorker(
 ): Promise<Response> {
   const key = environmentKey(env);
   if (!cached || cached.key !== key) {
-    const database = new PostgresClient(env.DATABASE.connectionString);
+    const database = new PostgresClient(env.USER_DATABASE.connectionString);
     const tokens = new RsaTokenIssuer({
-      privateKeyPem: env.JWT_PRIVATE_KEY_PEM,
-      kid: env.JWT_KEY_ID,
-      issuer: env.JWT_ISSUER,
-      audience: env.JWT_AUDIENCE,
-      ttlSeconds: positiveInteger(env.JWT_ACCESS_TTL_SECONDS, "JWT_ACCESS_TTL_SECONDS"),
+      privateKeyPem: env.USER_JWT_PRIVATE_KEY_PEM,
+      kid: env.USER_JWT_KEY_ID,
+      issuer: env.USER_JWT_ISSUER,
+      audience: env.USER_JWT_AUDIENCE,
+      ttlSeconds: positiveInteger(env.USER_JWT_ACCESS_TTL_SECONDS, "USER_JWT_ACCESS_TTL_SECONDS"),
     });
     cached = {
       key,
       app: createUserApp({
-        repository: new PostgresUserRepository(database, env.DATABASE_SCHEMA),
-        hasher: new BcryptPasswordHasher(positiveInteger(env.BCRYPT_COST, "BCRYPT_COST")),
+        repository: new PostgresUserRepository(database, env.USER_DATABASE_SCHEMA),
+        hasher: new BcryptPasswordHasher(positiveInteger(env.USER_BCRYPT_COST, "USER_BCRYPT_COST")),
         tokens,
         database: new PostgresDatabasePinger(database),
       }),
@@ -81,14 +81,14 @@ export async function fetchUserWorker(
 
 function environmentKey(env: UserBindings): string {
   return [
-    env.DATABASE.connectionString,
-    env.DATABASE_SCHEMA,
-    env.JWT_PRIVATE_KEY_PEM,
-    env.JWT_KEY_ID,
-    env.JWT_ISSUER,
-    env.JWT_AUDIENCE,
-    env.JWT_ACCESS_TTL_SECONDS,
-    env.BCRYPT_COST,
+    env.USER_DATABASE.connectionString,
+    env.USER_DATABASE_SCHEMA,
+    env.USER_JWT_PRIVATE_KEY_PEM,
+    env.USER_JWT_KEY_ID,
+    env.USER_JWT_ISSUER,
+    env.USER_JWT_AUDIENCE,
+    env.USER_JWT_ACCESS_TTL_SECONDS,
+    env.USER_BCRYPT_COST,
   ].join("\0");
 }
 

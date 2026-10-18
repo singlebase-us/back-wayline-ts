@@ -25,7 +25,7 @@ describe("user Drizzle schema", () => {
 
   it("rejects an unsafe configurable schema name", () => {
     expect(() => createUserTables('user"; DROP SCHEMA public')).toThrow(
-      "DATABASE_SCHEMA must be a valid PostgreSQL identifier",
+      "USER_DATABASE_SCHEMA must be a valid PostgreSQL identifier",
     );
   });
 });

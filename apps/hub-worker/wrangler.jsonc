@@ -11,7 +11,7 @@
   },
   "hyperdrive": [
     {
-      "binding": "DATABASE",
+      "binding": "HUB_DATABASE",
       "id": "00000000000000000000000000000000",
     },
   ],

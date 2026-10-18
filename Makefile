@@ -1,12 +1,25 @@
-.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai docker-build env key compose-config up down restart ps logs smoke clean
+.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-hyperdrive-user cloud-hyperdrive-hub cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-gateway cloud-deploy
 
 PNPM ?= pnpm
 DOCKER ?= docker
 ENV_FILE ?= .env.compose
-ENV_EXAMPLE ?= .env.compose.example
-JWT_PRIVATE_KEY ?= secrets/jwt_private_key.pem
+ENV_EXAMPLE ?= .env.example
+USER_COMPOSE_JWT_PRIVATE_KEY_FILE ?= secrets/jwt_private_key.pem
 SERVICE ?=
+WAYLINE_CLOUD_ENV ?= dev
+USER_CLOUD_JWT_PRIVATE_KEY_FILE ?= secrets/jwt_private_key.$(WAYLINE_CLOUD_ENV).pem
 COMPOSE = WAYLINE_ENV_FILE=$(ENV_FILE) $(DOCKER) compose --env-file $(ENV_FILE)
+CLOUD_WRANGLER = $(PNPM) exec wrangler
+MIGRATE_VERSION ?= v4.20.1
+TOOLS_DIR ?= $(CURDIR)/.tools
+MIGRATE ?= $(TOOLS_DIR)/migrate
+
+ifeq ($(firstword $(MAKECMDGOALS)),db-migrate)
+MIGRATION_FOLDER_GOALS := $(patsubst migrations/%/,%,$(wildcard migrations/*/))
+.PHONY: $(MIGRATION_FOLDER_GOALS)
+$(MIGRATION_FOLDER_GOALS):
+	@:
+endif
 
 help:
 	@printf '%s\n' \
@@ -77,11 +90,11 @@ env:
 	@test -f "$(ENV_FILE)" || { cp "$(ENV_EXAMPLE)" "$(ENV_FILE)"; printf '%s\n' "created $(ENV_FILE)"; }
 
 key:
-	@if [ ! -s "$(JWT_PRIVATE_KEY)" ]; then \
-		mkdir -p "$$(dirname "$(JWT_PRIVATE_KEY)")"; \
+	@if [ ! -s "$(USER_COMPOSE_JWT_PRIVATE_KEY_FILE)" ]; then \
+		mkdir -p "$$(dirname "$(USER_COMPOSE_JWT_PRIVATE_KEY_FILE)")"; \
 		umask 077; \
-		openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$(JWT_PRIVATE_KEY)" >/dev/null 2>&1; \
-		printf '%s\n' "generated $(JWT_PRIVATE_KEY)"; \
+		openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$(USER_COMPOSE_JWT_PRIVATE_KEY_FILE)" >/dev/null 2>&1; \
+		printf '%s\n' "generated $(USER_COMPOSE_JWT_PRIVATE_KEY_FILE)"; \
 	fi
 
 compose-config: env

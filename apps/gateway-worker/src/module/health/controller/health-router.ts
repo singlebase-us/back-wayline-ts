@@ -31,13 +31,22 @@ const apiHealthRoute = createHealthRoute("/api/v1/health", "网关版本与状�
 export function createHealthRouter(service: HealthService): OpenAPIHono<GatewayEnvironment> {
   const router = new OpenAPIHono<GatewayEnvironment>();
   router.openapi(healthzRoute, (c) =>
-    c.json({ code: 0 as const, message: "ok" as const, data: service.status(c.env.VERSION) }, 200),
+    c.json(
+      { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
+      200,
+    ),
   );
   router.openapi(readyzRoute, (c) =>
-    c.json({ code: 0 as const, message: "ok" as const, data: service.status(c.env.VERSION) }, 200),
+    c.json(
+      { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
+      200,
+    ),
   );
   router.openapi(apiHealthRoute, (c) =>
-    c.json({ code: 0 as const, message: "ok" as const, data: service.status(c.env.VERSION) }, 200),
+    c.json(
+      { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
+      200,
+    ),
   );
   return router;
 }

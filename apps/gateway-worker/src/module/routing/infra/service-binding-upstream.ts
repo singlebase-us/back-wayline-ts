@@ -2,9 +2,9 @@ import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudfla
 import type { RouteTarget } from "../domain/route";
 
 const bindingByTarget = {
-  user: "USER_SERVICE",
-  hub: "HUB_SERVICE",
-  ai: "AI_SERVICE",
+  user: "GATEWAY_USER_SERVICE",
+  hub: "GATEWAY_HUB_SERVICE",
+  ai: "GATEWAY_AI_SERVICE",
 } as const satisfies Record<RouteTarget, keyof GatewayBindings>;
 
 export function serviceBindingFor(env: GatewayBindings, target: RouteTarget): ServiceBinding {

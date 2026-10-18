@@ -7,10 +7,10 @@ const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
 
 function testEnv(userService: MockFetcher): GatewayBindings {
   return {
-    USER_SERVICE: userService,
-    HUB_SERVICE: new MockFetcher(() => new Response("hub")),
-    AI_SERVICE: new MockFetcher(() => new Response("ai")),
-    VERSION: "test",
+    GATEWAY_USER_SERVICE: userService,
+    GATEWAY_HUB_SERVICE: new MockFetcher(() => new Response("hub")),
+    GATEWAY_AI_SERVICE: new MockFetcher(() => new Response("ai")),
+    GATEWAY_VERSION: "test",
   };
 }
 
@@ -102,7 +102,7 @@ describe("gateway worker", () => {
         }),
     );
     const app = createGatewayApp({ verifier: rejectingVerifier() });
-    const env = { ...testEnv(downstream), UPSTREAM_TIMEOUT_MS: "1" };
+    const env = { ...testEnv(downstream), GATEWAY_UPSTREAM_TIMEOUT_MS: "1" };
     const response = await app.request("http://gateway/user/healthz", {}, env);
 
     expect(response.status).toBe(504);

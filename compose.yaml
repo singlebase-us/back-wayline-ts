@@ -39,9 +39,9 @@ services:
     command: ["/app/user.mjs"]
     env_file: *env-files
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      DATABASE_SCHEMA: user
-      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key.pem
+      USER_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      USER_DATABASE_SCHEMA: user
+      USER_JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key.pem
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,7 +63,7 @@ services:
     command: ["/app/hub.mjs"]
     env_file: *env-files
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      HUB_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,10 +98,10 @@ services:
     command: ["/app/gateway.mjs"]
     env_file: *env-files
     environment:
-      USER_SERVICE_URL: http://user:8080
-      HUB_SERVICE_URL: http://hub:8080
-      AI_SERVICE_URL: http://ai:8080
-      VERSION: ${APP_VERSION}
+      GATEWAY_USER_SERVICE_URL: http://user:8080
+      GATEWAY_HUB_SERVICE_URL: http://hub:8080
+      GATEWAY_AI_SERVICE_URL: http://ai:8080
+      GATEWAY_VERSION: ${APP_VERSION}
     depends_on:
       user:
         condition: service_healthy

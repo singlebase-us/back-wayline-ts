@@ -24,7 +24,9 @@ export function createProxyRouter(
     const upstreamUrl = new URL(route.upstreamPath, `https://${route.target}.internal`);
     upstreamUrl.search = sourceUrl.search;
     const headers = trustedHeaders(c.req.raw.headers, c.get("principal"));
-    const timeoutSignal = AbortSignal.timeout(positiveInteger(c.env.UPSTREAM_TIMEOUT_MS, 30_000));
+    const timeoutSignal = AbortSignal.timeout(
+      positiveInteger(c.env.GATEWAY_UPSTREAM_TIMEOUT_MS, 30_000),
+    );
     const requestInit: RequestInit = {
       method: c.req.method,
       headers,

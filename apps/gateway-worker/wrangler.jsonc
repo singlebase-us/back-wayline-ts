@@ -7,23 +7,23 @@
     "enabled": true,
   },
   "vars": {
-    "VERSION": "0.1.0",
-    "JWT_ISSUER": "wayline",
-    "JWT_AUDIENCE": "wayline-api",
-    "JWKS_FETCH_TIMEOUT_MS": "3000",
-    "UPSTREAM_TIMEOUT_MS": "30000",
+    "GATEWAY_VERSION": "0.1.0",
+    "GATEWAY_JWT_ISSUER": "wayline",
+    "GATEWAY_JWT_AUDIENCE": "wayline-api",
+    "GATEWAY_JWKS_FETCH_TIMEOUT_MS": "3000",
+    "GATEWAY_UPSTREAM_TIMEOUT_MS": "30000",
   },
   "services": [
     {
-      "binding": "USER_SERVICE",
+      "binding": "GATEWAY_USER_SERVICE",
       "service": "back-wayline-user",
     },
     {
-      "binding": "HUB_SERVICE",
+      "binding": "GATEWAY_HUB_SERVICE",
       "service": "back-wayline-hub",
     },
     {
-      "binding": "AI_SERVICE",
+      "binding": "GATEWAY_AI_SERVICE",
       "service": "back-wayline-ai",
     },
   ],

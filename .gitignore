@@ -2,9 +2,12 @@ node_modules/
 dist/
 coverage/
 .wrangler/
+.tools/
 .dev.vars
 *.log
 .env.compose
 docker-dist/
 secrets/*.pem
 openapi/
+.env.dev
+.env.prod

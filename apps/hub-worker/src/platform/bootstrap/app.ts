@@ -8,7 +8,7 @@ import { HealthService } from "../../module/health/service/health-service";
 import { PostgresClient } from "../database/postgres-client";
 
 export interface HubBindings {
-  DATABASE: Hyperdrive;
+  HUB_DATABASE: Hyperdrive;
 }
 
 export function createHubApp(database: DatabasePinger): OpenAPIHono {
@@ -26,10 +26,10 @@ export async function fetchHubWorker(
   env: HubBindings,
   executionContext: ExecutionContext,
 ): Promise<Response> {
-  if (!cached || cached.connectionString !== env.DATABASE.connectionString) {
-    const database = new PostgresClient(env.DATABASE.connectionString);
+  if (!cached || cached.connectionString !== env.HUB_DATABASE.connectionString) {
+    const database = new PostgresClient(env.HUB_DATABASE.connectionString);
     cached = {
-      connectionString: env.DATABASE.connectionString,
+      connectionString: env.HUB_DATABASE.connectionString,
       app: createHubApp(new PostgresDatabasePinger(database)),
     };
   }

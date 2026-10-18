@@ -3,9 +3,9 @@ export interface ServiceBinding {
 }
 
 export interface GatewayBindings {
-  USER_SERVICE: ServiceBinding;
-  HUB_SERVICE: ServiceBinding;
-  AI_SERVICE: ServiceBinding;
-  VERSION?: string;
-  UPSTREAM_TIMEOUT_MS?: string;
+  GATEWAY_USER_SERVICE: ServiceBinding;
+  GATEWAY_HUB_SERVICE: ServiceBinding;
+  GATEWAY_AI_SERVICE: ServiceBinding;
+  GATEWAY_VERSION?: string;
+  GATEWAY_UPSTREAM_TIMEOUT_MS?: string;
 }
