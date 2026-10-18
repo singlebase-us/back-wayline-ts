@@ -23,4 +23,44 @@
       "id": "00000000000000000000000000000000",
     },
   ],
+  "env": {
+    "dev": {
+      "vars": {
+        "USER_DATABASE_SCHEMA": "user",
+        "USER_JWT_KEY_ID": "wayline-dev-jwt-1",
+        "USER_JWT_ISSUER": "wayline-dev",
+        "USER_JWT_AUDIENCE": "wayline-api-dev",
+        "USER_JWT_ACCESS_TTL_SECONDS": "3600",
+        "USER_BCRYPT_COST": "12",
+      },
+      "hyperdrive": [
+        {
+          "binding": "USER_DATABASE",
+          "id": "00000000000000000000000000000000",
+        },
+      ],
+      "secrets": {
+        "required": ["USER_JWT_PRIVATE_KEY_PEM"],
+      },
+    },
+    "prod": {
+      "vars": {
+        "USER_DATABASE_SCHEMA": "user",
+        "USER_JWT_KEY_ID": "wayline-prod-jwt-1",
+        "USER_JWT_ISSUER": "wayline-prod",
+        "USER_JWT_AUDIENCE": "wayline-api-prod",
+        "USER_JWT_ACCESS_TTL_SECONDS": "3600",
+        "USER_BCRYPT_COST": "12",
+      },
+      "hyperdrive": [
+        {
+          "binding": "USER_DATABASE",
+          "id": "00000000000000000000000000000000",
+        },
+      ],
+      "secrets": {
+        "required": ["USER_JWT_PRIVATE_KEY_PEM"],
+      },
+    },
+  },
 }

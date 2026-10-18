@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "admin:create": "node --import tsx scripts/create-admin.ts",
-    "build": "wrangler deploy --dry-run --outdir dist",
+    "build": "wrangler deploy --dry-run --env='' --outdir dist",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.docker.json && tsc --noEmit -p scripts/tsconfig.json"
   },
   "dependencies": {

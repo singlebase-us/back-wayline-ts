@@ -122,3 +122,52 @@ smoke:
 
 clean: env
 	$(COMPOSE) down --volumes --remove-orphans
+
+cf-config:
+	node --import tsx scripts/sync-wrangler-config.ts
+	$(PNPM) exec prettier --write apps/ai-worker/wrangler.jsonc apps/gateway-worker/wrangler.jsonc apps/hub-worker/wrangler.jsonc apps/user-worker/wrangler.jsonc
+
+deploy:
+	@if [ "$(words $(MAKECMDGOALS))" -ne 2 ]; then printf '%s\n' 'usage: make deploy <dev|prod>'; exit 2; fi
+	@case "$(word 2,$(MAKECMDGOALS))" in dev|prod) ;; *) printf '%s\n' 'usage: make deploy <dev|prod>'; exit 2;; esac
+	$(MAKE) cloud-deploy WAYLINE_CLOUD_ENV=$(word 2,$(MAKECMDGOALS))
+
+# Positional environment arguments for `make deploy`.
+dev prod:
+	@:
+
+cloud-hyperdrive-user:
+	node --import tsx scripts/create-hyperdrive.ts $(WAYLINE_CLOUD_ENV) user
+
+cloud-hyperdrive-hub:
+	node --import tsx scripts/create-hyperdrive.ts $(WAYLINE_CLOUD_ENV) hub
+
+cloud-key:
+	@if [ ! -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" ]; then \
+		mkdir -p "$$(dirname "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)")"; \
+		umask 077; \
+		openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" >/dev/null 2>&1; \
+		printf '%s\n' "generated $(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"; \
+	fi
+
+cloud-secret:
+	@test -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" || { printf '%s\n' "missing $(USER_CLOUD_JWT_PRIVATE_KEY_FILE); run make cloud-key first"; exit 1; }
+	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
+
+cloud-deploy-user:
+	$(CLOUD_WRANGLER) deploy --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+
+cloud-deploy-hub:
+	$(CLOUD_WRANGLER) deploy --config apps/hub-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+
+cloud-deploy-ai:
+	$(CLOUD_WRANGLER) deploy --config apps/ai-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+
+cloud-deploy-gateway:
+	$(CLOUD_WRANGLER) deploy --config apps/gateway-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+
+cloud-deploy:
+	$(MAKE) cloud-deploy-user WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
+	$(MAKE) cloud-deploy-hub WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
+	$(MAKE) cloud-deploy-ai WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
+	$(MAKE) cloud-deploy-gateway WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
