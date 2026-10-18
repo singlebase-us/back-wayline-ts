@@ -21,9 +21,8 @@ pnpm check
 `build` 只执行 Wrangler dry-run，不会部署。测试默认使用内存实现和模拟
 Service Bindings，不连接真实 Cloudflare 或 Supabase。
 
-迁移边界和验收标准见 [docs/MIGRATION_PLAN.md](./docs/MIGRATION_PLAN.md)。
-逐项行为对账见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)，环境绑定及后续
-人工接入事项见 [docs/OPERATIONS.md](./docs/OPERATIONS.md)。
+产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
+[User Worker 软件设计说明](./docs/sdd/sdd-user.md)。
 
 ## API 文档
 
