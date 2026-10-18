@@ -24,6 +24,22 @@ Service Bindings，不连接真实 Cloudflare 或 Supabase。
 产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
 [User Worker 软件设计说明](./docs/sdd/sdd-user.md)。
 
+Cloudflare 的 DEV/PROD 环境、Supabase、Hyperdrive 和部署步骤见
+[Cloudflare 与 Supabase 环境](./docs/features/CLOUDFLARE.md)。
+
+常用环境命令：
+
+```bash
+make db-migrate user docker
+make db-migrate hub docker
+make db-migrate user dev
+make db-migrate hub dev
+make db-migrate user prod
+make db-migrate hub prod
+make deploy dev
+make deploy prod
+```
+
 ## API 文档
 
 controller 使用 `@hono/zod-openapi` 声明请求、响应与运行时校验。生成方式延续 Go
@@ -38,7 +54,7 @@ make api
 
 ## Docker Compose
 
-安装 Docker Compose v2 与 OpenSSL 后，可一次启动 PostgreSQL 和全部四个后端服务：
+安装 Docker Compose v2、OpenSSL 与 Go 后，可一次启动 PostgreSQL 和全部四个后端服务：
 
 ```bash
 make up
@@ -51,6 +67,7 @@ Gateway 默认监听 `http://localhost:8080`。完整拓扑、初始化和管理
 
 - `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI 配置均关闭
   `workers.dev` 与预览 URL，只允许通过 Service Binding 访问。
-- Hyperdrive ID 目前固定为全零占位符，JWT 私钥不进入仓库。
+- DEV/PROD Hyperdrive ID 初始为全零占位符，创建资源后写入对应 `.env` 并通过
+  `make cf-config` 同步 Wrangler 配置；JWT 私钥不进入仓库。
 - 管理员初始化工具默认拒绝写数据库，必须提供完整配置与显式写入确认才会运行。
 - 本仓库的默认测试和构建命令不会访问 Cloudflare 或 Supabase。

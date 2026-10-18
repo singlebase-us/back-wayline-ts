@@ -19,7 +19,8 @@ Gateway 是唯一公开的应用容器；User、Hub、AI 只连接 Compose 私�
 
 - Docker Engine 与 Docker Compose v2；
 - OpenSSL；
-- 首次构建镜像时可访问 npm registry 和 Docker registry。
+- Go（首次运行 migration 时安装固定版本的 `golang-migrate`）；
+- 首次构建镜像时可访问 npm registry、Go module proxy 和 Docker registry。
 
 ## 启动
 
@@ -29,28 +30,31 @@ make up
 
 第一次运行时，Makefile 会：
 
-1. 从 `.env.compose.example` 创建被 Git 忽略的 `.env.compose`；
+1. 从 `.env.example` 创建被 Git 忽略的 `.env.compose`；
 2. 生成被 Git 忽略的本地 RS256 私钥 `secrets/jwt_private_key.pem`；
 3. 校验 Compose 模型；
 4. 构建包含四个 Node.js bundle 的共享镜像；
-5. 启动 PostgreSQL、User、Hub、AI、Gateway，并等待健康检查通过。
+5. 启动 PostgreSQL、User、Hub、AI、Gateway，并等待健康检查通过；
+6. 使用 `golang-migrate` 执行 User 与 Hub 数据库 migration。
 
 可以先修改 `.env.compose` 中的端口、数据库密码、JWT contract 或超时参数。Compose
 通过 `env_file` 将这些配置直接加载到对应容器；`compose.yaml` 只覆盖容器内部服务地址、
 数据库连接串和密钥挂载路径等派生值。
 
-## 数据库初始化
+## 数据库 migration
 
-Compose 将整个 `migrations/` 目录只读挂载到 PostgreSQL 初始化目录。数据卷第一次创建
-时，`migrations/000000_apply-up-migrations.sh` 按服务目录和文件名字典序执行所有
-`*.up.sql`，当前包括：
+`make up` 等待 PostgreSQL 与各服务就绪后，会自动执行 `make db-migrate user docker` 和
+`make db-migrate hub docker`。也可以随时手工执行其中一个命令；每次只执行指定文件夹内
+尚未应用的 `*.up.sql`，当前包括：
 
 - `migrations/user/000001_init-user-model.up.sql`
 - `migrations/hub/000001_init-organization-model.up.sql`
 
-该机制仅负责新的本地数据卷。已有数据卷不会重复执行初始化 SQL；后续版本化 migration
-仍应使用独立迁移流程。`make clean` 会删除本地 PostgreSQL 数据卷，下次 `make up` 将重新
-初始化数据库。
+迁移由 `golang-migrate` 执行，每个文件夹分别使用
+`public.schema_migrations_<folder>` 记录版本和 dirty 状态。已经发布的 migration 文件不得
+原地修改，后续数据库变化必须新增 migration。连接信息来自 `.env.compose` 的
+`POSTGRES_*` 配置。`make clean` 会删除本地 PostgreSQL 数据卷，下次 `make up` 将重新创建
+数据库并执行全部 migration。
 
 ## 验证
 

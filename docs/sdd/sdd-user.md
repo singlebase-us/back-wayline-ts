@@ -195,6 +195,9 @@ Actor Type 是身份种类，不是 Organization Role。
 ## 7. 持久化设计
 
 SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责运行时类型映射。
+`make db-migrate <folder> <docker|dev|prod>` 使用 `golang-migrate` 按指定服务文件夹的版本
+顺序执行 migration，并在 `public.schema_migrations_<folder>` 中记录版本和 dirty 状态；
+已执行 migration 不允许原地修改。
 
 | 表                       | 用途                                        |
 | ------------------------ | ------------------------------------------- |
@@ -238,18 +241,20 @@ apps/user-worker/
 
 ## 9. 配置
 
-| 配置                                           | 类型             | 说明                                       |
-| ---------------------------------------------- | ---------------- | ------------------------------------------ |
-| `DATABASE` / `DATABASE_URL`                    | Binding / URL    | Cloudflare Hyperdrive 或 Docker PostgreSQL |
-| `DATABASE_SCHEMA`                              | string           | 默认 `user`                                |
-| `JWT_PRIVATE_KEY_PEM` / `JWT_PRIVATE_KEY_FILE` | secret           | PKCS#8 RSA 私钥                            |
-| `JWT_KEY_ID`                                   | string           | JWKS key ID                                |
-| `JWT_ISSUER`                                   | string           | JWT issuer                                 |
-| `JWT_AUDIENCE`                                 | string           | JWT audience                               |
-| `JWT_ACCESS_TTL_SECONDS`                       | positive integer | 访问令牌有效期                             |
-| `BCRYPT_COST`                                  | positive integer | bcrypt cost                                |
+| 配置                                                     | 类型             | 说明                                       |
+| -------------------------------------------------------- | ---------------- | ------------------------------------------ |
+| `USER_DATABASE` / `USER_DATABASE_URL`                    | Binding / URL    | Cloudflare Hyperdrive 或 Docker PostgreSQL |
+| `USER_DATABASE_SCHEMA`                                   | string           | 默认 `user`                                |
+| `USER_JWT_PRIVATE_KEY_PEM` / `USER_JWT_PRIVATE_KEY_FILE` | secret           | PKCS#8 RSA 私钥                            |
+| `USER_JWT_KEY_ID`                                        | string           | JWKS key ID                                |
+| `USER_JWT_ISSUER`                                        | string           | JWT issuer                                 |
+| `USER_JWT_AUDIENCE`                                      | string           | JWT audience                               |
+| `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                             |
+| `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                |
 
-管理员初始化命令额外要求显式数据库写入确认变量，避免误连接真实数据库后写入。
+管理员初始化命令额外使用 `USER_ALLOW_DATABASE_WRITE`、`USER_BOOTSTRAP_ADMIN_USERNAME`、
+`USER_BOOTSTRAP_ADMIN_EMAIL` 和 `USER_BOOTSTRAP_ADMIN_PASSWORD`，避免误连接真实数据库后
+写入，并遵循 `S_E` 命名规则。
 
 ## 10. 测试策略
 
