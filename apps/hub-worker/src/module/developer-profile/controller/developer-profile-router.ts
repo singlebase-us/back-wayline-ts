@@ -1,15 +1,16 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { pageQuerySchema } from "../../shared/app/pagination";
 import {
   actorFromRequest,
   errorResponseSchema,
   jsonResponse,
-  pageQuerySchema,
   pageSchema,
   successSchema,
 } from "../../shared/controller/http";
+import { developerProfileSchema } from "../app/dto";
 import { developerProfileErrors } from "../domain/error";
 import type { DeveloperProfileService } from "../service/developer-profile-service";
-import { developerProfileSchema, presentDeveloperProfile } from "./developer-profile-http";
+import { presentDeveloperProfile } from "./developer-profile-http";
 
 const pathSchema = z.object({ id: z.uuid() });
 const profileSuccessSchema = successSchema("DeveloperProfileSuccess", developerProfileSchema);

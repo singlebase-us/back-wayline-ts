@@ -1,20 +1,7 @@
-import { z } from "@hono/zod-openapi";
+import type { DeveloperProfileView } from "../app/dto";
 import type { DeveloperProfile } from "../domain/developer-profile";
 
-export const developerProfileSchema = z
-  .object({
-    id: z.uuid(),
-    name: z.string(),
-    avatar_url: z.url().nullable(),
-    bio: z.string(),
-    technology_stack: z.string(),
-    strengths: z.string(),
-    created_at: z.iso.datetime({ offset: true }),
-    updated_at: z.iso.datetime({ offset: true }),
-  })
-  .openapi("DeveloperProfileView");
-
-export function presentDeveloperProfile(profile: DeveloperProfile) {
+export function presentDeveloperProfile(profile: DeveloperProfile): DeveloperProfileView {
   return {
     id: profile.id,
     name: profile.name,

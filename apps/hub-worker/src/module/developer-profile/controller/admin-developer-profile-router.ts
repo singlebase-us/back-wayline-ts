@@ -1,31 +1,23 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { pageQuerySchema } from "../../shared/app/pagination";
 import {
   actorFromRequest,
   errorResponseSchema,
   jsonBody,
   jsonResponse,
-  pageQuerySchema,
   pageSchema,
   successSchema,
 } from "../../shared/controller/http";
+import {
+  createDeveloperProfileRequestSchema,
+  developerProfileSchema,
+  updateDeveloperProfileRequestSchema,
+} from "../app/dto";
 import { developerProfileErrors } from "../domain/error";
 import type { DeveloperProfileService } from "../service/developer-profile-service";
-import { developerProfileSchema, presentDeveloperProfile } from "./developer-profile-http";
+import { presentDeveloperProfile } from "./developer-profile-http";
 
 const pathSchema = z.object({ id: z.uuid() });
-const profileFields = {
-  name: z.string().min(1).max(128),
-  avatar_url: z.union([z.url().max(2048), z.null()]).optional(),
-  bio: z.string().max(4000).optional(),
-  technology_stack: z.string().max(4000).optional(),
-  strengths: z.string().max(4000).optional(),
-};
-const createSchema = z.object(profileFields).strict().openapi("CreateDeveloperProfileRequest");
-const updateSchema = z
-  .object({ ...profileFields, name: z.string().optional() })
-  .strict()
-  .refine((value) => Object.keys(value).length > 0)
-  .openapi("UpdateDeveloperProfileRequest");
 const profileSuccessSchema = successSchema("AdminDeveloperProfileSuccess", developerProfileSchema);
 const profilePageSchema = pageSchema("AdminDeveloperProfilePageSuccess", developerProfileSchema);
 
@@ -42,7 +34,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       summary: "后台创建开发者资料",
       tags: ["后台开发者资料"],
       security: [{ BearerAuth: [] }],
-      request: { body: jsonBody(createSchema, "开发者资料") },
+      request: { body: jsonBody(createDeveloperProfileRequestSchema, "开发者资料") },
       responses: {
         201: jsonResponse("创建成功", profileSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -51,18 +43,9 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       },
     }),
     async (c) => {
-      const body = c.req.valid("json");
       const profile = await service.create(
         actorFromRequest(c.req.raw, "admin"),
-        {
-          name: body.name,
-          ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
-          ...(body.bio !== undefined ? { bio: body.bio } : {}),
-          ...(body.technology_stack !== undefined
-            ? { technologyStack: body.technology_stack }
-            : {}),
-          ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
-        },
+        c.req.valid("json"),
         c.get("requestId"),
       );
       return c.json(
@@ -139,7 +122,10 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       summary: "后台修改开发者资料",
       tags: ["后台开发者资料"],
       security: [{ BearerAuth: [] }],
-      request: { params: pathSchema, body: jsonBody(updateSchema, "资料变更") },
+      request: {
+        params: pathSchema,
+        body: jsonBody(updateDeveloperProfileRequestSchema, "资料变更"),
+      },
       responses: {
         200: jsonResponse("修改成功", profileSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -149,19 +135,10 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       },
     }),
     async (c) => {
-      const body = c.req.valid("json");
       const profile = await service.update(
         actorFromRequest(c.req.raw, "admin"),
         c.req.valid("param").id,
-        {
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
-          ...(body.bio !== undefined ? { bio: body.bio } : {}),
-          ...(body.technology_stack !== undefined
-            ? { technologyStack: body.technology_stack }
-            : {}),
-          ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
-        },
+        c.req.valid("json"),
         c.get("requestId"),
       );
       return c.json(

@@ -1,26 +1,21 @@
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import {
+  deletedOrganizationSchema,
+  listAdminOrganizationsQuerySchema,
+  organizationAdminSchema,
+  organizationPathSchema,
+} from "../app/dto";
 import {
   actorFromRequest,
   errorResponseSchema,
   jsonResponse,
-  pageQuerySchema,
   pageSchema,
   successSchema,
 } from "../../shared/controller/http";
 import { organizationErrors } from "../domain/error";
 import type { OrganizationService } from "../service/organization-service";
-import {
-  deletedOrganizationSchema,
-  organizationAdminSchema,
-  organizationStatusSchema,
-  presentOrganization,
-} from "./organization-http";
+import { presentOrganization } from "./organization-http";
 
-const pathSchema = z.object({ id: z.uuid() });
-const listQuerySchema = pageQuerySchema.extend({
-  status: organizationStatusSchema.optional(),
-  owner_hub_user_id: z.uuid().optional(),
-});
 const organizationSuccessSchema = successSchema(
   "OrganizationAdminSuccess",
   organizationAdminSchema,
@@ -41,7 +36,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
       summary: "后台列出组织",
       tags: ["后台组织"],
       security: [{ BearerAuth: [] }],
-      request: { query: listQuerySchema },
+      request: { query: listAdminOrganizationsQuerySchema },
       responses: {
         200: jsonResponse("组织列表", organizationPageSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -50,13 +45,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
       },
     }),
     async (c) => {
-      const query = c.req.valid("query");
-      const page = await service.list(actorFromRequest(c.req.raw, "admin"), {
-        limit: query.limit,
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.owner_hub_user_id ? { ownerHubUserId: query.owner_hub_user_id } : {}),
-      });
+      const page = await service.list(actorFromRequest(c.req.raw, "admin"), c.req.valid("query"));
       return c.json(
         {
           code: 0 as const,
@@ -77,7 +66,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
       summary: "后台获取组织详情",
       tags: ["后台组织"],
       security: [{ BearerAuth: [] }],
-      request: { params: pathSchema },
+      request: { params: organizationPathSchema },
       responses: {
         200: jsonResponse("组织详情", organizationSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -108,7 +97,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
       summary: "后台软删除组织",
       tags: ["后台组织"],
       security: [{ BearerAuth: [] }],
-      request: { params: pathSchema },
+      request: { params: organizationPathSchema },
       responses: {
         200: jsonResponse("删除成功", deletedSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),

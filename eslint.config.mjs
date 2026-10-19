@@ -42,6 +42,7 @@ export default tseslint.config(
             {
               group: [
                 "hono",
+                "@hono/**",
                 "pg",
                 "jose",
                 "bcryptjs",
@@ -59,6 +60,23 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/*-worker/src/module/*/app/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["hono", "@hono/**", "**/controller/**", "**/infra/**"],
+              message:
+                "Application contracts may depend on Zod and domain modules, but not HTTP frameworks or adapters.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/*-worker/src/module/*/service/**/*.ts"],
     rules: {
       "no-restricted-imports": [
@@ -68,6 +86,7 @@ export default tseslint.config(
             {
               group: [
                 "hono",
+                "@hono/**",
                 "pg",
                 "jose",
                 "bcryptjs",

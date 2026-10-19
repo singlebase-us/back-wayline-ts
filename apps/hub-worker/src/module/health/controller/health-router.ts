@@ -1,11 +1,12 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { healthResponseSchema as healthDataSchema } from "../app/health-dto";
 import type { HealthService } from "../service/health-service";
 
 const healthResponseSchema = z
   .object({
     code: z.literal(0),
     message: z.literal("ok"),
-    data: z.object({ status: z.literal("ok") }),
+    data: healthDataSchema,
   })
   .openapi("HealthSuccess");
 

@@ -1,41 +1,77 @@
-export interface RegisterHubUserRequest {
-  username: string;
-  email: string;
-  password: string;
-}
+import { z } from "zod";
+import { passwordLength } from "../domain/password-validator";
 
-export interface CreateAdminUserRequest {
-  username: string;
-  email: string;
-  password: string;
-}
+const credentialsShape = {
+  username: z.string().meta({ example: "Alice" }),
+  email: z.string().meta({ example: "alice@example.com" }),
+  password: z
+    .string()
+    .min(passwordLength.min)
+    .max(passwordLength.max)
+    .meta({ example: "correct-horse-battery-staple" }),
+};
 
-export interface LoginRequest {
-  email: string;
-  password: string;
-}
+export const registerHubUserRequestSchema = z
+  .object(credentialsShape)
+  .meta({ id: "RegisterHubUserRequest" });
 
-export interface UserResponse {
-  id: string;
-  username: string;
-  email: string;
-}
+export const createAdminUserRequestSchema = z
+  .object({
+    ...credentialsShape,
+    username: z.string().meta({ example: "Operator" }),
+    email: z.string().meta({ example: "operator@wayline.example" }),
+  })
+  .meta({ id: "CreateAdminUserRequest" });
 
-export interface AuthResponse {
-  access_token: string;
-  token_type: "Bearer";
-  expires_in: number;
-  user: UserResponse;
-}
+export const loginRequestSchema = z
+  .object({
+    email: z.string().meta({ example: "alice@example.com" }),
+    password: z.string().meta({ example: "correct-horse-battery-staple" }),
+  })
+  .meta({ id: "LoginRequest" });
 
-export interface JsonWebKey {
-  kty: string;
-  kid: string;
-  use?: string;
-  alg?: string;
-  n?: string;
-  e?: string;
-}
+export const userResponseSchema = z
+  .object({
+    id: z.uuid(),
+    username: z.string(),
+    email: z.string(),
+  })
+  .meta({ id: "UserResponse" });
+
+export const authResponseSchema = z
+  .object({
+    access_token: z.string(),
+    token_type: z.literal("Bearer"),
+    expires_in: z.number().int().positive().meta({ example: 3600 }),
+    user: userResponseSchema,
+  })
+  .meta({ id: "AuthResponse" });
+
+export const jsonWebKeySchema = z.object({
+  kty: z.string(),
+  kid: z.string(),
+  use: z.string().optional(),
+  alg: z.string().optional(),
+  n: z.string().optional(),
+  e: z.string().optional(),
+});
+
+export const jwksResponseSchema = z
+  .object({ keys: z.array(jsonWebKeySchema) })
+  .meta({ id: "JWKS" });
+
+export type RegisterHubUserRequest = z.output<typeof registerHubUserRequestSchema>;
+export type CreateAdminUserRequest = z.output<typeof createAdminUserRequestSchema>;
+export type LoginRequest = z.output<typeof loginRequestSchema>;
+export type UserResponse = z.output<typeof userResponseSchema>;
+export type AuthResponse = z.output<typeof authResponseSchema>;
+export type JsonWebKey = ExactOptional<z.output<typeof jsonWebKeySchema>>;
+
+type ExactOptional<T> = {
+  [Key in keyof T as undefined extends T[Key] ? never : Key]: T[Key];
+} & {
+  [Key in keyof T as undefined extends T[Key] ? Key : never]?: Exclude<T[Key], undefined>;
+};
 
 export interface JwksProvider {
   jwks(): Promise<{ keys: JsonWebKey[] }>;

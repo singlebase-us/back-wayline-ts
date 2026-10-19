@@ -1,6 +1,14 @@
+import { z } from "zod";
 import type { PageCursor } from "../domain/pagination";
 
 export type { PageCursor } from "../domain/pagination";
+
+export const pageQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().min(1).optional(),
+});
+
+export type PageRequest = z.output<typeof pageQuerySchema>;
 
 interface EncodedCursor {
   created_at: string;

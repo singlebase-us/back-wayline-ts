@@ -14,7 +14,8 @@
     "@wayline/platform": "workspace:*",
     "drizzle-orm": "latest",
     "hono": "latest",
-    "pg": "latest"
+    "pg": "latest",
+    "zod": "latest"
   },
   "devDependencies": {
     "@types/pg": "latest"

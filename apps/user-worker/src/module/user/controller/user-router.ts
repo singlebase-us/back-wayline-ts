@@ -1,78 +1,22 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { internalHeaders } from "@wayline/contracts";
-import type { JwksProvider } from "../app/dto";
+import {
+  authResponseSchema,
+  createAdminUserRequestSchema,
+  jwksResponseSchema,
+  loginRequestSchema,
+  registerHubUserRequestSchema,
+  userResponseSchema,
+  type JwksProvider,
+} from "../app/dto";
 import { userErrors } from "../domain/error";
-import { passwordLength } from "../domain/password-validator";
 import type { UserService } from "../service/user-service";
 
-const registerSchema = z
-  .object({
-    username: z.string().openapi({ example: "Alice" }),
-    email: z.string().openapi({ example: "alice@example.com" }),
-    password: z
-      .string()
-      .min(passwordLength.min)
-      .max(passwordLength.max)
-      .openapi({ example: "correct-horse-battery-staple" }),
-  })
-  .openapi("RegisterHubUserRequest");
-
-const loginSchema = z
-  .object({
-    email: z.string().openapi({ example: "alice@example.com" }),
-    password: z.string().openapi({ example: "correct-horse-battery-staple" }),
-  })
-  .openapi("LoginRequest");
-
-const createAdminSchema = z
-  .object({
-    username: z.string().openapi({ example: "Operator" }),
-    email: z.string().openapi({ example: "operator@wayline.example" }),
-    password: z
-      .string()
-      .min(passwordLength.min)
-      .max(passwordLength.max)
-      .openapi({ example: "correct-horse-battery-staple" }),
-  })
-  .openapi("CreateAdminUserRequest");
-
-const userSchema = z
-  .object({
-    id: z.uuid(),
-    username: z.string(),
-    email: z.string(),
-  })
-  .openapi("UserResponse");
-
-const authSchema = z
-  .object({
-    access_token: z.string(),
-    token_type: z.literal("Bearer"),
-    expires_in: z.number().int().positive().openapi({ example: 3600 }),
-    user: userSchema,
-  })
-  .openapi("AuthResponse");
-
-const authSuccessSchema = successSchema("AuthSuccess", authSchema);
-const userSuccessSchema = successSchema("UserSuccess", userSchema);
+const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
+const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
 const errorSchema = z
   .object({ code: z.number().int(), message: z.string() })
   .openapi("ErrorResponse");
-
-const jwksSchema = z
-  .object({
-    keys: z.array(
-      z.object({
-        kty: z.string(),
-        kid: z.string(),
-        use: z.string().optional(),
-        alg: z.string().optional(),
-        n: z.string().optional(),
-        e: z.string().optional(),
-      }),
-    ),
-  })
-  .openapi("JWKS");
 
 export function createUserRouter(dependencies: {
   service: UserService;
@@ -90,7 +34,7 @@ export function createUserRouter(dependencies: {
       path: "/.well-known/jwks.json",
       summary: "获取 JWT 公钥集",
       tags: ["身份认证"],
-      responses: { 200: jsonResponse("JSON Web Key Set", jwksSchema) },
+      responses: { 200: jsonResponse("JSON Web Key Set", jwksResponseSchema) },
     }),
     async (c) => c.json(await dependencies.jwks.jwks(), 200),
   );
@@ -100,7 +44,7 @@ export function createUserRouter(dependencies: {
       path: "/api/v1/user/register",
       summary: "注册 Hub 用户",
       tags: ["身份认证"],
-      request: { body: jsonBody(registerSchema, "注册信息") },
+      request: { body: jsonBody(registerHubUserRequestSchema, "注册信息") },
       responses: {
         201: jsonResponse("注册成功", authSuccessSchema),
         409: jsonResponse("邮箱已注册", errorSchema),
@@ -120,7 +64,7 @@ export function createUserRouter(dependencies: {
       path: "/api/v1/user/login",
       summary: "Hub 用户登录",
       tags: ["身份认证"],
-      request: { body: jsonBody(loginSchema, "登录信息") },
+      request: { body: jsonBody(loginRequestSchema, "登录信息") },
       responses: loginResponses(),
     }),
     async (c) => {
@@ -138,7 +82,7 @@ export function createUserRouter(dependencies: {
       summary: "管理员登录",
       description: "管理员账号只能通过受控的内部流程创建，不提供公开注册接口。",
       tags: ["身份认证"],
-      request: { body: jsonBody(loginSchema, "登录信息") },
+      request: { body: jsonBody(loginRequestSchema, "登录信息") },
       responses: loginResponses(),
     }),
     async (c) => {
@@ -157,7 +101,7 @@ export function createUserRouter(dependencies: {
       description: "仅允许已认证且状态为 active 的管理员创建其他管理员账号。",
       tags: ["管理员"],
       security: [{ BearerAuth: [] }],
-      request: { body: jsonBody(createAdminSchema, "管理员账号信息") },
+      request: { body: jsonBody(createAdminUserRequestSchema, "管理员账号信息") },
       responses: {
         201: jsonResponse("创建成功", userSuccessSchema),
         401: jsonResponse("未认证", errorSchema),

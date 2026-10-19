@@ -7,11 +7,6 @@ export const errorResponseSchema = z
   .object({ code: z.number().int(), message: z.string() })
   .openapi("HubErrorResponse");
 
-export const pageQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  cursor: z.string().min(1).optional(),
-});
-
 export function actorFromRequest(
   request: Request,
   expectedType: ActorContext["type"],

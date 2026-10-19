@@ -9,8 +9,11 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-export type OrganizationStatus = "active" | "suspended" | "archived";
-export type OrganizationRole = "owner" | "collaborator";
+export const organizationStatuses = ["active", "suspended", "archived"] as const;
+export const organizationRoles = ["owner", "collaborator"] as const;
+
+export type OrganizationStatus = (typeof organizationStatuses)[number];
+export type OrganizationRole = (typeof organizationRoles)[number];
 
 export const hubSchema = pgSchema("hub");
 

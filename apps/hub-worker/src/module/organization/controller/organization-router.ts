@@ -1,33 +1,23 @@
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import {
+  createOrganizationRequestSchema,
+  listOrganizationsQuerySchema,
+  organizationPathSchema,
+  organizationUserSchema,
+  updateOrganizationRequestSchema,
+} from "../app/dto";
 import { organizationErrors } from "../domain/error";
 import {
   actorFromRequest,
   errorResponseSchema,
   jsonBody,
   jsonResponse,
-  pageQuerySchema,
   pageSchema,
   successSchema,
 } from "../../shared/controller/http";
 import type { OrganizationService } from "../service/organization-service";
-import {
-  organizationStatusSchema,
-  organizationUserSchema,
-  presentUserOrganization,
-} from "./organization-http";
+import { presentUserOrganization } from "./organization-http";
 
-const pathSchema = z.object({ id: z.uuid() });
-const listQuerySchema = pageQuerySchema.extend({ status: organizationStatusSchema.optional() });
-const organizationNameSchema = z.string().min(1).max(255);
-const createSchema = z
-  .object({ name: organizationNameSchema })
-  .strict()
-  .openapi("CreateOrganizationRequest");
-const updateSchema = z
-  .object({ name: organizationNameSchema.optional(), status: organizationStatusSchema.optional() })
-  .strict()
-  .refine((value) => value.name !== undefined || value.status !== undefined)
-  .openapi("UpdateOrganizationRequest");
 const organizationSuccessSchema = successSchema("OrganizationUserSuccess", organizationUserSchema);
 const organizationPageSchema = pageSchema("OrganizationUserPageSuccess", organizationUserSchema);
 
@@ -44,7 +34,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       summary: "创建组织",
       tags: ["组织"],
       security: [{ BearerAuth: [] }],
-      request: { body: jsonBody(createSchema, "组织信息") },
+      request: { body: jsonBody(createOrganizationRequestSchema, "组织信息") },
       responses: {
         201: jsonResponse("创建成功", organizationSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -71,7 +61,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       summary: "列出当前用户的组织",
       tags: ["组织"],
       security: [{ BearerAuth: [] }],
-      request: { query: listQuerySchema },
+      request: { query: listOrganizationsQuerySchema },
       responses: {
         200: jsonResponse("组织列表", organizationPageSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -80,12 +70,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       },
     }),
     async (c) => {
-      const query = c.req.valid("query");
-      const page = await service.list(actorFromRequest(c.req.raw, "user"), {
-        limit: query.limit,
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-        ...(query.status ? { status: query.status } : {}),
-      });
+      const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
       return c.json(
         {
           code: 0 as const,
@@ -106,7 +91,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       summary: "获取组织详情",
       tags: ["组织"],
       security: [{ BearerAuth: [] }],
-      request: { params: pathSchema },
+      request: { params: organizationPathSchema },
       responses: {
         200: jsonResponse("组织详情", organizationSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -133,7 +118,10 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       summary: "修改组织",
       tags: ["组织"],
       security: [{ BearerAuth: [] }],
-      request: { params: pathSchema, body: jsonBody(updateSchema, "组织变更") },
+      request: {
+        params: organizationPathSchema,
+        body: jsonBody(updateOrganizationRequestSchema, "组织变更"),
+      },
       responses: {
         200: jsonResponse("修改成功", organizationSuccessSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -144,14 +132,10 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       },
     }),
     async (c) => {
-      const body = c.req.valid("json");
       const result = await service.update(
         actorFromRequest(c.req.raw, "user"),
         c.req.valid("param").id,
-        {
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.status !== undefined ? { status: body.status } : {}),
-        },
+        c.req.valid("json"),
         c.get("requestId"),
       );
       return c.json(
