@@ -9,6 +9,7 @@ import { OssClient } from "@wayline/common/oss-client";
 import { PostgresDatabasePinger } from "./module/health/infra/postgres-database-pinger";
 import { BcryptPasswordHasher } from "./module/user/infra/bcrypt-password-hasher";
 import { OssAvatarStorage } from "./module/user/infra/oss-avatar-storage";
+import { createOAuthProviders } from "./module/user/infra/oauth-providers";
 import { PostgresUserRepository } from "./module/user/infra/postgres-user-repository";
 import { RsaAuthTokenProvider } from "./module/user/infra/rsa-auth-token-provider";
 import { createUserApp } from "./platform/bootstrap/app";
@@ -38,6 +39,12 @@ const app = createUserApp({
       requiredEnvironment("USER_OSS_SERVICE_URL"),
     ),
   ),
+  oauthProviders: createOAuthProviders({
+    googleClientId: process.env.USER_GOOGLE_CLIENT_ID,
+    githubClientId: process.env.USER_GITHUB_CLIENT_ID,
+    githubClientSecret: process.env.USER_GITHUB_CLIENT_SECRET,
+    githubRedirectUri: process.env.USER_GITHUB_REDIRECT_URI,
+  }),
 });
 
 startNodeServer({

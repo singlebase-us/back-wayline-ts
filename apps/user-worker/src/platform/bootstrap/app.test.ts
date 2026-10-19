@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { authResponseSchema, type JwksProvider } from "../../module/user/app/dto";
 import type { AvatarStorage, UploadAvatarInput } from "../../module/user/domain/avatar-storage";
 import { AvatarObjectNotFoundError } from "../../module/user/domain/error";
+import {
+  OAuthCredentialRejectedError,
+  type OAuthProviders,
+  oauthProvider,
+} from "../../module/user/domain/oauth";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type {
   AuthTokenProvider,
@@ -74,12 +79,43 @@ function fixture() {
   const repository = new InMemoryUserRepository();
   const tokens = new TestTokens();
   const avatarStorage = new TestAvatarStorage();
+  const oauthProviders: OAuthProviders = {
+    google: {
+      async authenticate(credential) {
+        if (credential !== "valid-google-credential") {
+          throw new OAuthCredentialRejectedError();
+        }
+        return {
+          provider: oauthProvider.google,
+          subject: "google-subject-123",
+          email: " Alice@Example.COM ",
+          emailVerified: true,
+          username: "Google Alice",
+        };
+      },
+    },
+    github: {
+      async authenticate(code, codeVerifier) {
+        if (code !== "valid-github-code" || codeVerifier !== "v".repeat(43)) {
+          throw new OAuthCredentialRejectedError();
+        }
+        return {
+          provider: oauthProvider.github,
+          subject: "987654",
+          email: "alice@example.com",
+          emailVerified: true,
+          username: "octo-alice",
+        };
+      },
+    },
+  };
   const service = new UserService(
     repository,
     new TestHasher(),
     new PasswordValidator(),
     tokens,
     avatarStorage,
+    oauthProviders,
   );
   return {
     repository,
@@ -92,6 +128,7 @@ function fixture() {
       tokens,
       database: { ping: async () => undefined },
       avatarStorage,
+      oauthProviders,
     }),
   };
 }
@@ -146,6 +183,74 @@ describe("user worker", () => {
     await expect(repository.findHubUserByEmail("alice@example.com")).resolves.toMatchObject({
       lastLoginIp: "203.0.113.8",
     });
+  });
+
+  it("creates and returns a passwordless Hub user from a verified Google identity", async () => {
+    const { app, repository } = fixture();
+    const response = await app.request("http://user/api/v1/user/oauth/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.9" },
+      body: JSON.stringify({ credential: "valid-google-credential" }),
+    });
+
+    expect(response.status).toBe(200);
+    const responseBody: unknown = await response.json();
+    expect(responseBody).toMatchObject({
+      code: 0,
+      data: {
+        user: { username: "Google Alice", email: "alice@example.com" },
+      },
+    });
+    if (!isRecord(responseBody)) throw new Error("expected an object response");
+    const authentication = authResponseSchema.parse(responseBody.data);
+    expect(authentication.access_token).not.toBe("");
+    expect(authentication.refresh_token).not.toBe("");
+    await expect(repository.findHubUserByEmail("alice@example.com")).resolves.toMatchObject({
+      passwordHash: null,
+      lastLoginIp: "203.0.113.9",
+    });
+    expect(repository.hubUserIdentities.get("google:google-subject-123")).toBeDefined();
+
+    const repeatedResponse = await app.request("http://user/api/v1/user/oauth/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: "valid-google-credential" }),
+    });
+    const repeatedBody: unknown = await repeatedResponse.json();
+    if (!isRecord(repeatedBody)) throw new Error("expected an object response");
+    expect(authResponseSchema.parse(repeatedBody.data).user.id).toBe(authentication.user.id);
+    expect(repository.hubUsers.size).toBe(1);
+  });
+
+  it("links GitHub to an existing verified-email account instead of creating a duplicate", async () => {
+    const { app, repository } = fixture();
+    await repository.createHubUser(user(knownId, "alice@example.com", "password123"));
+
+    const response = await app.request("http://user/api/v1/user/oauth/github", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: "valid-github-code",
+        code_verifier: "v".repeat(43),
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { user: { id: knownId } } });
+    expect(repository.hubUsers.size).toBe(1);
+    expect(repository.hubUserIdentities.get("github:987654")).toBe(knownId);
+  });
+
+  it("rejects invalid OAuth credentials without leaking provider details", async () => {
+    const { app } = fixture();
+    const response = await app.request("http://user/api/v1/user/oauth/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: "invalid" }),
+    });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ code: 410010, message: "invalid OAuth credential" });
   });
 
   it("refreshes Hub access tokens without rotating the refresh token", async () => {

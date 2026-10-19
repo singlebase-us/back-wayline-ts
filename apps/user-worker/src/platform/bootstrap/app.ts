@@ -11,9 +11,11 @@ import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
 import type { AuthTokenProvider } from "../../module/user/domain/auth-token-provider";
+import type { OAuthProviders } from "../../module/user/domain/oauth";
 import type { UserRepository } from "../../module/user/domain/repository";
 import { BcryptPasswordHasher } from "../../module/user/infra/bcrypt-password-hasher";
 import { OssAvatarStorage } from "../../module/user/infra/oss-avatar-storage";
+import { createOAuthProviders } from "../../module/user/infra/oauth-providers";
 import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { PostgresUserRepository } from "../../module/user/infra/postgres-user-repository";
 import { RsaAuthTokenProvider } from "../../module/user/infra/rsa-auth-token-provider";
@@ -32,6 +34,10 @@ export interface UserBindings {
   USER_JWT_HUB_REFRESH_TTL_SECONDS?: string;
   USER_JWT_ADMIN_REFRESH_TTL_SECONDS?: string;
   USER_BCRYPT_COST: string;
+  USER_GOOGLE_CLIENT_ID?: string;
+  USER_GITHUB_CLIENT_ID?: string;
+  USER_GITHUB_CLIENT_SECRET?: string;
+  USER_GITHUB_REDIRECT_URI?: string;
   USER_OSS_SERVICE: OssTransport;
   USER_OSS_API_KEY: string;
 }
@@ -42,6 +48,7 @@ export interface UserAppDependencies {
   tokens: AuthTokenProvider & JwksProvider;
   database: DatabasePinger;
   avatarStorage: AvatarStorage;
+  oauthProviders?: OAuthProviders;
 }
 
 export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
@@ -58,6 +65,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
         new PasswordValidator(),
         dependencies.tokens,
         dependencies.avatarStorage,
+        dependencies.oauthProviders,
       ),
       jwks: dependencies.tokens,
     }),
@@ -104,6 +112,12 @@ export async function fetchUserWorker(
         avatarStorage: new OssAvatarStorage(
           new OssClient(env.USER_OSS_SERVICE, env.USER_OSS_API_KEY),
         ),
+        oauthProviders: createOAuthProviders({
+          googleClientId: env.USER_GOOGLE_CLIENT_ID,
+          githubClientId: env.USER_GITHUB_CLIENT_ID,
+          githubClientSecret: env.USER_GITHUB_CLIENT_SECRET,
+          githubRedirectUri: env.USER_GITHUB_REDIRECT_URI,
+        }),
       }),
     };
   }
@@ -123,6 +137,10 @@ function environmentKey(env: UserBindings): string {
     env.USER_JWT_HUB_REFRESH_TTL_SECONDS,
     env.USER_JWT_ADMIN_REFRESH_TTL_SECONDS,
     env.USER_BCRYPT_COST,
+    env.USER_GOOGLE_CLIENT_ID,
+    env.USER_GITHUB_CLIENT_ID,
+    env.USER_GITHUB_CLIENT_SECRET,
+    env.USER_GITHUB_REDIRECT_URI,
     env.USER_OSS_API_KEY,
   ].join("\0");
 }

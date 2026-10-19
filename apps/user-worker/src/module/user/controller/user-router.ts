@@ -16,6 +16,8 @@ import {
   avatarUploadResponseSchema,
   authResponseSchema,
   createAdminUserRequestSchema,
+  githubOAuthRequestSchema,
+  googleOAuthRequestSchema,
   jwksResponseSchema,
   loginRequestSchema,
   refreshTokenRequestSchema,
@@ -60,6 +62,43 @@ export function createUserRouter(dependencies: {
       responses: { 200: jsonResponse("JSON Web Key Set", jwksResponseSchema) },
     }),
     async (c) => c.json(await dependencies.jwks.jwks(), 200),
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/user/oauth/google",
+      summary: "使用 Google 登录 Hub 用户",
+      description: "验证 Google Identity Services ID Token，并签发 Wayline JWT。",
+      tags: ["身份认证"],
+      request: { body: jsonBody(googleOAuthRequestSchema, "Google ID Token") },
+      responses: oauthLoginResponses(),
+    }),
+    async (c) => {
+      const data = await dependencies.service.loginHubUserWithGoogle(
+        c.req.valid("json"),
+        clientIp(c.req.raw),
+      );
+      return c.json(successBody(presentAuthentication(data)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/user/oauth/github",
+      summary: "使用 GitHub 登录 Hub 用户",
+      description:
+        "使用授权码和 PKCE verifier 换取 GitHub 身份；客户端必须验证 state 并申请 user:email scope。",
+      tags: ["身份认证"],
+      request: { body: jsonBody(githubOAuthRequestSchema, "GitHub OAuth 授权结果") },
+      responses: oauthLoginResponses(),
+    }),
+    async (c) => {
+      const data = await dependencies.service.loginHubUserWithGitHub(
+        c.req.valid("json"),
+        clientIp(c.req.raw),
+      );
+      return c.json(successBody(presentAuthentication(data)), 200);
+    },
   );
   router.openapi(
     createRoute({
@@ -279,6 +318,15 @@ function refreshTokenResponses() {
   return {
     200: jsonResponse("刷新成功", refreshTokenSuccessSchema),
     401: jsonResponse("刷新令牌无效", errorSchema),
+  };
+}
+
+function oauthLoginResponses() {
+  return {
+    200: jsonResponse("登录成功", authSuccessSchema),
+    401: jsonResponse("OAuth 凭据无效", errorSchema),
+    403: jsonResponse("用户已禁用或缺少已验证邮箱", errorSchema),
+    503: jsonResponse("OAuth 提供商暂时不可用", errorSchema),
   };
 }
 
