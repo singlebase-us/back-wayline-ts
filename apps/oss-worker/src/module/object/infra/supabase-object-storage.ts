@@ -11,24 +11,26 @@ type Fetcher = typeof fetch;
 
 export class SupabaseObjectStorage implements ObjectStorage {
   private readonly storageUrl: string;
+  private readonly fetcher: Fetcher;
 
   constructor(
     projectUrl: string,
     private readonly secretKey: string,
     private readonly bucket: string,
-    private readonly fetcher: Fetcher = fetch,
+    fetcher: Fetcher = fetch,
   ) {
     const url = new URL(projectUrl);
     if (url.protocol !== "https:" && !isLocalhost(url)) {
       throw new Error("OSS_SUPABASE_URL must use https outside localhost");
     }
     this.storageUrl = `${url.toString().replace(/\/$/, "")}/storage/v1`;
+    this.fetcher = (input, init) => fetcher(input, init);
   }
 
   async upload(path: string, content: ObjectContent): Promise<void> {
     const headers = this.authHeaders();
     headers.set("Content-Type", content.contentType || "application/octet-stream");
-    headers.set("x-upsert", "false");
+    headers.set("x-upsert", String(content.upsert ?? false));
     await this.fetchResponse("POST", `/object/${storagePath(this.bucket, path)}`, {
       headers,
       body: copiedArrayBuffer(content.bytes),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  ObjectContent,
   ObjectMetadata,
   ObjectStorage,
   SignedDownload,
@@ -9,9 +10,9 @@ import { ObjectService } from "./object-service";
 
 class TestStorage implements ObjectStorage {
   deletedPath?: string;
-  uploaded?: { path: string; bytes: Uint8Array; contentType: string };
+  uploaded?: { path: string } & ObjectContent;
 
-  async upload(path: string, content: { bytes: Uint8Array; contentType: string }): Promise<void> {
+  async upload(path: string, content: ObjectContent): Promise<void> {
     this.uploaded = { path, ...content };
   }
 
@@ -83,6 +84,31 @@ describe("object service", () => {
       path: "avatar-user/object-id-compressed.jpg",
       bytes,
       contentType: "image/jpeg",
+    });
+  });
+
+  it("preserves an explicit object name and upsert policy for direct uploads", async () => {
+    const { service, storage } = fixture();
+    const bytes = Uint8Array.of(1, 2, 3);
+
+    await expect(
+      service.uploadObject({
+        businessCode: "avatar",
+        objectName: "e9dd2797018cad79186e03e8c5aec8dc.jpg",
+        compressImage: true,
+        upsert: true,
+        filename: "avatar.png",
+        contentType: "image/png",
+        bytes,
+      }),
+    ).resolves.toMatchObject({
+      object: { path: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg" },
+    });
+    expect(storage.uploaded).toEqual({
+      path: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg",
+      bytes,
+      contentType: "image/jpeg",
+      upsert: true,
     });
   });
 

@@ -41,7 +41,7 @@ export class PhotonImageCompressor implements ImageCompressor {
       flattened = new PhotonImage(pixels, dimensions.width, dimensions.height);
 
       return {
-        filename: previewFilename(image.filename),
+        filename: jpegFilename(image.filename),
         contentType: "image/jpeg",
         bytes: flattened.get_bytes_jpeg(this.jpegQuality),
       };
@@ -75,8 +75,8 @@ function flattenTransparencyOnWhite(pixels: Uint8Array): void {
   }
 }
 
-function previewFilename(filename: string): string {
+function jpegFilename(filename: string): string {
   const extensionIndex = filename.lastIndexOf(".");
   const base = extensionIndex > 0 ? filename.slice(0, extensionIndex) : filename;
-  return `${base || "image"}_preview.jpg`;
+  return `${base || "image"}.jpg`;
 }

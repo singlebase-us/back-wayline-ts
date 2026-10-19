@@ -20,7 +20,7 @@ describe("PhotonImageCompressor", () => {
     const output = PhotonImage.new_from_byteslice(result.bytes);
     const pixels = output.get_raw_pixels();
 
-    expect(result.filename).toBe("profile_preview.jpg");
+    expect(result.filename).toBe("profile.jpg");
     expect(result.contentType).toBe("image/jpeg");
     expect([output.get_width(), output.get_height()]).toEqual([2, 1]);
     expect([...pixels.slice(0, 3)].every((value) => value > 240)).toBe(true);

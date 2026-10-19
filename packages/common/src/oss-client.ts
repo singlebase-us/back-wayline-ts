@@ -17,6 +17,7 @@ export interface UploadOssObjectInput {
   bytes: Uint8Array;
   objectName?: string;
   compressImage?: boolean;
+  upsert?: boolean;
 }
 
 export interface OssObject {
@@ -94,6 +95,7 @@ export class OssClient {
     if (input.compressImage !== undefined) {
       form.set("compress_image", String(input.compressImage));
     }
+    if (input.upsert !== undefined) form.set("upsert", String(input.upsert));
     form.set(
       "file",
       new Blob([copiedArrayBuffer(input.bytes)], {

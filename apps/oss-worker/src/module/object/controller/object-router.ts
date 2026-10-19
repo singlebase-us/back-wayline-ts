@@ -64,6 +64,7 @@ export function createObjectRouter(service: ObjectService, internalApiKey: strin
         businessCode: request.businessCode,
         ...(request.objectName === undefined ? {} : { objectName: request.objectName }),
         compressImage: request.compressImage,
+        upsert: request.upsert,
         filename: request.file.name,
         contentType: request.file.type,
         bytes: new Uint8Array(await request.file.arrayBuffer()),

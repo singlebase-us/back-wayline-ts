@@ -25,6 +25,7 @@ export interface ObjectMetadata {
 export interface ObjectContent {
   bytes: Uint8Array;
   contentType: string;
+  upsert?: boolean;
 }
 
 export interface ObjectStorage {

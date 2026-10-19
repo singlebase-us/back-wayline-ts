@@ -23,8 +23,8 @@ describe("OssClient", () => {
         data: {
           object: {
             bucket: "wayline",
-            path: "avatar-user/id-avatar_preview.jpg",
-            filename: "avatar_preview.jpg",
+            path: "avatar/5d41402abc4b2a76b9719d911017c592.jpg",
+            filename: "avatar.jpg",
           },
         },
       }),
@@ -33,18 +33,22 @@ describe("OssClient", () => {
 
     await expect(
       client.uploadObject({
-        businessCode: "avatar-user",
+        businessCode: "avatar",
+        objectName: "5d41402abc4b2a76b9719d911017c592.jpg",
         filename: "avatar.png",
         contentType: "image/png",
         bytes: Uint8Array.of(1, 2, 3),
         compressImage: true,
+        upsert: true,
       }),
-    ).resolves.toMatchObject({ path: "avatar-user/id-avatar_preview.jpg" });
+    ).resolves.toMatchObject({ path: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" });
     expect(transport.request?.url).toBe("http://oss:8080/api/v1/objects");
     expect(transport.request?.headers.get("X-Internal-API-Key")).toBe(internalApiKey);
     const form = await transport.request?.formData();
-    expect(form?.get("business_code")).toBe("avatar-user");
+    expect(form?.get("business_code")).toBe("avatar");
+    expect(form?.get("object_name")).toBe("5d41402abc4b2a76b9719d911017c592.jpg");
     expect(form?.get("compress_image")).toBe("true");
+    expect(form?.get("upsert")).toBe("true");
     expect(form?.get("file")).toMatchObject({ name: "avatar.png", type: "image/png", size: 3 });
   });
 

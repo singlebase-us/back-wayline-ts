@@ -51,6 +51,7 @@ export class ObjectService {
       await this.storage.upload(object.path, {
         bytes: content.bytes,
         contentType: content.contentType,
+        ...(request.upsert === undefined ? {} : { upsert: request.upsert }),
       });
       return { object };
     } catch (error) {

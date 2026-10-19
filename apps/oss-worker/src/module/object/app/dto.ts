@@ -20,14 +20,21 @@ export const uploadObjectFormSchema = z
       .enum(["true", "false"])
       .optional()
       .transform((value) => value === "true"),
+    upsert: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((value) => value === "true"),
     file: uploadFileSchema,
   })
-  .transform(({ business_code: businessCode, object_name: objectName, compress_image, file }) => ({
-    businessCode,
-    objectName,
-    compressImage: compress_image,
-    file,
-  }))
+  .transform(
+    ({ business_code: businessCode, object_name: objectName, compress_image, upsert, file }) => ({
+      businessCode,
+      objectName,
+      compressImage: compress_image,
+      upsert,
+      file,
+    }),
+  )
   .meta({ id: "UploadObjectForm" });
 
 export const createUploadRequestSchema = z
@@ -98,6 +105,7 @@ export interface UploadObjectRequest {
   businessCode: string;
   objectName?: string;
   compressImage: boolean;
+  upsert?: boolean;
   filename: string;
   contentType: string;
   bytes: Uint8Array;

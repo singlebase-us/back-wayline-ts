@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  ObjectContent,
   ObjectMetadata,
   ObjectStorage,
   SignedDownload,
@@ -12,9 +13,11 @@ const internalApiKey = "test-internal-api-key-at-least-32-chars";
 class TestStorage implements ObjectStorage {
   deletedPath?: string;
   uploadedPath?: string;
+  uploadedContent?: ObjectContent;
 
-  async upload(path: string): Promise<void> {
+  async upload(path: string, content: ObjectContent): Promise<void> {
     this.uploadedPath = path;
+    this.uploadedContent = content;
   }
 
   async createSignedUpload(): Promise<SignedUpload> {
@@ -117,6 +120,27 @@ describe("oss worker", () => {
     });
     expect(body.data.object.path).toMatch(/^avatar-user\/.+-avatar\.png$/);
     expect(storage.uploadedPath).toMatch(/^avatar-user\/.+-avatar\.png$/);
+  });
+
+  it("accepts an explicit object name and upsert policy for a multipart upload", async () => {
+    const { app, storage } = fixture();
+    const form = new FormData();
+    form.set("business_code", "avatar");
+    form.set("object_name", "e9dd2797018cad79186e03e8c5aec8dc.jpg");
+    form.set("upsert", "true");
+    form.set("file", new File([Uint8Array.of(1, 2, 3)], "avatar.jpg", { type: "image/jpeg" }));
+
+    const response = await app.request("http://oss/api/v1/objects", {
+      method: "POST",
+      headers: { "X-Internal-API-Key": internalApiKey },
+      body: form,
+    });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      data: { object: { path: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg" } },
+    });
+    expect(storage.uploadedContent?.upsert).toBe(true);
   });
 
   it("preserves an internal service supplied object name", async () => {
