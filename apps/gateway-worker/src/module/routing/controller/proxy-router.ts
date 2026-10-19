@@ -69,6 +69,7 @@ function trustedHeaders(
   headers.delete(internalHeaders.userId);
   headers.delete(internalHeaders.adminId);
   headers.delete(internalHeaders.tenantId);
+  headers.delete(internalHeaders.apiKey);
   if (principal?.actorType === ActorType.HubUser) {
     headers.set(internalHeaders.userId, principal.id);
   }

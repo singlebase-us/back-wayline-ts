@@ -1,4 +1,3 @@
-import type { ActorContext } from "@wayline/common/identity";
 import type {
   CreateDownloadRequest,
   CreateUploadRequest,
@@ -7,7 +6,7 @@ import type {
   UploadResponse,
 } from "../app/dto";
 import { ObjectNotFoundError, ossErrors } from "../domain/error";
-import { actorOwnsPath, createObjectPath, safeFilename } from "../domain/object-key";
+import { createObjectPath, safeFilename } from "../domain/object-key";
 import type { ObjectStorage } from "../domain/object-storage";
 
 export class ObjectService {
@@ -20,7 +19,7 @@ export class ObjectService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async createUpload(actor: ActorContext, request: CreateUploadRequest): Promise<UploadResponse> {
+  async createUpload(request: CreateUploadRequest): Promise<UploadResponse> {
     const filename = safeFilename(request.filename);
     if (!filename) throw ossErrors.invalidInput;
     const object = {
@@ -28,7 +27,6 @@ export class ObjectService {
       filename,
       path: createObjectPath({
         businessCode: request.businessCode,
-        actor,
         filename,
         objectId: this.id(),
       }),
@@ -41,11 +39,7 @@ export class ObjectService {
     }
   }
 
-  async createDownload(
-    actor: ActorContext,
-    request: CreateDownloadRequest,
-  ): Promise<DownloadResponse> {
-    this.assertOwner(actor, request.path);
+  async createDownload(request: CreateDownloadRequest): Promise<DownloadResponse> {
     const expiresIn = Math.min(
       request.expiresIn ?? this.defaultSignedUrlTtlSeconds,
       this.maxSignedUrlTtlSeconds,
@@ -62,8 +56,7 @@ export class ObjectService {
     }
   }
 
-  async metadata(actor: ActorContext, path: string): Promise<ObjectMetadataResponse> {
-    this.assertOwner(actor, path);
+  async metadata(path: string): Promise<ObjectMetadataResponse> {
     try {
       const metadata = await this.storage.metadata(path);
       return {
@@ -79,17 +72,12 @@ export class ObjectService {
     }
   }
 
-  async delete(actor: ActorContext, path: string): Promise<void> {
-    this.assertOwner(actor, path);
+  async delete(path: string): Promise<void> {
     try {
       await this.storage.delete(path);
     } catch (error) {
       this.rethrowStorageError(error);
     }
-  }
-
-  private assertOwner(actor: ActorContext, path: string): void {
-    if (!actorOwnsPath(actor, path)) throw ossErrors.forbidden;
   }
 
   private rethrowStorageError(error: unknown): never {

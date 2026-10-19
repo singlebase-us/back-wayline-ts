@@ -16,6 +16,7 @@ const app = createOssApp(
   ),
   {
     bucket,
+    internalApiKey: requiredEnvironment("OSS_INTERNAL_API_KEY"),
     signedUrlTtlSeconds: integerEnvironment("OSS_SIGNED_URL_TTL_SECONDS", 3600),
     maxSignedUrlTtlSeconds: integerEnvironment("OSS_MAX_SIGNED_URL_TTL_SECONDS", 86400),
   },

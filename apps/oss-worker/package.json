@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "latest",
-    "@wayline/common": "workspace:*",
+    "@wayline/contracts": "workspace:*",
     "@wayline/node-runtime": "workspace:*",
     "@wayline/platform": "workspace:*",
     "hono": "latest",

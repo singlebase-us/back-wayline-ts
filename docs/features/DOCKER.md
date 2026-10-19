@@ -44,7 +44,8 @@ make up
 
 OSS Worker 的健康检查不会访问外部存储。需要在 Compose 中实际调用对象 API 时，还要在
 `.env.compose` 中填写 `OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY` 和 `OSS_BUCKET`；默认
-占位配置只能用于启动服务和运行本地健康检查。
+占位配置只能用于启动服务和运行本地健康检查。`OSS_INTERNAL_API_KEY` 用于内部写接口，不得
+发送给浏览器。
 
 ## 数据库 migration
 

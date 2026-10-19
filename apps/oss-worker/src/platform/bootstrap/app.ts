@@ -11,6 +11,7 @@ import { ObjectService } from "../../module/object/service/object-service";
 export interface OssBindings {
   OSS_SUPABASE_URL: string;
   OSS_SUPABASE_SECRET_KEY: string;
+  OSS_INTERNAL_API_KEY: string;
   OSS_BUCKET: string;
   OSS_SIGNED_URL_TTL_SECONDS: string;
   OSS_MAX_SIGNED_URL_TTL_SECONDS: string;
@@ -18,11 +19,16 @@ export interface OssBindings {
 
 export interface OssAppConfig {
   bucket: string;
+  internalApiKey: string;
   signedUrlTtlSeconds: number;
   maxSignedUrlTtlSeconds: number;
 }
 
 export function createOssApp(storage: ObjectStorage, config: OssAppConfig): OpenAPIHono {
+  const internalApiKey = config.internalApiKey.trim();
+  if (internalApiKey.length < 32) {
+    throw new Error("OSS_INTERNAL_API_KEY must contain at least 32 characters");
+  }
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
@@ -36,6 +42,7 @@ export function createOssApp(storage: ObjectStorage, config: OssAppConfig): Open
         config.signedUrlTtlSeconds,
         config.maxSignedUrlTtlSeconds,
       ),
+      internalApiKey,
     ),
   );
   return app;
@@ -78,13 +85,15 @@ export function configFromBindings(env: OssBindings): OssAppConfig {
   if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(bucket)) {
     throw new Error("OSS_BUCKET is invalid");
   }
-  return { bucket, signedUrlTtlSeconds, maxSignedUrlTtlSeconds };
+  const internalApiKey = env.OSS_INTERNAL_API_KEY?.trim() ?? "";
+  return { bucket, internalApiKey, signedUrlTtlSeconds, maxSignedUrlTtlSeconds };
 }
 
 function environmentKey(env: OssBindings): string {
   return [
     env.OSS_SUPABASE_URL,
     env.OSS_SUPABASE_SECRET_KEY,
+    env.OSS_INTERNAL_API_KEY,
     env.OSS_BUCKET,
     env.OSS_SIGNED_URL_TTL_SECONDS,
     env.OSS_MAX_SIGNED_URL_TTL_SECONDS,

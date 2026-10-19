@@ -5,10 +5,10 @@ info:
   description: Wayline 对 Supabase Storage 的对象存储服务。
 components:
   securitySchemes:
-    BearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    InternalApiKey:
+      type: apiKey
+      in: header
+      name: X-Internal-API-Key
   schemas:
     HealthSuccess:
       type: object
@@ -271,11 +271,11 @@ paths:
   /api/v1/objects/upload-url:
     post:
       summary: 创建一次性对象上传 URL
-      description: 对象路径由服务端生成；客户端使用 PUT 将文件直接上传到 Supabase Storage。
+      description: 内部业务服务申请上传地址；对象路径由 OSS 生成，客户端使用 PUT 直接上传到 Supabase Storage。
       tags:
         - 对象存储
       security:
-        - BearerAuth: []
+        - InternalApiKey: []
       requestBody:
         required: true
         description: 上传对象信息
@@ -297,13 +297,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OssErrorResponse"
         "401":
-          description: 未认证
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "403":
-          description: 无权访问对象
+          description: 内部 API Key 无效
           content:
             application/json:
               schema:
@@ -325,8 +319,6 @@ paths:
       summary: 创建私有对象下载 URL
       tags:
         - 对象存储
-      security:
-        - BearerAuth: []
       requestBody:
         required: true
         description: 对象路径和有效期
@@ -343,18 +335,6 @@ paths:
                 $ref: "#/components/schemas/DownloadSuccess"
         "400":
           description: 请求无效
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "401":
-          description: 未认证
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "403":
-          description: 无权访问对象
           content:
             application/json:
               schema:
@@ -376,8 +356,6 @@ paths:
       summary: 读取对象元数据
       tags:
         - 对象存储
-      security:
-        - BearerAuth: []
       parameters:
         - schema:
             type: string
@@ -399,18 +377,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OssErrorResponse"
-        "401":
-          description: 未认证
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "403":
-          description: 无权访问对象
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
         "404":
           description: 对象不存在
           content:
@@ -426,11 +392,9 @@ paths:
   /api/v1/objects/content/{path}:
     get:
       summary: 按路径获取私有对象
-      description: 验证对象所有权后，重定向到 Supabase Storage 的限时签名地址。
+      description: 按对象路径重定向到 Supabase Storage 的限时签名地址。
       tags:
         - 对象存储
-      security:
-        - BearerAuth: []
       parameters:
         - schema:
             type: string
@@ -457,18 +421,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OssErrorResponse"
-        "401":
-          description: 未认证
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "403":
-          description: 无权访问对象
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
         "404":
           description: 对象不存在
           content:
@@ -483,11 +435,11 @@ paths:
                 $ref: "#/components/schemas/OssErrorResponse"
   /api/v1/objects:
     delete:
-      summary: 删除当前身份拥有的对象
+      summary: 删除对象
       tags:
         - 对象存储
       security:
-        - BearerAuth: []
+        - InternalApiKey: []
       requestBody:
         required: true
         description: 待删除对象路径
@@ -509,13 +461,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OssErrorResponse"
         "401":
-          description: 未认证
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OssErrorResponse"
-        "403":
-          description: 无权访问对象
+          description: 内部 API Key 无效
           content:
             application/json:
               schema:

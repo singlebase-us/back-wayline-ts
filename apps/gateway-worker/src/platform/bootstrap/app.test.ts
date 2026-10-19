@@ -38,6 +38,7 @@ describe("gateway worker", () => {
         userId: request.headers.get("X-User-ID"),
         adminId: request.headers.get("X-Admin-ID"),
         tenantId: request.headers.get("X-Tenant-ID"),
+        internalApiKey: request.headers.get("X-Internal-API-Key"),
         authorization: request.headers.get("Authorization"),
       }),
     );
@@ -53,6 +54,7 @@ describe("gateway worker", () => {
           "X-User-ID": "forged",
           "X-Admin-ID": "forged",
           "X-Tenant-ID": "forged",
+          "X-Internal-API-Key": "forged",
         },
       },
       testEnv(downstream),
@@ -63,6 +65,7 @@ describe("gateway worker", () => {
       userId,
       adminId: null,
       tenantId: null,
+      internalApiKey: null,
       authorization: null,
     });
   });

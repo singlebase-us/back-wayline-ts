@@ -1,26 +1,27 @@
 # Supabase 对象存储
 
-`oss-worker` 是 Wayline 对 Supabase Storage 的服务边界。它不向客户端暴露 Supabase Secret
-Key，也不转发文件内容；客户端通过 Worker 获取一次性上传 URL 后直接上传到 Supabase。
+`oss-worker` 是 Wayline 对 Supabase Storage 的内部服务边界。它不向客户端暴露 Supabase
+Secret Key，也不转发文件内容；业务服务通过 OSS 获取一次性上传 URL，客户端再直接上传到
+Supabase。
 
 ## 结构与安全边界
 
-请求路径为 `Gateway /oss/* → OSS Worker /*`。Gateway 验证 Wayline JWT，删除客户端伪造的
-身份 Header，再注入 `X-User-ID` 或 `X-Admin-ID`。OSS Worker 通过
-`@wayline/common/identity` 只接受其中一个 UUID 身份：缺失或畸形身份返回 401，双身份头返回 403。
+OSS 不识别 User、Admin 或 JWT，业务授权由 User、Hub 等拥有业务数据的服务负责。创建上传
+地址和删除对象属于写操作，必须由内部服务通过 Service Binding 调用并携带
+`X-Internal-API-Key`。Gateway 会删除外部请求中的该 Header，浏览器不能直接调用写接口。
+
+读取元数据、签发下载 URL 和读取内容不要求 Key，可通过 `Gateway /oss/* → OSS Worker /*`
+访问。因此对象 path 本身是读取能力的一部分，只应把无需业务鉴权的图片等资源暴露给客户端；
+私密附件应由业务服务另行授权，不能只依赖 path 难以猜测。
 
 对象路径只能由 Worker 生成：
 
 ```text
-<business-code>/<actor-type>/<actor-id>/<uuid>-<safe-filename>
+<business-code>/<uuid>-<safe-filename>
 ```
 
-读取元数据、签发下载 URL 和删除对象时，Worker 都会验证路径中的身份。默认情况下 User 和
-Admin 只能操作自己的对象；业务资源的跨用户授权应由拥有该资源的业务服务判断，不能依赖对象
-路径不可猜测来授权。
-
-Supabase Secret Key 具有绕过 RLS 的权限，只能保存于 `.env.dev` / `.env.prod` 和 Cloudflare
-Worker Secret，不能发送给浏览器、写入 `wrangler.jsonc` 或提交到 Git。
+Supabase Secret Key 和 OSS Internal API Key 都只能保存于 `.env.dev` / `.env.prod` 和
+Cloudflare Worker Secret，不能发送给浏览器、写入 `wrangler.jsonc` 或提交到 Git。
 
 ## 人工创建 Bucket
 
@@ -38,9 +39,9 @@ OSS Worker 使用服务端 Secret Key 访问 Storage，不需要为 Wayline JWT 
 ## 环境变量
 
 ```dotenv
-OSS_REQUIRED_SECRETS="OSS_SUPABASE_SECRET_KEY"
 OSS_SUPABASE_URL="https://<project-ref>.supabase.co"
 OSS_SUPABASE_SECRET_KEY="sb_secret_..."
+OSS_INTERNAL_API_KEY="使用 openssl rand -hex 32 生成"
 OSS_BUCKET="wayline"
 OSS_SIGNED_URL_TTL_SECONDS="3600"
 OSS_MAX_SIGNED_URL_TTL_SECONDS="86400"
@@ -50,8 +51,9 @@ OSS_MAX_SIGNED_URL_TTL_SECONDS="86400"
 `service_role` Key。新版 Key 只通过 `apikey` Header 发送，旧版 Key 才同时使用
 `Authorization: Bearer`。
 
-Wrangler 生成器根据 `OSS_REQUIRED_SECRETS` 将 Secret 从普通变量中排除，仅在配置中声明
-Secret 名称。即使 Secret 值存在于 `.env`，生成的 `wrangler.jsonc` 也不会包含它。
+Wrangler 生成器根据 `.env.example` 自动识别 `OSS_INTERNAL_API_KEY`，并要求每个环境提供非空
+值；其他非空敏感配置也会被自动识别为 Secret。生成结果只声明 Secret 名称，不会把 `.env`
+中的值写入 `wrangler.jsonc`，因此不需要额外维护 `OSS_REQUIRED_SECRETS`。
 
 ## 部署
 
@@ -76,14 +78,14 @@ make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 
 ## API
 
-所有业务接口都需要 Wayline Bearer Token，并通过 Gateway 的 `/oss` 前缀访问。
+写接口仅供内部服务调用；读接口不要求 User ID、JWT 或内部 Key。
 
 ### 创建上传 URL
 
 ```http
-POST /oss/api/v1/objects/upload-url
+POST /api/v1/objects/upload-url
 Content-Type: application/json
-Authorization: Bearer <wayline-token>
+X-Internal-API-Key: <oss-internal-api-key>
 
 {
   "business_code": "avatar",
@@ -91,7 +93,8 @@ Authorization: Bearer <wayline-token>
 }
 ```
 
-响应包含 `object.path`、`upload_url`、`token` 和固定的 `PUT` 方法。客户端直接上传：
+业务服务验证用户权限后调用该接口，并把响应中的 `object.path`、`upload_url`、`token` 和固定
+的 `PUT` 方法返回给客户端。客户端直接上传：
 
 ```ts
 await fetch(data.upload_url, {
@@ -108,10 +111,14 @@ await fetch(data.upload_url, {
 
 ### 其他接口
 
-- `POST /oss/api/v1/objects/download-url`：为私有对象签发限时下载 URL；
-- `GET /oss/api/v1/objects/content/<path>`：校验所有权后重定向到对象内容，`path` 可包含多级目录；
+- `POST /oss/api/v1/objects/download-url`：无需 Key，为对象签发限时下载 URL；
+- `GET /oss/api/v1/objects/content/<path>`：无需 Key，重定向到对象内容，`path` 可包含多级目录；
 - `GET /oss/api/v1/objects/metadata?path=...`：读取对象大小、MIME、ETag 和时间；
-- `DELETE /oss/api/v1/objects`：删除当前身份拥有的对象。
+- `DELETE /api/v1/objects`：内部写接口，必须携带 `X-Internal-API-Key`。
+
+例如修改头像时，客户端先向 User 服务申请上传。User 完成用户权限和业务参数校验后，通过
+Service Binding 调用 OSS 创建上传地址；客户端直接上传到 Supabase，最后把 OSS path 提交给
+User。User 验证对象元数据后保存 path，文件内容不经过 User 或 OSS Worker 转发。
 
 Supabase Storage 不支持对象版本控制，删除对象不可恢复。业务表中保存的头像、任务附件等引用
 仍须遵循项目的软删除规则；只有在业务确认对象不再被引用后才能调用对象删除接口。

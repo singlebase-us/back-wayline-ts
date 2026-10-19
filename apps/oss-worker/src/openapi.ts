@@ -11,13 +11,14 @@ const unavailableStorage: ObjectStorage = {
 export function createOssOpenApiDocument() {
   const app = createOssApp(unavailableStorage, {
     bucket: "wayline",
+    internalApiKey: "openapi-generation-internal-key-000",
     signedUrlTtlSeconds: 3600,
     maxSignedUrlTtlSeconds: 86400,
   });
-  app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
-    type: "http",
-    scheme: "bearer",
-    bearerFormat: "JWT",
+  app.openAPIRegistry.registerComponent("securitySchemes", "InternalApiKey", {
+    type: "apiKey",
+    in: "header",
+    name: "X-Internal-API-Key",
   });
   return app.getOpenAPI31Document({
     openapi: "3.1.0",

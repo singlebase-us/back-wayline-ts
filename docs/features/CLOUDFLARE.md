@@ -9,8 +9,8 @@
 - `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和所有分环境配置的唯一输入源，不提交；
 - `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
 - `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
-- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM` 与 `OSS_SUPABASE_SECRET_KEY`，均不写入
-  `wrangler.jsonc`；
+- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`OSS_SUPABASE_SECRET_KEY` 与
+  `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
 ## 命名规则
@@ -21,7 +21,7 @@
 - User：`USER_JWT_ISSUER`、`USER_DATABASE`、`USER_JWT_PRIVATE_KEY_PEM`；
 - Hub：`HUB_DATABASE`；
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
-- OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_BUCKET`。
+- OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_INTERNAL_API_KEY`、`OSS_BUCKET`。
 
 同一 JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
 `GATEWAY_JWT_ISSUER`。Cloudflare CLI、Supabase migration、PostgreSQL 和 Compose 等平台或
@@ -36,7 +36,7 @@
 
 - `_HYPERDRIVE_ID`：生成 `<SERVICE>_DATABASE` Hyperdrive Binding；
 - `_SERVICE_BINDINGS`：逗号分隔目标服务，`*` 表示模板中的所有其他服务；
-- `_REQUIRED_SECRETS`：逗号分隔只声明名称、不包含值的必需 Secret；
+- `_REQUIRED_SECRETS`：仅用于值不保存在 `.env` 中的 Secret，例如文件形式的 JWT 私钥；
 - `_WORKERS_DEV`、`_CUSTOM_DOMAIN`：控制公开入口。
 
 从模板初始化本机文件：
@@ -48,6 +48,7 @@ cp .env.example .env.prod
 
 复制后，将 `.env.prod` 的 `GATEWAY_WORKERS_DEV` 改为 `false`，并将 JWT issuer、audience、
 key ID、Supabase Project、Hyperdrive ID 和 Cloudflare token 全部替换为 PROD 专用值。
+使用 `openssl rand -hex 32` 为 DEV 和 PROD 分别生成 `OSS_INTERNAL_API_KEY`，两套环境不能复用。
 
 编辑任一环境文件后，可以人工重新生成配置：
 
@@ -67,9 +68,11 @@ make cf-config
 `CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
 Cloudflare Secret 单独上传。生成脚本拒绝把名称包含 `PASSWORD`、`TOKEN`、`SECRET`、
 `PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的变量写入 `vars`。
-`<SERVICE>_REQUIRED_SECRETS` 声明的同名变量只会生成 Secret 名称，值不会进入 Wrangler 配置；
-其他敏感变量会令生成直接失败。禁止直接编辑生成后的 `wrangler.jsonc`，所有环境变更都必须
-回写对应 `.env` 后重新生成。
+生成器以 `.env.example` 为配置契约，其中声明的 `<SERVICE>_*API_KEY*` 必须在每个环境提供非空
+值。名称包含 `PASSWORD`、`TOKEN`、`SECRET`、`PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的其他
+非空服务配置也会被自动识别为 Secret，生成结果只包含名称；空值不会覆盖 Cloudflare 中已有的
+Secret。`<SERVICE>_REQUIRED_SECRETS` 只声明值来自文件等 `.env` 外部来源的 Secret。禁止直接
+编辑生成后的 `wrangler.jsonc`，所有环境变更都必须回写对应 `.env` 后重新生成。
 
 ## 首次连接 DEV Supabase
 

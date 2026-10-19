@@ -1,4 +1,4 @@
-type OssErrorStatus = 400 | 401 | 403 | 404 | 503;
+type OssErrorStatus = 400 | 401 | 404 | 503;
 
 export class OssError extends Error {
   constructor(
@@ -14,8 +14,7 @@ export class OssError extends Error {
 
 export const ossErrors = {
   invalidInput: new OssError(440001, 400, "invalid request"),
-  authenticationRequired: new OssError(440002, 401, "authentication required"),
-  forbidden: new OssError(440003, 403, "forbidden"),
+  invalidInternalApiKey: new OssError(440002, 401, "invalid internal API key"),
   notFound: new OssError(440004, 404, "object not found"),
   storageUnavailable: (cause: unknown) =>
     new OssError(440005, 503, "object storage unavailable", { cause }),

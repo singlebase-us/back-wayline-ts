@@ -1,9 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import {
-  type ActorContext,
-  resolveTrustedActor,
-  TrustedActorFailure,
-} from "@wayline/common/identity";
+import { internalHeaders } from "@wayline/contracts";
+import type { MiddlewareHandler } from "hono";
 import {
   createDownloadRequestSchema,
   createUploadRequestSchema,
@@ -28,26 +25,34 @@ const objectContentParamsSchema = z.object({
   }),
 });
 
-export function createObjectRouter(service: ObjectService): OpenAPIHono {
+export function createObjectRouter(service: ObjectService, internalApiKey: string): OpenAPIHono {
   const router = new OpenAPIHono({
     defaultHook(result) {
       if (!result.success) throw ossErrors.invalidInput;
     },
   });
+  const requireInternalApiKey = internalApiKeyMiddleware(internalApiKey);
 
   router.openapi(
     createRoute({
       method: "post",
       path: "/api/v1/objects/upload-url",
       summary: "创建一次性对象上传 URL",
-      description: "对象路径由服务端生成；客户端使用 PUT 将文件直接上传到 Supabase Storage。",
+      description:
+        "内部业务服务申请上传地址；对象路径由 OSS 生成，客户端使用 PUT 直接上传到 Supabase Storage。",
       tags: ["对象存储"],
-      security: [{ BearerAuth: [] }],
+      security: [{ InternalApiKey: [] }],
+      middleware: [requireInternalApiKey],
       request: { body: jsonBody(createUploadRequestSchema, "上传对象信息") },
-      responses: objectResponses(201, "上传 URL 创建成功", "UploadSuccess", uploadResponseSchema),
+      responses: internalObjectResponses(
+        201,
+        "上传 URL 创建成功",
+        "UploadSuccess",
+        uploadResponseSchema,
+      ),
     }),
     async (c) => {
-      const data = await service.createUpload(actor(c.req.raw.headers), c.req.valid("json"));
+      const data = await service.createUpload(c.req.valid("json"));
       return c.json({ code: 0 as const, message: "ok" as const, data }, 201);
     },
   );
@@ -58,7 +63,6 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
       path: "/api/v1/objects/download-url",
       summary: "创建私有对象下载 URL",
       tags: ["对象存储"],
-      security: [{ BearerAuth: [] }],
       request: { body: jsonBody(createDownloadRequestSchema, "对象路径和有效期") },
       responses: objectResponses(
         200,
@@ -68,7 +72,7 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
       ),
     }),
     async (c) => {
-      const data = await service.createDownload(actor(c.req.raw.headers), c.req.valid("json"));
+      const data = await service.createDownload(c.req.valid("json"));
       return c.json({ code: 0 as const, message: "ok" as const, data }, 200);
     },
   );
@@ -79,7 +83,6 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
       path: "/api/v1/objects/metadata",
       summary: "读取对象元数据",
       tags: ["对象存储"],
-      security: [{ BearerAuth: [] }],
       request: { query: objectQuerySchema },
       responses: objectResponses(
         200,
@@ -89,7 +92,7 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
       ),
     }),
     async (c) => {
-      const data = await service.metadata(actor(c.req.raw.headers), c.req.valid("query").path);
+      const data = await service.metadata(c.req.valid("query").path);
       return c.json({ code: 0 as const, message: "ok" as const, data }, 200);
     },
   );
@@ -102,7 +105,7 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
       hide: true,
     },
     async (c) => {
-      const download = await service.createDownload(actor(c.req.raw.headers), {
+      const download = await service.createDownload({
         path: c.req.valid("param").path,
         expiresIn: undefined,
       });
@@ -114,14 +117,15 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
     createRoute({
       method: "delete",
       path: "/api/v1/objects",
-      summary: "删除当前身份拥有的对象",
+      summary: "删除对象",
       tags: ["对象存储"],
-      security: [{ BearerAuth: [] }],
+      security: [{ InternalApiKey: [] }],
+      middleware: [requireInternalApiKey],
       request: { body: jsonBody(deleteObjectRequestSchema, "待删除对象路径") },
-      responses: objectResponses(200, "对象已删除", "DeleteObjectSuccess", z.object({})),
+      responses: internalObjectResponses(200, "对象已删除", "DeleteObjectSuccess", z.object({})),
     }),
     async (c) => {
-      await service.delete(actor(c.req.raw.headers), c.req.valid("json").path);
+      await service.delete(c.req.valid("json").path);
       return c.json({ code: 0 as const, message: "ok" as const, data: {} }, 200);
     },
   );
@@ -134,9 +138,8 @@ function createContentRoute() {
     method: "get",
     path: "/api/v1/objects/content/{path}",
     summary: "按路径获取私有对象",
-    description: "验证对象所有权后，重定向到 Supabase Storage 的限时签名地址。",
+    description: "按对象路径重定向到 Supabase Storage 的限时签名地址。",
     tags: ["对象存储"],
-    security: [{ BearerAuth: [] }],
     request: { params: objectContentParamsSchema },
     responses: {
       302: {
@@ -149,19 +152,10 @@ function createContentRoute() {
         },
       },
       400: jsonResponse("请求无效", errorSchema),
-      401: jsonResponse("未认证", errorSchema),
-      403: jsonResponse("无权访问对象", errorSchema),
       404: jsonResponse("对象不存在", errorSchema),
       503: jsonResponse("对象存储不可用", errorSchema),
     },
   });
-}
-
-function actor(headers: Headers): ActorContext {
-  const result = resolveTrustedActor(headers);
-  if (result.success) return result.actor;
-  if (result.failure === TrustedActorFailure.ConflictingHeaders) throw ossErrors.forbidden;
-  throw ossErrors.authenticationRequired;
 }
 
 function successSchema<T extends z.ZodType>(name: string, data: T) {
@@ -172,8 +166,8 @@ function jsonBody<T extends z.ZodType>(schema: T, description: string) {
   return { required: true, description, content: { "application/json": { schema } } };
 }
 
-function objectResponses<T extends z.ZodType>(
-  status: 200 | 201,
+function objectResponses<Status extends 200 | 201, T extends z.ZodType>(
+  status: Status,
   description: string,
   schemaName: string,
   data: T,
@@ -182,8 +176,22 @@ function objectResponses<T extends z.ZodType>(
   return {
     [status]: { description, content: { "application/json": { schema: success } } },
     400: jsonResponse("请求无效", errorSchema),
-    401: jsonResponse("未认证", errorSchema),
-    403: jsonResponse("无权访问对象", errorSchema),
+    404: jsonResponse("对象不存在", errorSchema),
+    503: jsonResponse("对象存储不可用", errorSchema),
+  };
+}
+
+function internalObjectResponses<Status extends 200 | 201, T extends z.ZodType>(
+  status: Status,
+  description: string,
+  schemaName: string,
+  data: T,
+) {
+  const success = successSchema(schemaName, data);
+  return {
+    [status]: { description, content: { "application/json": { schema: success } } },
+    400: jsonResponse("请求无效", errorSchema),
+    401: jsonResponse("内部 API Key 无效", errorSchema),
     404: jsonResponse("对象不存在", errorSchema),
     503: jsonResponse("对象存储不可用", errorSchema),
   };
@@ -191,4 +199,29 @@ function objectResponses<T extends z.ZodType>(
 
 function jsonResponse<T extends z.ZodType>(description: string, schema: T) {
   return { description, content: { "application/json": { schema } } };
+}
+
+function internalApiKeyMiddleware(expected: string): MiddlewareHandler {
+  return async (c, next) => {
+    const supplied = c.req.header(internalHeaders.apiKey);
+    if (!supplied || !(await secureEqual(supplied, expected))) {
+      throw ossErrors.invalidInternalApiKey;
+    }
+    await next();
+  };
+}
+
+async function secureEqual(left: string, right: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [leftDigest, rightDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(left)),
+    crypto.subtle.digest("SHA-256", encoder.encode(right)),
+  ]);
+  const leftBytes = new Uint8Array(leftDigest);
+  const rightBytes = new Uint8Array(rightDigest);
+  let difference = 0;
+  for (let index = 0; index < leftBytes.length; index += 1) {
+    difference |= leftBytes[index]! ^ rightBytes[index]!;
+  }
+  return difference === 0;
 }

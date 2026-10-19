@@ -1,4 +1,3 @@
-import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import type {
   ObjectMetadata,
@@ -8,9 +7,11 @@ import type {
 } from "../../module/object/domain/object-storage";
 import { createOssApp } from "./app";
 
-const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
+const internalApiKey = "test-internal-api-key-at-least-32-chars";
 
 class TestStorage implements ObjectStorage {
+  deletedPath?: string;
+
   async createSignedUpload(): Promise<SignedUpload> {
     return { url: "https://storage.example/upload?token=signed", token: "signed" };
   }
@@ -27,54 +28,50 @@ class TestStorage implements ObjectStorage {
       updatedAt: null,
     };
   }
-  async delete(): Promise<void> {}
+  async delete(path: string): Promise<void> {
+    this.deletedPath = path;
+  }
 }
 
-function app() {
-  return createOssApp(new TestStorage(), {
-    bucket: "wayline",
-    signedUrlTtlSeconds: 3600,
-    maxSignedUrlTtlSeconds: 86400,
-  });
+function fixture() {
+  const storage = new TestStorage();
+  return {
+    storage,
+    app: createOssApp(storage, {
+      bucket: "wayline",
+      internalApiKey,
+      signedUrlTtlSeconds: 3600,
+      maxSignedUrlTtlSeconds: 86400,
+    }),
+  };
 }
 
 describe("oss worker", () => {
   it("reports health without accessing Supabase", async () => {
-    const response = await app().request("http://oss/readyz");
+    const response = await fixture().app.request("http://oss/readyz");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ code: 0, message: "ok", data: { status: "ok" } });
   });
 
-  it("requires Gateway identity headers", async () => {
-    const response = await app().request("http://oss/api/v1/objects/upload-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
-    });
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ code: 440002, message: "authentication required" });
-  });
-
-  it("rejects invalid or conflicting Gateway identity headers", async () => {
-    const request = (headers: Record<string, string>) =>
-      app().request("http://oss/api/v1/objects/upload-url", {
+  it("rejects missing or incorrect internal API keys for uploads", async () => {
+    const request = (headers: Record<string, string> = {}) =>
+      fixture().app.request("http://oss/api/v1/objects/upload-url", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
       });
-    const invalidId = await request({ "X-User-ID": "not-a-uuid" });
-    const conflicting = await request({ "X-User-ID": userId, "X-Admin-ID": userId });
+    const missing = await request();
+    const incorrect = await request({ "X-Internal-API-Key": "incorrect" });
 
-    expect(invalidId.status).toBe(401);
-    expect(conflicting.status).toBe(403);
-    expect(await invalidId.json()).toEqual({ code: 440002, message: "authentication required" });
-    expect(await conflicting.json()).toEqual({ code: 440003, message: "forbidden" });
+    expect(missing.status).toBe(401);
+    expect(incorrect.status).toBe(401);
+    expect(await missing.json()).toEqual({ code: 440002, message: "invalid internal API key" });
   });
 
-  it("creates a signed upload for an authenticated user", async () => {
-    const response = await app().request("http://oss/api/v1/objects/upload-url", {
+  it("creates a signed upload for an internal service", async () => {
+    const response = await fixture().app.request("http://oss/api/v1/objects/upload-url", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-User-ID": userId },
+      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
       body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
     });
     expect(response.status).toBe(201);
@@ -89,25 +86,50 @@ describe("oss worker", () => {
     });
   });
 
-  it("does not trust forged paths from another user", async () => {
-    const response = await app().request("http://oss/api/v1/objects/download-url", {
+  it("creates signed downloads without identity or API key headers", async () => {
+    const response = await fixture().app.request("http://oss/api/v1/objects/download-url", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-User-ID": userId },
-      body: JSON.stringify({
-        path: `avatar/${ActorType.HubUser}/${crypto.randomUUID()}/object-id-avatar.png`,
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "avatar/object-id-avatar.png" }),
     });
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ code: 440003, message: "forbidden" });
+    expect(response.status).toBe(200);
   });
 
-  it("redirects an owned object path to its signed download URL", async () => {
-    const path = `avatar/${ActorType.HubUser}/${userId}/object-id-avatar.png`;
-    const response = await app().request(`http://oss/api/v1/objects/content/${path}`, {
-      headers: { "X-User-ID": userId },
+  it("reads metadata without identity or API key headers", async () => {
+    const response = await fixture().app.request(
+      "http://oss/api/v1/objects/metadata?path=avatar%2Fobject-id-avatar.png",
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { path: "avatar/object-id-avatar.png", content_type: "image/png" },
     });
+  });
+
+  it("redirects an object path without authentication", async () => {
+    const path = "avatar/object-id-avatar.png";
+    const response = await fixture().app.request(`http://oss/api/v1/objects/content/${path}`);
 
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("https://storage.example/download?token=signed");
+  });
+
+  it("requires the internal API key for deletes", async () => {
+    const path = "avatar/object-id-avatar.png";
+    const { app, storage } = fixture();
+    const rejected = await app.request("http://oss/api/v1/objects", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    const accepted = await app.request("http://oss/api/v1/objects", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
+      body: JSON.stringify({ path }),
+    });
+
+    expect(rejected.status).toBe(401);
+    expect(accepted.status).toBe(200);
+    expect(storage.deletedPath).toBe(path);
   });
 });

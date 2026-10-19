@@ -16,6 +16,7 @@ interface WranglerTemplate {
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const templatePath = "wrangler.template.jsonc";
 const template = readJsonc<WranglerTemplate>(templatePath);
+const environmentContract = parseEnv(readFileSync(resolve(root, ".env.example"), "utf8"));
 const services = Object.entries(template.services);
 const environments = readEnvironments();
 
@@ -66,11 +67,32 @@ function createEnvironment(service: string, environment: string, values: EnvValu
   };
   const directiveNames = new Set(Object.values(directives));
   const result: JsonObject = {};
-  const requiredSecrets =
+  const declaredApiKeys = Object.keys(environmentContract).filter(
+    (name) => name.startsWith(prefix) && isApiKey(name),
+  );
+  const sensitiveNames = Object.keys(values).filter(
+    (name) => name.startsWith(prefix) && isSensitive(name),
+  );
+  const suppliedSecrets = sensitiveNames.filter((name) => (values[name]?.trim().length ?? 0) > 0);
+  const explicitSecrets =
     directives.requiredSecrets in values
       ? commaSeparated(values[directives.requiredSecrets], environment, directives.requiredSecrets)
       : [];
-  const requiredSecretNames = new Set(requiredSecrets);
+  const requiredSecrets = [
+    ...new Set([...explicitSecrets, ...declaredApiKeys, ...suppliedSecrets]),
+  ];
+  for (const name of requiredSecrets) {
+    if (!/^[A-Z][A-Z\d_]*$/.test(name)) {
+      fail(`${environment}: invalid secret name ${name}`);
+    }
+    if (!name.startsWith(prefix)) {
+      fail(`${environment}: secret ${name} does not belong to ${service}`);
+    }
+    if (!explicitSecrets.includes(name)) {
+      requiredValue(values[name], `${environment}: ${name}`);
+    }
+  }
+  const excludedSecretNames = new Set([...sensitiveNames, ...requiredSecrets]);
   const variables = Object.fromEntries(
     Object.entries(values)
       .filter(
@@ -78,7 +100,7 @@ function createEnvironment(service: string, environment: string, values: EnvValu
           name.startsWith(prefix) &&
           name !== `${prefix}PORT` &&
           !directiveNames.has(name) &&
-          !requiredSecretNames.has(name),
+          !excludedSecretNames.has(name),
       )
       .map(([name, value]) => {
         if (isSensitive(name)) {
@@ -148,14 +170,6 @@ function createEnvironment(service: string, environment: string, values: EnvValu
   }
 
   if (requiredSecrets.length > 0) {
-    for (const name of requiredSecrets) {
-      if (!/^[A-Z][A-Z\d_]*$/.test(name)) {
-        fail(`${environment}: ${directives.requiredSecrets} contains invalid name ${name}`);
-      }
-      if (!name.startsWith(prefix)) {
-        fail(`${environment}: ${directives.requiredSecrets} contains foreign secret ${name}`);
-      }
-    }
     result.secrets = {
       required: requiredSecrets,
     };
@@ -202,6 +216,10 @@ function constantCase(value: string): string {
 
 function isSensitive(name: string): boolean {
   return /(?:^|_)(?:API_KEY|DATABASE_URL|PASSWORD|PRIVATE_KEY|SECRET|TOKEN)(?:_|$)/.test(name);
+}
+
+function isApiKey(name: string): boolean {
+  return /(?:^|_)API_KEY(?:_|$)/.test(name);
 }
 
 function requiredValue(value: string | undefined, label: string): string {

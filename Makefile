@@ -59,8 +59,8 @@ help:
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
 		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload the User Worker JWT secret'
 	@printf '%s\n' \
-		'make cloud-secret-oss WAYLINE_CLOUD_ENV=dev       Upload the OSS Supabase secret key' \
-		'make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev First deploy OSS with its secret'
+		'make cloud-secret-oss WAYLINE_CLOUD_ENV=dev       Upload the OSS Supabase and internal API keys' \
+		'make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev First deploy OSS with its secrets'
 
 install:
 	$(PNPM) install
@@ -186,6 +186,7 @@ cloud-secret: cf-config
 	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
 
 cloud-secret-oss: cf-config
+	node --import tsx scripts/put-wrangler-secret.ts oss OSS_INTERNAL_API_KEY $(WAYLINE_CLOUD_ENV)
 	node --import tsx scripts/put-wrangler-secret.ts oss OSS_SUPABASE_SECRET_KEY $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-user: $(USER_WRANGLER_CONFIG)
@@ -201,7 +202,7 @@ cloud-deploy-oss: $(OSS_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/oss-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-oss-first: $(OSS_WRANGLER_CONFIG)
-	node --import tsx scripts/deploy-worker-with-env-secrets.ts oss $(WAYLINE_CLOUD_ENV) OSS_SUPABASE_SECRET_KEY
+	node --import tsx scripts/deploy-worker-with-env-secrets.ts oss $(WAYLINE_CLOUD_ENV) OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
 
 cloud-deploy-gateway: $(GATEWAY_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/gateway-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)

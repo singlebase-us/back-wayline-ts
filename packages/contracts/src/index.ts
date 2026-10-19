@@ -3,4 +3,5 @@ export const internalHeaders = {
   adminId: "X-Admin-ID",
   tenantId: "X-Tenant-ID",
   requestId: "X-Request-ID",
+  apiKey: "X-Internal-API-Key",
 } as const;
