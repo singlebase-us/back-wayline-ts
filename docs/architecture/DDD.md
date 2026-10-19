@@ -24,15 +24,15 @@ src/
 
 ## 各层职责
 
-| 目录         | 职责                                                             | 可以依赖                            |
-| ------------ | ---------------------------------------------------------------- | ----------------------------------- |
-| `domain`     | Entity、Value、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping |
-| `app`        | Zod 输入输出契约、由 Schema 推导的 DTO、用例所需契约             | domain、Zod                         |
-| `service`    | 用例编排与业务规则                                               | app、domain                         |
-| `controller` | Hono/Web 输入输出翻译                                            | service、app、domain、platform HTTP |
-| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                | domain、必要的 app contract         |
-| `platform`   | Worker bootstrap、数据库连接、运行时装配                         | 所有 module 的公开 interface        |
-| `index.ts`   | Cloudflare Worker 入口                                           | platform bootstrap                  |
+| 目录         | 职责                                                                     | 可以依赖                            |
+| ------------ | ------------------------------------------------------------------------ | ----------------------------------- |
+| `domain`     | Entity、Value、不变量、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping |
+| `app`        | Zod 输入输出契约、由 Schema 推导的 DTO、用例所需契约                     | domain、Zod                         |
+| `service`    | 用例编排与业务规则                                                       | app、domain                         |
+| `controller` | Hono/Web 输入输出翻译                                                    | service、app、domain、platform HTTP |
+| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                        | domain、必要的 app contract         |
+| `platform`   | Worker bootstrap、数据库连接、运行时装配                                 | 所有 module 的公开 interface        |
+| `index.ts`   | Cloudflare Worker 入口                                                   | platform bootstrap                  |
 
 ## 固定依赖方向
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { pageQuerySchema, type Page } from "../../shared/app/pagination";
 import {
   organizationRoles,
+  organizationNameMaxLength,
   organizationStatuses,
   type Organization,
   type OrganizationRole,
@@ -31,13 +32,13 @@ export const organizationAdminSchema = z
   .meta({ id: "OrganizationAdminView" });
 
 export const createOrganizationRequestSchema = z
-  .object({ name: z.string().min(1).max(255) })
+  .object({ name: z.string().min(1).max(organizationNameMaxLength) })
   .strict()
   .meta({ id: "CreateOrganizationRequest" });
 
 export const updateOrganizationRequestSchema = z
   .object({
-    name: z.string().min(1).max(255).optional(),
+    name: z.string().min(1).max(organizationNameMaxLength).optional(),
     status: organizationStatusSchema.optional(),
   })
   .strict()

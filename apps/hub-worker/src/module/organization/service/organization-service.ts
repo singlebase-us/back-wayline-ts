@@ -12,10 +12,10 @@ import type {
   UpdateOrganizationRequest,
 } from "../app/dto";
 import { organizationErrors } from "../domain/error";
-import type {
-  Organization,
-  OrganizationMembership,
-  OrganizationStatus,
+import {
+  buildOrganization,
+  normalizeOrganizationUpdate,
+  planOrganizationUpdate,
 } from "../domain/organization";
 
 export class OrganizationService {
@@ -30,26 +30,13 @@ export class OrganizationService {
     requestId: string,
   ): Promise<OrganizationResult> {
     const user = requireActor(actor, "user");
-    const name = normalizeName(request.name);
     const now = this.now();
-    const organization: Organization = {
-      id: crypto.randomUUID(),
-      ownerHubUserId: user.id,
-      name,
-      status: "active",
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const membership: OrganizationMembership = {
-      id: crypto.randomUUID(),
-      organizationId: organization.id,
-      hubUserId: user.id,
-      role: "owner",
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const { organization, membership } = buildOrganization(
+      { organizationId: crypto.randomUUID(), membershipId: crypto.randomUUID() },
+      user.id,
+      request.name,
+      now,
+    );
     await this.transaction.run(async ({ organizations, audits }) => {
       await organizations.createOrganization(organization);
       await organizations.createMembership(membership);
@@ -61,7 +48,7 @@ export class OrganizationService {
           organization.id,
           requestId,
           {
-            name: { to: name },
+            name: { to: organization.name },
             status: { to: "active" },
           },
           now,
@@ -121,30 +108,15 @@ export class OrganizationService {
     requestId: string,
   ): Promise<OrganizationResult> {
     const user = requireActor(actor, "user");
-    if (!isUuid(id) || (request.name === undefined && request.status === undefined)) {
-      throw organizationErrors.invalidInput;
-    }
-    const normalizedName = request.name === undefined ? undefined : normalizeName(request.name);
+    if (!isUuid(id)) throw organizationErrors.invalidInput;
+    const normalized = normalizeOrganizationUpdate(request);
     return await this.transaction.run(async ({ organizations, audits }) => {
       const organization = await organizations.findById(id);
       if (!organization) throw organizationErrors.notFound;
       const membership = await organizations.findMembership(id, user.id);
       if (!membership) throw organizationErrors.notFound;
       if (membership.role !== "owner") throw organizationErrors.ownerRequired;
-      if (organization.status === "archived") throw organizationErrors.stateConflict;
-      if (request.status && !allowedTransition(organization.status, request.status)) {
-        throw organizationErrors.stateConflict;
-      }
-      const patch: Partial<Pick<Organization, "name" | "status">> = {};
-      const changes: Record<string, unknown> = {};
-      if (normalizedName !== undefined && normalizedName !== organization.name) {
-        patch.name = normalizedName;
-        changes.name = { from: organization.name, to: normalizedName };
-      }
-      if (request.status !== undefined && request.status !== organization.status) {
-        patch.status = request.status;
-        changes.status = { from: organization.status, to: request.status };
-      }
+      const { patch, changes } = planOrganizationUpdate(organization, normalized);
       if (Object.keys(patch).length === 0) {
         return { organization, currentUserRole: membership.role };
       }
@@ -200,23 +172,10 @@ function requireActor(actor: ActorContext | null, type: ActorContext["type"]): A
   return authenticated;
 }
 
-function normalizeName(value: string): string {
-  const name = value.trim();
-  if (!name || name.length > 255) throw organizationErrors.invalidInput;
-  return name;
-}
-
 function validateOwnerFilter(ownerHubUserId: string | undefined): void {
   if (ownerHubUserId && !isUuid(ownerHubUserId)) {
     throw organizationErrors.invalidInput;
   }
-}
-
-function allowedTransition(current: OrganizationStatus, next: OrganizationStatus): boolean {
-  if (current === next) return true;
-  if (current === "active") return next === "suspended" || next === "archived";
-  if (current === "suspended") return next === "active" || next === "archived";
-  return false;
 }
 
 function auditEvent(

@@ -1,5 +1,5 @@
 import type { PageCursor } from "../../shared/domain/pagination";
-import type { DeveloperProfile } from "./developer-profile";
+import type { DeveloperProfile, DeveloperProfilePatch } from "./developer-profile";
 
 export interface DeveloperProfileListQuery {
   limit: number;
@@ -12,9 +12,7 @@ export interface DeveloperProfileRepository {
   list(query: DeveloperProfileListQuery): Promise<DeveloperProfile[]>;
   update(
     id: string,
-    patch: Partial<
-      Pick<DeveloperProfile, "name" | "avatarUrl" | "bio" | "technologyStack" | "strengths">
-    >,
+    patch: DeveloperProfilePatch,
     updatedAt: Date,
   ): Promise<DeveloperProfile | null>;
 }

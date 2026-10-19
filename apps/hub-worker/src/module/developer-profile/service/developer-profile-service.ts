@@ -9,7 +9,12 @@ import type {
   ListDeveloperProfilesRequest,
   UpdateDeveloperProfileRequest,
 } from "../app/dto";
-import type { DeveloperProfile } from "../domain/developer-profile";
+import {
+  buildDeveloperProfile,
+  normalizeDeveloperProfileUpdate,
+  planDeveloperProfileUpdate,
+  type DeveloperProfile,
+} from "../domain/developer-profile";
 import { developerProfileErrors } from "../domain/error";
 
 export class DeveloperProfileService {
@@ -25,19 +30,7 @@ export class DeveloperProfileService {
   ): Promise<DeveloperProfile> {
     const admin = requireActor(actor, "admin");
     const now = this.now();
-    const normalized = normalizeProfile(request, true);
-    if (!normalized.name) throw developerProfileErrors.invalidInput;
-    const profile: DeveloperProfile = {
-      id: crypto.randomUUID(),
-      name: normalized.name,
-      avatarUrl: normalized.avatarUrl ?? null,
-      bio: normalized.bio ?? "",
-      technologyStack: normalized.technologyStack ?? "",
-      strengths: normalized.strengths ?? "",
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const profile = buildDeveloperProfile(crypto.randomUUID(), request, now);
     await this.transaction.run(async ({ developerProfiles, audits }) => {
       await developerProfiles.create(profile);
       await audits.append(
@@ -87,22 +80,12 @@ export class DeveloperProfileService {
     requestId: string,
   ): Promise<DeveloperProfile> {
     const admin = requireActor(actor, "admin");
-    if (!isUuid(id) || Object.keys(request).length === 0) {
-      throw developerProfileErrors.invalidInput;
-    }
-    const normalized = normalizeProfile(request, false);
+    if (!isUuid(id)) throw developerProfileErrors.invalidInput;
+    const normalized = normalizeDeveloperProfileUpdate(request);
     return await this.transaction.run(async ({ developerProfiles, audits }) => {
       const current = await developerProfiles.findById(id);
       if (!current) throw developerProfileErrors.notFound;
-      const patch: UpdateDeveloperProfileRequest = {};
-      const changes: Record<string, unknown> = {};
-      for (const field of profileFields) {
-        const next = normalized[field];
-        if (next !== undefined && next !== current[field]) {
-          Object.assign(patch, { [field]: next });
-          changes[toSnakeCase(field)] = { from: current[field], to: next };
-        }
-      }
+      const { patch, changes } = planDeveloperProfileUpdate(current, normalized);
       if (Object.keys(patch).length === 0) return current;
       const now = this.now();
       const updated = await developerProfiles.update(id, patch, now);
@@ -113,55 +96,6 @@ export class DeveloperProfileService {
       return updated;
     });
   }
-}
-
-const profileFields = ["name", "avatarUrl", "bio", "technologyStack", "strengths"] as const;
-
-function normalizeProfile(
-  request: CreateDeveloperProfileRequest | UpdateDeveloperProfileRequest,
-  applyDefaults: boolean,
-): UpdateDeveloperProfileRequest {
-  const name = request.name?.trim();
-  if ((applyDefaults || request.name !== undefined) && (!name || name.length > 128)) {
-    throw developerProfileErrors.invalidInput;
-  }
-  const avatarUrl = normalizeAvatarUrl(request.avatarUrl);
-  const bio = normalizeDescription(request.bio);
-  const technologyStack = normalizeDescription(request.technologyStack);
-  const strengths = normalizeDescription(request.strengths);
-  return {
-    ...(name !== undefined ? { name } : {}),
-    ...(avatarUrl !== undefined ? { avatarUrl } : applyDefaults ? { avatarUrl: null } : {}),
-    ...(bio !== undefined ? { bio } : applyDefaults ? { bio: "" } : {}),
-    ...(technologyStack !== undefined
-      ? { technologyStack }
-      : applyDefaults
-        ? { technologyStack: "" }
-        : {}),
-    ...(strengths !== undefined ? { strengths } : applyDefaults ? { strengths: "" } : {}),
-  };
-}
-
-function normalizeAvatarUrl(value: string | null | undefined): string | null | undefined {
-  if (value === undefined || value === null) return value;
-  const candidate = value.trim();
-  if (!candidate || candidate.length > 2048) throw developerProfileErrors.invalidInput;
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw developerProfileErrors.invalidInput;
-    }
-    return url.toString();
-  } catch {
-    throw developerProfileErrors.invalidInput;
-  }
-}
-
-function normalizeDescription(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const candidate = value.trim();
-  if (candidate.length > 4000) throw developerProfileErrors.invalidInput;
-  return candidate;
 }
 
 function requireAuthenticatedActor(actor: ActorContext | null): ActorContext {
@@ -195,8 +129,4 @@ function auditEvent(
     changes,
     createdAt,
   };
-}
-
-function toSnakeCase(value: (typeof profileFields)[number]): string {
-  return value.replace(/[A-Z]/gu, (character) => `_${character.toLowerCase()}`);
 }

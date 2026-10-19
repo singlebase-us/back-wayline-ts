@@ -1,13 +1,13 @@
 import { z } from "zod";
 import type { Page, PageRequest } from "../../shared/app/pagination";
-import type { DeveloperProfile } from "../domain/developer-profile";
+import { developerProfileLimits, type DeveloperProfile } from "../domain/developer-profile";
 
 const profileRequestFields = {
-  name: z.string().min(1).max(128),
-  avatar_url: z.union([z.url().max(2048), z.null()]).optional(),
-  bio: z.string().max(4000).optional(),
-  technology_stack: z.string().max(4000).optional(),
-  strengths: z.string().max(4000).optional(),
+  name: z.string().min(1).max(developerProfileLimits.name),
+  avatar_url: z.union([z.url().max(developerProfileLimits.avatarUrl), z.null()]).optional(),
+  bio: z.string().max(developerProfileLimits.description).optional(),
+  technology_stack: z.string().max(developerProfileLimits.description).optional(),
+  strengths: z.string().max(developerProfileLimits.description).optional(),
 };
 
 export const developerProfileSchema = z

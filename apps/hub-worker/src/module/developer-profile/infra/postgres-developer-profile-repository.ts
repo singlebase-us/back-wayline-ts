@@ -1,6 +1,10 @@
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
-import { developerProfiles, type DeveloperProfile } from "../domain/developer-profile";
+import {
+  developerProfiles,
+  type DeveloperProfile,
+  type DeveloperProfilePatch,
+} from "../domain/developer-profile";
 import type { DeveloperProfileListQuery, DeveloperProfileRepository } from "../domain/repository";
 
 export class PostgresDeveloperProfileRepository implements DeveloperProfileRepository {
@@ -48,9 +52,7 @@ export class PostgresDeveloperProfileRepository implements DeveloperProfileRepos
 
   async update(
     id: string,
-    patch: Partial<
-      Pick<DeveloperProfile, "name" | "avatarUrl" | "bio" | "technologyStack" | "strengths">
-    >,
+    patch: DeveloperProfilePatch,
     updatedAt: Date,
   ): Promise<DeveloperProfile | null> {
     return await this.database.withDatabase(async (database) => {

@@ -1,6 +1,9 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { AuditRepository } from "../../audit/domain/repository";
-import type { DeveloperProfile } from "../../developer-profile/domain/developer-profile";
+import type {
+  DeveloperProfile,
+  DeveloperProfilePatch,
+} from "../../developer-profile/domain/developer-profile";
 import type {
   DeveloperProfileListQuery,
   DeveloperProfileRepository,
@@ -180,9 +183,7 @@ class InMemoryDeveloperProfileRepository implements DeveloperProfileRepository {
 
   async update(
     id: string,
-    patch: Partial<
-      Pick<DeveloperProfile, "name" | "avatarUrl" | "bio" | "technologyStack" | "strengths">
-    >,
+    patch: DeveloperProfilePatch,
     updatedAt: Date,
   ): Promise<DeveloperProfile | null> {
     const profile = this.state.developerProfiles.find(

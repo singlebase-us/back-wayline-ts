@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.12
+> 版本：0.13
 >
 > 最后更新：2026-10-19
 >
@@ -428,7 +428,7 @@ apps/hub-worker/src/
 
 - domain 将 Entity 与 Drizzle table 作为同一份数据契约维护，不依赖 Hono、`pg` 或 platform；
 - 同一 module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
-- 两套 Router 共享同一个 service；service 负责访问范围、授权、状态转换、事务和审计编排；
+- 两套 Router 共享同一个 service；service 负责访问范围、授权、事务和审计编排，domain 负责规范化、默认值和状态转换等业务不变量；
 - app 使用框架无关的 Zod Schema 维护请求/响应契约，并从 Schema 推导 DTO 类型；
 - controller 将 app Schema 绑定到各自的 OpenAPI route，负责可信身份头和显式 Presenter；
 - infra 引用 domain 数据契约，实现 PostgreSQL Repository；platform/database 实现事务；
@@ -651,3 +651,11 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - Developer Profile 用例的事务 interface 只暴露 Developer Profile 与 Audit Repository；
 - 新增业务 module 仍在 adapter 内集中组装，但不会扩大已有用例可见的持久化能力；
 - 文档版本更新为 0.12，任务图系统仍未开始开发。
+
+### 2026-10-19 / 业务不变量归入 domain
+
+- Organization domain 统一负责名称规范化、创建默认值、Owner Membership 构造和状态转换；
+- Developer Profile domain 统一负责字段规范化、创建默认值、字段限制和审计变更摘要；
+- app Zod Schema 与 Drizzle table 复用 domain 限制常量，避免长度约束多处漂移；
+- service 只保留身份、访问范围、事务、Repository 与审计编排，领域行为通过 domain interface 测试；
+- OpenAPI 与业务行为保持不变，文档版本更新为 0.13，任务图系统仍未开始开发。
