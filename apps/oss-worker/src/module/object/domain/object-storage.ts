@@ -1,10 +1,3 @@
-export type ActorType = "user" | "admin";
-
-export interface Actor {
-  id: string;
-  type: ActorType;
-}
-
 export interface StoredObject {
   bucket: string;
   path: string;

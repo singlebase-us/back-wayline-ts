@@ -1,7 +1,11 @@
+import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import { actorOwnsPath, createObjectPath, safeFilename } from "./object-key";
 
-const actor = { id: "9f723f10-b43b-4a79-9a22-97c1de38cf27", type: "user" as const };
+const actor = {
+  id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
+  type: ActorType.HubUser,
+};
 
 describe("object key", () => {
   it("creates an identity-scoped object path", () => {

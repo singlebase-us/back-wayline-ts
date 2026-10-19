@@ -1,5 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { internalHeaders } from "@wayline/contracts";
+import {
+  type ActorContext,
+  resolveTrustedActor,
+  TrustedActorFailure,
+} from "@wayline/common/identity";
 import {
   createDownloadRequestSchema,
   createUploadRequestSchema,
@@ -11,7 +15,6 @@ import {
   uploadResponseSchema,
 } from "../app/dto";
 import { ossErrors } from "../domain/error";
-import type { Actor } from "../domain/object-storage";
 import type { ObjectService } from "../service/object-service";
 
 const errorSchema = z
@@ -154,12 +157,10 @@ function createContentRoute() {
   });
 }
 
-function actor(headers: Headers): Actor {
-  const userId = headers.get(internalHeaders.userId)?.trim();
-  const adminId = headers.get(internalHeaders.adminId)?.trim();
-  if (userId && adminId) throw ossErrors.forbidden;
-  if (userId) return { id: userId, type: "user" };
-  if (adminId) return { id: adminId, type: "admin" };
+function actor(headers: Headers): ActorContext {
+  const result = resolveTrustedActor(headers);
+  if (result.success) return result.actor;
+  if (result.failure === TrustedActorFailure.ConflictingHeaders) throw ossErrors.forbidden;
   throw ossErrors.authenticationRequired;
 }
 

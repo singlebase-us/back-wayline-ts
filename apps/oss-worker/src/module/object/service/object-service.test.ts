@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import type {
   ObjectMetadata,
@@ -8,7 +9,7 @@ import type {
 import { ObjectService } from "./object-service";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
-const actor = { id: userId, type: "user" as const };
+const actor = { id: userId, type: ActorType.HubUser };
 
 class TestStorage implements ObjectStorage {
   deletedPath?: string;

@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import type {
   ObjectMetadata,
@@ -54,6 +55,22 @@ describe("oss worker", () => {
     expect(await response.json()).toEqual({ code: 440002, message: "authentication required" });
   });
 
+  it("rejects invalid or conflicting Gateway identity headers", async () => {
+    const request = (headers: Record<string, string>) =>
+      app().request("http://oss/api/v1/objects/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
+      });
+    const invalidId = await request({ "X-User-ID": "not-a-uuid" });
+    const conflicting = await request({ "X-User-ID": userId, "X-Admin-ID": userId });
+
+    expect(invalidId.status).toBe(401);
+    expect(conflicting.status).toBe(403);
+    expect(await invalidId.json()).toEqual({ code: 440002, message: "authentication required" });
+    expect(await conflicting.json()).toEqual({ code: 440003, message: "forbidden" });
+  });
+
   it("creates a signed upload for an authenticated user", async () => {
     const response = await app().request("http://oss/api/v1/objects/upload-url", {
       method: "POST",
@@ -77,7 +94,7 @@ describe("oss worker", () => {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-User-ID": userId },
       body: JSON.stringify({
-        path: `avatar/user/${crypto.randomUUID()}/object-id-avatar.png`,
+        path: `avatar/${ActorType.HubUser}/${crypto.randomUUID()}/object-id-avatar.png`,
       }),
     });
     expect(response.status).toBe(403);
@@ -85,7 +102,7 @@ describe("oss worker", () => {
   });
 
   it("redirects an owned object path to its signed download URL", async () => {
-    const path = `avatar/user/${userId}/object-id-avatar.png`;
+    const path = `avatar/${ActorType.HubUser}/${userId}/object-id-avatar.png`;
     const response = await app().request(`http://oss/api/v1/objects/content/${path}`, {
       headers: { "X-User-ID": userId },
     });

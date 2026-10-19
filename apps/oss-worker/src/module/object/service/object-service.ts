@@ -1,3 +1,4 @@
+import type { ActorContext } from "@wayline/common/identity";
 import type {
   CreateDownloadRequest,
   CreateUploadRequest,
@@ -7,7 +8,7 @@ import type {
 } from "../app/dto";
 import { ObjectNotFoundError, ossErrors } from "../domain/error";
 import { actorOwnsPath, createObjectPath, safeFilename } from "../domain/object-key";
-import type { Actor, ObjectStorage } from "../domain/object-storage";
+import type { ObjectStorage } from "../domain/object-storage";
 
 export class ObjectService {
   constructor(
@@ -19,7 +20,7 @@ export class ObjectService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async createUpload(actor: Actor, request: CreateUploadRequest): Promise<UploadResponse> {
+  async createUpload(actor: ActorContext, request: CreateUploadRequest): Promise<UploadResponse> {
     const filename = safeFilename(request.filename);
     if (!filename) throw ossErrors.invalidInput;
     const object = {
@@ -40,7 +41,10 @@ export class ObjectService {
     }
   }
 
-  async createDownload(actor: Actor, request: CreateDownloadRequest): Promise<DownloadResponse> {
+  async createDownload(
+    actor: ActorContext,
+    request: CreateDownloadRequest,
+  ): Promise<DownloadResponse> {
     this.assertOwner(actor, request.path);
     const expiresIn = Math.min(
       request.expiresIn ?? this.defaultSignedUrlTtlSeconds,
@@ -58,7 +62,7 @@ export class ObjectService {
     }
   }
 
-  async metadata(actor: Actor, path: string): Promise<ObjectMetadataResponse> {
+  async metadata(actor: ActorContext, path: string): Promise<ObjectMetadataResponse> {
     this.assertOwner(actor, path);
     try {
       const metadata = await this.storage.metadata(path);
@@ -75,7 +79,7 @@ export class ObjectService {
     }
   }
 
-  async delete(actor: Actor, path: string): Promise<void> {
+  async delete(actor: ActorContext, path: string): Promise<void> {
     this.assertOwner(actor, path);
     try {
       await this.storage.delete(path);
@@ -84,7 +88,7 @@ export class ObjectService {
     }
   }
 
-  private assertOwner(actor: Actor, path: string): void {
+  private assertOwner(actor: ActorContext, path: string): void {
     if (!actorOwnsPath(actor, path)) throw ossErrors.forbidden;
   }
 

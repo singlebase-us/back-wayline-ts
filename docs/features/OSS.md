@@ -6,7 +6,8 @@ Key，也不转发文件内容；客户端通过 Worker 获取一次性上传 UR
 ## 结构与安全边界
 
 请求路径为 `Gateway /oss/* → OSS Worker /*`。Gateway 验证 Wayline JWT，删除客户端伪造的
-身份 Header，再注入 `X-User-ID` 或 `X-Admin-ID`。OSS Worker 只接受其中一个身份。
+身份 Header，再注入 `X-User-ID` 或 `X-Admin-ID`。OSS Worker 通过
+`@wayline/common/identity` 只接受其中一个 UUID 身份：缺失或畸形身份返回 401，双身份头返回 403。
 
 对象路径只能由 Worker 生成：
 
