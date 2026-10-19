@@ -85,9 +85,10 @@ API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`em
 `avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
 `avatar_uri` 只保存并返回 OSS object path，不保存 Supabase URL、签名 URL 或 Gateway URL。
 
-头像对象使用 `avatar-<Hub User ID>` 作为用户隔离的 OSS business code。OSS 为每次上传生成
-独立对象名，避免覆盖历史头像。头像上传仅接受 MIME 与文件魔数一致的 JPEG、PNG 或 WebP，
-最大 10 MiB；OSS 将图片压缩为最长边不超过 512px、质量 82 的白底 JPEG。
+所有头像对象共用 `avatar` OSS business code，对象路径固定为
+`avatar/<原图内容 MD5>.jpg`。重复上传同一原图会覆盖同一路径并保持幂等，不再按用户 ID
+创建目录，也不会添加 `_preview` 后缀。头像上传仅接受 MIME 与文件魔数一致的 JPEG、PNG 或
+WebP，最大 10 MiB；OSS 将图片压缩为最长边不超过 512px、质量 82 的白底 JPEG。
 
 ### 4.2 Admin User
 

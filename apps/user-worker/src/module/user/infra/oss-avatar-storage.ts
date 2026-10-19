@@ -7,7 +7,11 @@ export class OssAvatarStorage implements AvatarStorage {
 
   async upload(input: UploadAvatarInput): Promise<AvatarUpload> {
     try {
-      const object = await this.client.uploadObject({ ...input, compressImage: true });
+      const object = await this.client.uploadObject({
+        ...input,
+        compressImage: true,
+        upsert: true,
+      });
       return { uri: object.path };
     } catch (error) {
       if (error instanceof OssClientError && error.status === 400) {

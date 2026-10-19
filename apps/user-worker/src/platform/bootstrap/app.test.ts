@@ -37,7 +37,7 @@ class TestAvatarStorage implements AvatarStorage {
   missing = false;
 
   async upload(input: UploadAvatarInput) {
-    return { uri: `${input.businessCode}/object-id-avatar_preview.jpg` };
+    return { uri: `${input.businessCode}/${input.objectName}` };
   }
 
   async verifyObject(): Promise<void> {
@@ -301,7 +301,7 @@ describe("user worker", () => {
       code: 0,
       message: "ok",
       data: {
-        avatar_uri: `avatar-${knownId}/object-id-avatar_preview.jpg`,
+        avatar_uri: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg",
       },
     });
     await expect(repository.findHubUserById(knownId)).resolves.toMatchObject({ avatarUri: null });
@@ -313,7 +313,7 @@ describe("user worker", () => {
       ...user(knownId, "alice@example.com", "password123"),
       username: "Alice",
     });
-    const avatarUri = `avatar-${knownId}/Alice-2e54144ba487ae25d03a3caba233da71`;
+    const avatarUri = "avatar/5d41402abc4b2a76b9719d911017c592.jpg";
 
     const response = await app.request("http://user/api/v1/user/avatar", {
       method: "PATCH",

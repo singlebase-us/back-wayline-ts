@@ -12,29 +12,47 @@ class TestTransport implements OssTransport {
 
 describe("OssAvatarStorage", () => {
   it("maps the OSS object path to an avatar URI", async () => {
-    const storage = createStorage(() =>
-      Response.json({
+    let request: Request | undefined;
+    const storage = createStorage((received) => {
+      request = received;
+      return Response.json({
         code: 0,
         message: "ok",
         data: {
-          object: { bucket: "wayline", path: "avatar-user/Alice-hash", filename: "avatar.png" },
+          object: {
+            bucket: "wayline",
+            path: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg",
+            filename: "avatar.jpg",
+          },
         },
-      }),
-    );
+      });
+    });
 
     await expect(
       storage.upload({
-        businessCode: "avatar-user",
+        businessCode: "avatar",
+        objectName: "e9dd2797018cad79186e03e8c5aec8dc.jpg",
         filename: "avatar.png",
         contentType: "image/png",
         bytes: Uint8Array.of(1, 2, 3),
       }),
-    ).resolves.toMatchObject({ uri: "avatar-user/Alice-hash" });
+    ).resolves.toMatchObject({ uri: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg" });
+    const form = await request?.formData();
+    expect(form?.get("business_code")).toBe("avatar");
+    expect(form?.get("object_name")).toBe("e9dd2797018cad79186e03e8c5aec8dc.jpg");
+    expect(form?.get("compress_image")).toBe("true");
+    expect(form?.get("upsert")).toBe("true");
   });
 
   it("maps an OSS 404 to the User domain error", async () => {
     const storage = createStorage(() =>
-      Response.json({ code: 440004, message: "object not found" }, { status: 404 }),
+      Response.json(
+        {
+          code: 440004,
+          message: "object not found",
+        },
+        { status: 404 },
+      ),
     );
 
     await expect(storage.verifyObject("avatar-user/missing")).rejects.toMatchObject({
@@ -49,7 +67,8 @@ describe("OssAvatarStorage", () => {
 
     await expect(
       storage.upload({
-        businessCode: "avatar-user",
+        businessCode: "avatar",
+        objectName: "e9dd2797018cad79186e03e8c5aec8dc.jpg",
         filename: "broken.png",
         contentType: "image/png",
         bytes: Uint8Array.of(0x89, 0x50, 0x4e, 0x47),

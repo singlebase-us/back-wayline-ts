@@ -7,7 +7,12 @@ import type {
 } from "../app/dto";
 import { maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult } from "../app/result";
-import { avatarBusinessCode, isAvatarUriForUser, isSupportedAvatarImage } from "../domain/avatar";
+import {
+  avatarBusinessCode,
+  avatarObjectName,
+  isAvatarUri,
+  isSupportedAvatarImage,
+} from "../domain/avatar";
 import type { AvatarStorage, AvatarUpload } from "../domain/avatar-storage";
 import {
   AvatarObjectNotFoundError,
@@ -88,7 +93,7 @@ export class UserService {
     id: string,
     request: { filename: string; contentType: string; bytes: Uint8Array },
   ): Promise<AvatarUpload> {
-    const user = await this.getHubUser(id);
+    await this.getHubUser(id);
     const storage = this.requireAvatarStorage();
     if (
       !request.filename.trim() ||
@@ -101,12 +106,13 @@ export class UserService {
     }
     try {
       const upload = await storage.upload({
-        businessCode: avatarBusinessCode(user.id),
+        businessCode: avatarBusinessCode,
+        objectName: avatarObjectName(request.bytes),
         filename: request.filename,
         contentType: request.contentType,
         bytes: request.bytes,
       });
-      if (!isAvatarUriForUser(upload.uri, user.id)) throw new UnexpectedAvatarUriError();
+      if (!isAvatarUri(upload.uri)) throw new UnexpectedAvatarUriError();
       return upload;
     } catch (error) {
       if (error instanceof InvalidAvatarImageError) throw userErrors.invalidInput;
@@ -117,7 +123,7 @@ export class UserService {
   async setAvatar(id: string, request: SetAvatarRequest): Promise<User> {
     const user = await this.getHubUser(id);
     const uri = request.avatarUri;
-    if (!isAvatarUriForUser(uri, user.id)) throw userErrors.invalidInput;
+    if (!isAvatarUri(uri)) throw userErrors.invalidInput;
     try {
       await this.requireAvatarStorage().verifyObject(uri);
     } catch (error) {

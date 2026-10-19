@@ -1,9 +1,14 @@
-export function avatarBusinessCode(userId: string): string {
-  return `avatar-${userId}`;
+import { md5 } from "@noble/hashes/legacy.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
+export const avatarBusinessCode = "avatar";
+
+export function avatarObjectName(bytes: Uint8Array): string {
+  return `${bytesToHex(md5(bytes))}.jpg`;
 }
 
-export function isAvatarUriForUser(uri: string, userId: string): boolean {
-  return uri.startsWith(`${encodeURIComponent(avatarBusinessCode(userId))}/`);
+export function isAvatarUri(uri: string): boolean {
+  return /^avatar\/[0-9a-f]{32}\.jpg$/u.test(uri);
 }
 
 export function isSupportedAvatarImage(contentType: string, bytes: Uint8Array): boolean {

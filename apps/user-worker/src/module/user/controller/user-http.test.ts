@@ -41,8 +41,8 @@ describe("User HTTP presenters", () => {
   });
 
   it("maps a transport-neutral avatar upload to the wire contract", () => {
-    expect(presentAvatarUpload({ uri: "avatar-user/object-id-avatar_preview.jpg" })).toEqual({
-      avatar_uri: "avatar-user/object-id-avatar_preview.jpg",
+    expect(presentAvatarUpload({ uri: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" })).toEqual({
+      avatar_uri: "avatar/5d41402abc4b2a76b9719d911017c592.jpg",
     });
   });
 });

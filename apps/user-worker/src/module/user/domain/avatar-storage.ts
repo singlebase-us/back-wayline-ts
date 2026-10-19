@@ -1,5 +1,6 @@
 export interface UploadAvatarInput {
   businessCode: string;
+  objectName: string;
   filename: string;
   contentType: string;
   bytes: Uint8Array;

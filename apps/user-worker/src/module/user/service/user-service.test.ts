@@ -15,7 +15,7 @@ class TestAvatarStorage implements AvatarStorage {
 
   async upload(input: UploadAvatarInput) {
     this.uploadInput = input;
-    return { uri: `${input.businessCode}/object-id-avatar_preview.jpg` };
+    return { uri: `${input.businessCode}/${input.objectName}` };
   }
 
   async verifyObject(): Promise<void> {
@@ -81,15 +81,16 @@ async function fixture() {
 }
 
 describe("UserService avatar use cases", () => {
-  it("uploads a validated image into the user's isolated OSS path", async () => {
+  it("uploads a validated image into the shared avatar directory using its MD5", async () => {
     const { service, storage } = await fixture();
     const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
     await expect(
       service.uploadAvatar(userId, { filename: "avatar.png", contentType: "image/png", bytes }),
-    ).resolves.toEqual({ uri: `avatar-${userId}/object-id-avatar_preview.jpg` });
+    ).resolves.toEqual({ uri: "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg" });
     expect(storage.uploadInput).toEqual({
-      businessCode: `avatar-${userId}`,
+      businessCode: "avatar",
+      objectName: "e9dd2797018cad79186e03e8c5aec8dc.jpg",
       filename: "avatar.png",
       contentType: "image/png",
       bytes,
@@ -109,7 +110,7 @@ describe("UserService avatar use cases", () => {
 
   it("stores only a verified OSS path", async () => {
     const { repository, service } = await fixture();
-    const uri = `avatar-${userId}/Alice-2e54144ba487ae25d03a3caba233da71`;
+    const uri = "avatar/5d41402abc4b2a76b9719d911017c592.jpg";
 
     await expect(service.setAvatar(userId, { avatarUri: uri })).resolves.toMatchObject({
       avatarUri: uri,
@@ -117,17 +118,17 @@ describe("UserService avatar use cases", () => {
     await expect(repository.findHubUserById(userId)).resolves.toMatchObject({ avatarUri: uri });
   });
 
-  it("rejects another user's path and a missing object", async () => {
+  it("rejects a malformed avatar path and a missing object", async () => {
     const { service, storage } = await fixture();
     await expect(
       service.setAvatar(userId, {
-        avatarUri: "avatar-11111111-1111-4111-8111-111111111111/Alice-hash",
+        avatarUri: "avatar/not-an-md5.jpg",
       }),
     ).rejects.toMatchObject({ code: 410001 });
 
     storage.missing = true;
     await expect(
-      service.setAvatar(userId, { avatarUri: `avatar-${userId}/Alice-missing` }),
+      service.setAvatar(userId, { avatarUri: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" }),
     ).rejects.toMatchObject({ code: 410007 });
   });
 });

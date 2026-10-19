@@ -154,6 +154,9 @@ importers:
       "@hono/zod-openapi":
         specifier: latest
         version: 1.6.3(hono@4.13.13)(zod@4.6.7)
+      "@noble/hashes":
+        specifier: ^2.4.0
+        version: 2.4.0
       "@wayline/common":
         specifier: workspace:*
         version: link:../../packages/common
@@ -985,6 +988,13 @@ packages:
       {
         integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==,
       }
+
+  "@noble/hashes@2.4.0":
+    resolution:
+      {
+        integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==,
+      }
+    engines: { node: ">= 20.19.0" }
 
   "@oxc-project/types@0.154.0":
     resolution:
@@ -2845,6 +2855,8 @@ snapshots:
       keyv: 5.6.0
 
   "@keyv/serialize@1.1.1": {}
+
+  "@noble/hashes@2.4.0": {}
 
   "@oxc-project/types@0.154.0": {}
 

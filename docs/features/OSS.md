@@ -95,19 +95,20 @@ Content-Type: multipart/form-data
 X-Internal-API-Key: <oss-internal-api-key>
 
 file=<binary>
-business_code=avatar-<user-id>
-object_name=<optional-object-name>
+business_code=avatar
+object_name=<source-content-md5>.jpg
 compress_image=true
+upsert=true
 ```
 
 `file` 最大 10 MiB。`compress_image` 可省略，默认不压缩；设为 `true` 时，OSS 将可解码图片
 按比例缩放到最长边不超过 512px、透明区域铺白，并以质量 82 输出 JPEG。响应只返回最终
-`object.bucket`、`object.path` 和 `object.filename`。压缩后的文件名为
-`<原文件名>_preview.jpg`。
+`object.bucket`、`object.path` 和 `object.filename`。压缩后的文件扩展名为 `.jpg`，不会附加
+`_preview`。`upsert` 可省略，默认禁止覆盖；设为 `true` 时允许同一路径重复上传。
 
 业务服务通过 `OssClient.uploadObject()` 调用该接口，并以 `compressImage` 控制是否压缩。User
-头像固定启用压缩；其他上游服务可根据业务场景选择。无法解码的压缩输入返回 400，Supabase
-上传失败返回 503。
+头像固定使用 `avatar/<原图内容 MD5>.jpg`、启用压缩和 upsert，因此重复上传同一原图是幂等的；
+其他上游服务可根据业务场景选择。无法解码的压缩输入返回 400，Supabase 上传失败返回 503。
 
 ### 创建上传 URL
 

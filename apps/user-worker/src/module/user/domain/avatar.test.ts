@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { avatarBusinessCode, isAvatarUriForUser, isSupportedAvatarImage } from "./avatar";
-
-const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
+import {
+  avatarBusinessCode,
+  avatarObjectName,
+  isAvatarUri,
+  isSupportedAvatarImage,
+} from "./avatar";
 
 describe("avatar storage rules", () => {
-  it("isolates avatar paths by Hub User ID", () => {
-    const uri = `${avatarBusinessCode(userId)}/Alice-2e54144ba487ae25d03a3caba233da71`;
-    expect(isAvatarUriForUser(uri, userId)).toBe(true);
-    expect(isAvatarUriForUser(uri, "11111111-1111-4111-8111-111111111111")).toBe(false);
+  it("uses one avatar directory and the source content MD5 as the JPEG filename", () => {
+    const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    expect(avatarBusinessCode).toBe("avatar");
+    expect(avatarObjectName(bytes)).toBe("e9dd2797018cad79186e03e8c5aec8dc.jpg");
+    expect(isAvatarUri("avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg")).toBe(true);
+    expect(isAvatarUri("avatar-user/e9dd2797018cad79186e03e8c5aec8dc.jpg")).toBe(false);
+    expect(isAvatarUri("avatar/not-an-md5.jpg")).toBe(false);
   });
 
   it("accepts JPEG, PNG and WebP only when MIME and magic bytes agree", () => {
