@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { ActorType } from "@wayline/common/identity";
 import {
   jsonBody,
   jsonResponse,
@@ -45,7 +46,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
     }),
     async (c) => {
       const profile = await service.create(
-        actorFromRequest(c.req.raw, "admin"),
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("json"),
         c.get("requestId"),
       );
@@ -68,7 +69,10 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       },
     }),
     async (c) => {
-      const page = await service.list(actorFromRequest(c.req.raw, "admin"), c.req.valid("query"));
+      const page = await service.list(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("query"),
+      );
       return c.json(pageBody(page.items.map(presentDeveloperProfile), page.nextCursor), 200);
     },
   );
@@ -90,7 +94,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
     }),
     async (c) => {
       const profile = await service.get(
-        actorFromRequest(c.req.raw, "admin"),
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentDeveloperProfile(profile)), 200);
@@ -117,7 +121,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
     }),
     async (c) => {
       const profile = await service.update(
-        actorFromRequest(c.req.raw, "admin"),
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),

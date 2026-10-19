@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { ActorType } from "@wayline/common/identity";
 import {
   jsonBody,
   jsonResponse,
@@ -45,7 +46,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const result = await service.create(
-        actorFromRequest(c.req.raw, "user"),
+        actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("json"),
         c.get("requestId"),
       );
@@ -68,7 +69,10 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
       },
     }),
     async (c) => {
-      const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
+      const page = await service.list(
+        actorFromRequest(c.req.raw, ActorType.HubUser),
+        c.req.valid("query"),
+      );
       return c.json(pageBody(page.items.map(presentUserOrganization), page.nextCursor), 200);
     },
   );
@@ -90,7 +94,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const result = await service.get(
-        actorFromRequest(c.req.raw, "user"),
+        actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentUserOrganization(result)), 200);
@@ -118,7 +122,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const result = await service.update(
-        actorFromRequest(c.req.raw, "user"),
+        actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),

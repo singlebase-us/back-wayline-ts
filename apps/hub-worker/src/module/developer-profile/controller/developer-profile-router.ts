@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { ActorType } from "@wayline/common/identity";
 import {
   jsonResponse,
   pageBody,
@@ -39,7 +40,10 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
       },
     }),
     async (c) => {
-      const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
+      const page = await service.list(
+        actorFromRequest(c.req.raw, ActorType.HubUser),
+        c.req.valid("query"),
+      );
       return c.json(pageBody(page.items.map(presentDeveloperProfile), page.nextCursor), 200);
     },
   );
@@ -61,7 +65,7 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
     }),
     async (c) => {
       const profile = await service.get(
-        actorFromRequest(c.req.raw, "user"),
+        actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentDeveloperProfile(profile)), 200);

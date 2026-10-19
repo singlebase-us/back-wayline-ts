@@ -49,6 +49,19 @@ describe("hub worker", () => {
     expect(ready.status).toBe(503);
   });
 
+  it("preserves Hub error semantics for invalid trusted actor headers", async () => {
+    const { app } = businessTestApp();
+    const invalidId = await app.request("http://hub/api/v1/organizations", {
+      headers: { "X-User-ID": "not-a-uuid" },
+    });
+    const conflictingHeaders = await app.request("http://hub/api/v1/organizations", {
+      headers: { "X-User-ID": ownerId, "X-Admin-ID": adminId },
+    });
+
+    expect(invalidId.status).toBe(401);
+    expect(conflictingHeaders.status).toBe(403);
+  });
+
   it("separates user and admin organization routes and hides soft-deleted organizations", async () => {
     const { app, transaction } = businessTestApp();
     const userHeader = { "X-User-ID": ownerId };

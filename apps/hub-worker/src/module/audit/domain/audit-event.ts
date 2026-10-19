@@ -1,5 +1,5 @@
+import type { ActorType } from "@wayline/common/identity";
 import { jsonb, pgSchema, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
-import type { ActorType } from "../../shared/domain/actor";
 
 export type AuditResourceType = "organization" | "developer_profile";
 

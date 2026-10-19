@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.13
+> 版本：0.14
 >
 > 最后更新：2026-10-19
 >
@@ -433,7 +433,8 @@ apps/hub-worker/src/
 - controller 将 app Schema 绑定到各自的 OpenAPI route，负责可信身份头和显式 Presenter；
 - infra 引用 domain 数据契约，实现 PostgreSQL Repository；platform/database 实现事务；
 - bootstrap 只负责依赖装配；
-- 不跨 Worker 深度导入代码，可信头名称继续复用 `@wayline/contracts`。
+- 不跨 Worker 深度导入代码，Actor wire contract 与可信身份头解析复用
+  `@wayline/common/identity`。
 
 ## 10. 测试策略
 
@@ -659,3 +660,11 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - app Zod Schema 与 Drizzle table 复用 domain 限制常量，避免长度约束多处漂移；
 - service 只保留身份、访问范围、事务、Repository 与审计编排，领域行为通过 domain interface 测试；
 - OpenAPI 与业务行为保持不变，文档版本更新为 0.13，任务图系统仍未开始开发。
+
+### 2026-10-19 / 可信身份解析接入 common
+
+- Hub 删除本地重复的 Actor 类型，以 `ActorType.HubUser` 与 `ActorType.AdminUser` 取代裸字符串；
+- controller adapter 复用 `@wayline/common/identity` 解析、规范化并验证可信身份头；
+- 缺失或畸形身份仍返回 401，双 Header 或错误身份类型仍返回 403，对外行为保持不变；
+- Hub 业务错误继续由所属 module 映射，common 不依赖 Hub domain；
+- 文档版本更新为 0.14，任务图系统仍未开始开发。

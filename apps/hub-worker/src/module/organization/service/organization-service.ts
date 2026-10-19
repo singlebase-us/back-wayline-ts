@@ -1,7 +1,7 @@
+import { type ActorContext, ActorType } from "@wayline/common/identity";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import { paginateByCursor } from "../../shared/app/pagination";
 import type { OrganizationTransaction } from "../../shared/app/transaction";
-import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
 import type {
   CreateOrganizationRequest,
@@ -29,7 +29,7 @@ export class OrganizationService {
     request: CreateOrganizationRequest,
     requestId: string,
   ): Promise<OrganizationResult> {
-    const user = requireActor(actor, "user");
+    const user = requireActor(actor, ActorType.HubUser);
     const now = this.now();
     const { organization, membership } = buildOrganization(
       { organizationId: crypto.randomUUID(), membershipId: crypto.randomUUID() },
@@ -74,7 +74,7 @@ export class OrganizationService {
             ...(request.status ? { status: request.status } : {}),
             ...(request.ownerHubUserId ? { ownerHubUserId: request.ownerHubUserId } : {}),
           };
-          return authenticated.type === "user"
+          return authenticated.type === ActorType.HubUser
             ? (await organizations.listForUser(authenticated.id, query)).map((item) => ({
                 organization: item.organization,
                 currentUserRole: item.role,
@@ -94,7 +94,7 @@ export class OrganizationService {
     return await this.transaction.run(async ({ organizations }) => {
       const organization = await organizations.findById(id);
       if (!organization) throw organizationErrors.notFound;
-      if (authenticated.type === "admin") return { organization };
+      if (authenticated.type === ActorType.AdminUser) return { organization };
       const membership = await organizations.findMembership(id, authenticated.id);
       if (!membership) throw organizationErrors.notFound;
       return { organization, currentUserRole: membership.role };
@@ -107,7 +107,7 @@ export class OrganizationService {
     request: UpdateOrganizationRequest,
     requestId: string,
   ): Promise<OrganizationResult> {
-    const user = requireActor(actor, "user");
+    const user = requireActor(actor, ActorType.HubUser);
     if (!isUuid(id)) throw organizationErrors.invalidInput;
     const normalized = normalizeOrganizationUpdate(request);
     return await this.transaction.run(async ({ organizations, audits }) => {
@@ -135,7 +135,7 @@ export class OrganizationService {
     id: string,
     requestId: string,
   ): Promise<DeletedOrganizationResult> {
-    const admin = requireActor(actor, "admin");
+    const admin = requireActor(actor, ActorType.AdminUser);
     if (!isUuid(id)) throw organizationErrors.invalidInput;
     return await this.transaction.run(async ({ organizations, audits }) => {
       const now = this.now();
@@ -166,7 +166,7 @@ function requireAuthenticatedActor(actor: ActorContext | null): ActorContext {
   return actor;
 }
 
-function requireActor(actor: ActorContext | null, type: ActorContext["type"]): ActorContext {
+function requireActor(actor: ActorContext | null, type: ActorType): ActorContext {
   const authenticated = requireAuthenticatedActor(actor);
   if (authenticated.type !== type) throw organizationErrors.actorForbidden;
   return authenticated;

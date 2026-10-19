@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { ActorType } from "@wayline/common/identity";
 import {
   jsonResponse,
   pageBody,
@@ -46,7 +47,10 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
       },
     }),
     async (c) => {
-      const page = await service.list(actorFromRequest(c.req.raw, "admin"), c.req.valid("query"));
+      const page = await service.list(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("query"),
+      );
       return c.json(
         pageBody(
           page.items.map((item) => presentOrganization(item.organization)),
@@ -74,7 +78,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
     }),
     async (c) => {
       const result = await service.get(
-        actorFromRequest(c.req.raw, "admin"),
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentOrganization(result.organization)), 200);
@@ -98,7 +102,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
     }),
     async (c) => {
       const result = await service.softDelete(
-        actorFromRequest(c.req.raw, "admin"),
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("param").id,
         c.get("requestId"),
       );

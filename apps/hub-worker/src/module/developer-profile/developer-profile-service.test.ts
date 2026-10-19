@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ActorType } from "@wayline/common/identity";
 import { InMemoryHubTransaction } from "../shared/infra/in-memory-hub-transaction";
 import { developerProfileErrors } from "./domain/error";
 import { DeveloperProfileService } from "./service/developer-profile-service";
@@ -12,7 +13,7 @@ describe("developer profile service", () => {
     const transaction = new InMemoryHubTransaction();
     const service = new DeveloperProfileService(transaction, () => fixedNow);
     const created = await service.create(
-      { type: "admin", id: adminId },
+      { type: ActorType.AdminUser, id: adminId },
       {
         name: " Alex ",
         avatarUrl: "https://cdn.example.com/alex.png",
@@ -24,7 +25,7 @@ describe("developer profile service", () => {
     );
 
     const updated = await service.update(
-      { type: "admin", id: adminId },
+      { type: ActorType.AdminUser, id: adminId },
       created.id,
       { bio: "Platform engineer" },
       "request-2",
@@ -51,21 +52,21 @@ describe("developer profile service", () => {
     const transaction = new InMemoryHubTransaction();
     const service = new DeveloperProfileService(transaction, () => fixedNow);
     const profile = await service.create(
-      { type: "admin", id: adminId },
+      { type: ActorType.AdminUser, id: adminId },
       { name: "Alex" },
       "request-1",
     );
 
-    await expect(service.get({ type: "user", id: userId }, profile.id)).resolves.toMatchObject({
-      name: "Alex",
-    });
     await expect(
-      service.list({ type: "admin", id: adminId }, { limit: 20 }),
+      service.get({ type: ActorType.HubUser, id: userId }, profile.id),
+    ).resolves.toMatchObject({ name: "Alex" });
+    await expect(
+      service.list({ type: ActorType.AdminUser, id: adminId }, { limit: 20 }),
     ).resolves.toMatchObject({
       items: [expect.objectContaining({ name: "Alex" })],
     });
     await expect(
-      service.create({ type: "user", id: userId }, { name: "No" }, "request-2"),
+      service.create({ type: ActorType.HubUser, id: userId }, { name: "No" }, "request-2"),
     ).rejects.toBe(developerProfileErrors.adminRequired);
   });
 
@@ -73,11 +74,11 @@ describe("developer profile service", () => {
     const service = new DeveloperProfileService(new InMemoryHubTransaction(), () => fixedNow);
 
     await expect(
-      service.create({ type: "admin", id: adminId }, { name: " " }, "request-1"),
+      service.create({ type: ActorType.AdminUser, id: adminId }, { name: " " }, "request-1"),
     ).rejects.toBe(developerProfileErrors.invalidInput);
     await expect(
       service.create(
-        { type: "admin", id: adminId },
+        { type: ActorType.AdminUser, id: adminId },
         { name: "Alex", avatarUrl: "file:///tmp/avatar.png" },
         "request-2",
       ),

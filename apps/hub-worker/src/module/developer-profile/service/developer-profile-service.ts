@@ -1,7 +1,7 @@
+import { type ActorContext, ActorType } from "@wayline/common/identity";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import { paginateByCursor } from "../../shared/app/pagination";
 import type { DeveloperProfileTransaction } from "../../shared/app/transaction";
-import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
 import type {
   CreateDeveloperProfileRequest,
@@ -28,7 +28,7 @@ export class DeveloperProfileService {
     request: CreateDeveloperProfileRequest,
     requestId: string,
   ): Promise<DeveloperProfile> {
-    const admin = requireActor(actor, "admin");
+    const admin = requireActor(actor, ActorType.AdminUser);
     const now = this.now();
     const profile = buildDeveloperProfile(crypto.randomUUID(), request, now);
     await this.transaction.run(async ({ developerProfiles, audits }) => {
@@ -79,7 +79,7 @@ export class DeveloperProfileService {
     request: UpdateDeveloperProfileRequest,
     requestId: string,
   ): Promise<DeveloperProfile> {
-    const admin = requireActor(actor, "admin");
+    const admin = requireActor(actor, ActorType.AdminUser);
     if (!isUuid(id)) throw developerProfileErrors.invalidInput;
     const normalized = normalizeDeveloperProfileUpdate(request);
     return await this.transaction.run(async ({ developerProfiles, audits }) => {
@@ -103,7 +103,7 @@ function requireAuthenticatedActor(actor: ActorContext | null): ActorContext {
   return actor;
 }
 
-function requireActor(actor: ActorContext | null, type: ActorContext["type"]): ActorContext {
+function requireActor(actor: ActorContext | null, type: ActorType): ActorContext {
   const authenticated = requireAuthenticatedActor(actor);
   if (authenticated.type !== type) throw developerProfileErrors.adminRequired;
   return authenticated;
