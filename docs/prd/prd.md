@@ -1,12 +1,12 @@
 # Wayline 工作台产品需求文档
 
-> 文档状态：讨论稿 0.2
+> 文档状态：讨论稿 0.3
 >
-> 更新时间：2026-10-18
+> 更新时间：2026-10-19
 >
 > 说明：带有“待拍板”的内容尚未成为开发承诺；其余内容用于描述当前已形成的产品共识。
 
-第一版 MVP 是后端基础能力里程碑，只要求核心基础设施 API 和核心数据库模型可用，不要求完整客户业务流程或任何前端页面。第一版同时提供 Admin User 写 API 和 Hub User 只读 API。
+第一版 MVP 是后端基础能力里程碑，只要求核心基础设施 API 和核心数据库模型可用，不要求完整客户业务流程或任何前端页面。资源写权限按领域划分：Delivery Request 只能由 Hub User 创建和追加，正式任务图由内部写入口维护。
 
 ## 1. 产品背景
 
@@ -38,7 +38,7 @@ Wayline 面向已经能够借助 AI/Coding Agent 自主开发产品、但缺少�
 
 Hub 是客户和交付团队共同使用的协作空间，承载组织、成员、任务图、进度、评论、开发者资料和后续的服务工时记录。
 
-第一版只提供 Hub User 所需的只读 API，不开发 Hub 页面。
+第一版不开发 Hub 页面。Hub User 可以通过 API 管理 Organization，并在任务阶段创建和修订 Delivery Request；正式任务图对 Hub User 只读。
 
 ### 2.3 管理后台
 
@@ -106,7 +106,7 @@ MVP 组织角色：
 
 已知的权限差异：Collaborator 不得删除组织、移除成员或重命名组织。
 
-Owner 和 Collaborator 都不能直接创建、删除或修改正式任务图中的 Task Node、Dependency Edge、负责人、状态和工时。客户需要变更交付计划时，只能通过评论等沟通渠道与开发者协商，由 Admin User 实施变更。
+Owner 和 Collaborator 都可以创建所在 Organization 的 Delivery Request，并持续追加或调整需求描述；他们不能直接创建、删除或修改正式任务图中的 Task Node、Dependency Edge、负责人、状态和工时。客户需要变更交付计划时，只能通过需求修订、评论等沟通渠道与开发者协商，由内部写入口实施变更。
 
 > 待拍板：除上述规则外，Owner 与 Collaborator 的完整权限矩阵仍未定义，尤其是成员加入、需求提交、评论和服务用量查看。
 
@@ -126,7 +126,7 @@ MVP 暂不实现邀请流程，但数据模型应保留 Organization Membership�
 
 ### 5.1 核心概念
 
-客户在 Organization 内发布一个交付需求。系统将一个交付需求表示为一张有向无环图（DAG）：
+客户以 Hub User 身份在 Organization 内发布一个 Delivery Request。需求经过 Agent 分析和开发者确认后，系统将对应的正式交付计划表示为一张有向无环图（DAG）：
 
 - 普通任务节点表示可执行的工作单元；
 - 节点之间的有向边表示依赖关系；
@@ -136,28 +136,44 @@ MVP 暂不实现邀请流程，但数据模型应保留 Organization Membership�
 
 为避免“任务”同时指整张图和单个节点，本文暂用以下术语：
 
-| 术语             | 含义                                       |
-| ---------------- | ------------------------------------------ |
-| Delivery Request | 客户提交的一项完整交付需求，对应一张任务图 |
-| Task Node        | DAG 中的一个可执行任务节点                 |
-| Summary Node     | 每张图唯一、不可单独删除的虚拟汇总节点     |
-| Dependency Edge  | 两个节点间的有向依赖                       |
+| 术语             | 含义                                   |
+| ---------------- | -------------------------------------- |
+| Delivery Request | 客户提交并可持续修订的一项完整交付需求 |
+| Task Node        | DAG 中的一个可执行任务节点             |
+| Summary Node     | 每张图唯一、不可单独删除的虚拟汇总节点 |
+| Dependency Edge  | 两个节点间的有向依赖                   |
 
-> 待拍板：以上英文领域名是否采用；尤其需要确认虚拟节点是“根节点”还是“汇总/终点节点”。按“所有子任务最终汇聚”描述，它在边方向上更像唯一终点，而不是根节点。
+依赖边方向固定为“前置节点指向后继节点”，Summary Node 是所有末端任务最终指向的唯一汇总终点。
 
 ### 5.2 Delivery Request 属性
 
-至少包含：
+Delivery Request 只能由具有目标 Organization Membership 的 Hub User 创建，创建人取自可信身份，不允许由请求体指定或由 Admin User 代替创建。至少包含：
 
 - ID；
 - 标题；
+- 当前需求描述；
 - 所属 Organization；
 - 所属任务分组；
-- 创建人；
+- 创建 Hub User；
+- 当前状态；
 - 创建时间；
-- 对应的 Summary Node。
+- 更新时间。
 
-> 待拍板：是否需要需求描述、附件、期望完成时间、整体状态、实际总工时和订阅周期归属。
+需求允许客户持续追加和调整，但不能用覆盖写丢失历史。创建时生成第一个修订版本；此后每次追加或调整都在同一事务中更新当前快照并新增一个完整修订快照。修订按 Delivery Request 内单调递增的版本号排序，至少记录当时的标题、需求描述、修改摘要、Hub User 和创建时间。普通业务流程不得修改既有修订内容或复用历史版本号。
+
+Delivery Request 状态如下：
+
+| 状态值             | 产品含义                         |
+| ------------------ | -------------------------------- |
+| `pending_analysis` | 待分析，等待 Agent 处理          |
+| `agent_analyzing`  | Agent 正在分析需求               |
+| `analysis_failed`  | Agent 出错，当前分析未能完成     |
+| `needs_revision`   | Agent 建议客户补充或调整需求描述 |
+| `confirming`       | 开发者正在确认拆解结果和交付计划 |
+| `developing`       | 正式交付计划已确认并进入开发     |
+| `completed`        | 需求对应的交付工作已经完成       |
+
+状态转换由 Delivery Request 领域服务控制。第一版尚未接入 Agent，Admin User 可以通过后台入口手动设置全部七种状态，以便完整推进交付流程。`analysis_failed` 支持重新发起分析；`needs_revision` 等待 Hub User 提交新修订。`completed` 由 Admin User 手动确认，不根据普通 Task Node 的完成情况自动进入，也不要求所有普通节点已经完成。异步 Agent 状态变更的审计主体、完成后的重开规则、附件、期望完成时间、实际总工时和订阅周期归属仍待确认。
 
 ### 5.3 Task Node 属性
 
@@ -194,7 +210,9 @@ Summary Node 不参与实际执行，不应拥有状态、优先级、负责人�
 - 删除整个 Delivery Request 时，删除或归档其完整任务图；
 - 所有未被其他普通节点依赖的末端节点最终指向 Summary Node。
 
-Hub User 对正式任务图只读，不能直接执行上述结构变更。Hub User 可以通过评论或线下沟通向开发者提出变更意图，但最终修改必须由 Admin User 通过任务图的内部写入入口完成并留下操作记录。
+Hub User 对正式任务图只读，不能直接执行上述结构变更。Hub User 可以通过新增 Delivery Request 修订、评论或线下沟通提出变更意图，但最终修改必须由内部写入口完成并留下操作记录。
+
+DAG 完整性属于业务层契约。任务图应用服务必须在同一事务内校验无环、唯一 Summary Node、末端节点汇聚和软删除一致性，再持久化图结构。数据库只负责外键、同一 Delivery Request 内连边、禁止自环、重复边和局部唯一性等结构约束，不使用递归触发器实现 DAG 业务规则。
 
 > 待拍板：删除已有评论、工时或进度记录的 Task Node 时，是禁止删除、软删除，还是保留历史快照。
 
@@ -202,17 +220,17 @@ Hub User 对正式任务图只读，不能直接执行上述结构变更。Hub U
 
 ### 5.5 评论
 
-Hub User 可以在 Task Node 下发表评论，并可借此与开发者沟通任务调整。评论至少记录作者、内容和创建时间；评论本身不会直接改变任务图。
+具有目标 Organization Membership 的 Hub User 可以在 Task Node 下发表评论，并借此与开发者沟通任务细节或调整意图。评论至少记录 ID、Task Node、作者 Hub User、正文、创建时间和更新时间，删除使用软删除。
+
+评论按 Task Node 的创建时间正序展示，第一版使用扁平时间线，不设计回复树。评论不是 DAG 结构的一部分，也不会直接修改 Delivery Request 修订、状态或正式任务图。
 
 > 待拍板：Developer/Admin 是否也可以评论；评论是否允许编辑、删除、@成员和添加附件。
 
 ### 5.6 任务分组
 
-Delivery Request 可以归入任务分组。新建 Organization 时必须自动创建一个默认分组。
+任务分组使用扁平结构，每个 Delivery Request 必须且只能属于一个分组。新建 Organization 时自动创建一个不可缺省的默认分组，并为已有 Organization 回填默认分组。
 
-> 待拍板：分组是扁平列表还是层级结构；默认分组能否重命名、删除；Delivery Request 是否必须且只能属于一个分组。
-
-建议 MVP 使用扁平分组、每个 Delivery Request 只属于一个分组；默认分组可重命名，但在仍有任务时不可删除。
+默认分组通过 `is_default` 标识，名称存储为 `NULL`；前端根据 `is_default` 和当前语言显示“默认分组”等本地化文案。默认分组不能重命名或删除。Owner 和 Collaborator 都可以创建、重命名和删除普通分组，也可以在分组之间移动 Delivery Request。删除普通分组时，系统必须在同一事务中把其中所有 Delivery Request 移入该 Organization 的默认分组，再软删除该分组。
 
 ## 6. 后续 AI 分析（不属于第一版 MVP）
 
@@ -233,10 +251,12 @@ AI 能力解决“把客户需求拆成可执行任务，并给出可解释的�
 
 建议流程：
 
-1. 用户提交需求；
-2. 系统异步分析并生成候选任务图；
-3. Wayline 团队人工审核、调整并确认；
-4. 确认后的版本才成为对客户可见的交付计划。
+1. Hub User 创建或修订 Delivery Request，状态进入 `pending_analysis`；
+2. Agent 开始异步处理，状态进入 `agent_analyzing`；
+3. Agent 出错时进入 `analysis_failed`；需求信息不足时进入 `needs_revision`，等待客户新增修订；
+4. Agent 生成候选任务图后进入 `confirming`，由开发者审核和调整；
+5. 确认后的任务图成为正式交付计划，状态进入 `developing`；
+6. Admin User 根据交付结果手动将 Delivery Request 标记为 `completed`；普通节点是否全部完成不构成前置条件。
 
 AI 结果是建议，不直接形成不可撤销的服务承诺。
 
@@ -276,8 +296,8 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 1. Hub User 注册或登录；
 2. 创建 Organization，并成为 Owner；
 3. 系统创建默认任务分组；
-4. 用户通过约定的沟通渠道提交交付需求；
-5. Admin User 人工创建任务图、填写预计工时并发布交付计划；
+4. Hub User 创建 Delivery Request，并可按 Agent 或开发者反馈持续追加修订；
+5. Agent 分析需求，开发者确认任务图、预计工时并发布交付计划；
 6. 客户持续查看任务进度并参与评论。
 
 交付过程中，客户可以通过评论或线下渠道与开发者沟通调整要求。客户不能直接修改正式任务图，由 Admin User 根据沟通结果实施变更。
@@ -289,7 +309,7 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 3. 为任务选择一个独立的 Developer Profile 作为负责人；
 4. 更新状态、进度和工作记录；
 5. 完成所有前置节点后推进后续节点；
-6. 全部普通节点完成后，Delivery Request 进入完成状态。
+6. Admin User 根据实际交付结果手动将 Delivery Request 标记为完成；普通节点状态仅表达任务进度，不自动决定 Delivery Request 状态。
 
 > 待拍板：哪些登录身份可以分配负责人、更新状态和记录工时；Developer Profile 本身不产生这些权限。
 
@@ -300,8 +320,8 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - 保持 Gateway、User、Hub、AI 四个 Worker 的部署和路由边界可运行；
 - 保持 Hub User 注册/登录、Admin User 登录和 JWT/JWKS 能力可用；
 - 为核心 Hub 领域提供版本化数据库 migration、领域模型、Repository、应用服务和基础 API；
-- Admin User 可以通过写 API 创建和修改核心 Hub 资源；
-- Hub User 只能通过只读 API 查看自己有权访问的核心 Hub 资源；
+- Admin User 可以通过写 API 创建和修改由后台治理的核心 Hub 资源；
+- Hub User 可以创建和修订所在 Organization 的 Delivery Request，并只读查看正式任务图；
 - 对 Organization 资源实施身份校验和组织隔离；
 - 对任务图实施唯一 Summary Node、禁止环和引用完整性等领域约束；
 - 对外提供 OpenAPI 契约、稳定错误码和请求 ID；
@@ -313,7 +333,7 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 ### 10.2 后续阶段：客户协作流程
 
 - 完整的 Organization Membership 与成员治理；
-- 客户提交 Delivery Request；
+- 客户创建、追加和回溯 Delivery Request；
 - Admin User 发布和调整任务图；
 - 客户只读查看任务图并发表评论；
 - 需求附件和客户可见的进度展示；
@@ -341,7 +361,8 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - Gateway 是唯一公网后端入口，下游服务不直接暴露；
 - 所有组织资源访问必须校验调用者的 Organization Membership，不信任客户端传入的身份头；
 - 用户、组织和任务等服务之间不共享数据库表，不建立跨服务外键；
-- 任务图变更必须在单次事务内完成 DAG 校验与持久化；
+- 任务图变更必须在单次业务事务内完成 DAG 校验与持久化；数据库不通过递归函数或触发器承担 DAG 业务校验；
+- Delivery Request 当前快照与新增修订必须在同一事务中提交，既有修订不可被覆盖；
 - 后续引入 AI 分析时采用异步任务，支持超时、失败、重试和幂等；
 - 文档上传必须限制类型和大小，并考虑恶意文件、敏感信息与保留期限；
 - 关键治理操作、任务图发布和工时调整需要可追溯；
@@ -350,15 +371,15 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 
 ## 12. 当前实现基线
 
-截至 2026-10-18，代码仓库已经具备：
+截至 2026-10-19，代码仓库已经具备：
 
 - Gateway Worker：唯一入口、JWT 校验、可信身份头和到 User/Hub/AI 的路由；
 - User Worker：Hub User 注册/登录/个人信息、Admin User 登录、JWT/JWKS；
-- Hub Worker：Organization 领域模型、数据库表和只读 Repository 基础；
+- Hub Worker：Organization、Membership、Developer Profile 和 Audit Event 的领域实现，以及任务系统 SQL migration；
 - AI Worker：仅有可运行边界和健康检查，尚无业务模型；
 - User 与 Hub 各自拥有数据库 Schema，不使用跨服务外键。
 
-尚未实现本 PRD 中的 Organization 用例接口、Membership、任务图、Developer Profile、评论、AI 分析、工时、订阅和 MCP。
+任务系统 SQL migration 已覆盖任务分组、Delivery Request 当前快照与修订历史、状态、Task Node、Dependency Edge 和 Task Node 评论。任务领域代码、Repository、Service、API、AI 分析、工时、订阅和 MCP 尚未实现。
 
 ## 13. 第一版 MVP 验收标准
 
@@ -368,10 +389,10 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - 数据库约束、领域模型与 API 契约保持一致；
 - 核心资源可以通过 API 创建、读取和按已确认规则修改；
 - Admin User 与 Hub User 的身份边界能够被正确执行；
-- Admin User 具有核心资源写权限，Hub User 对有权访问的核心资源只有只读权限；
+- Hub User 可以创建和修订自己所在 Organization 的 Delivery Request；Admin User 不能代替客户创建 Delivery Request；
 - 未授权调用方无法访问或修改不属于自己的 Organization 数据；
 - Hub User 无法通过 API 直接修改正式任务图；
-- 非法 DAG 变更不能写入数据库，合法变更保持事务一致性；
+- 非法 DAG 变更必须被业务层拒绝，合法变更保持事务一致性；
 - OpenAPI、类型检查、Lint、测试和构建全部通过。
 
 第一版不以页面完成度、客户活跃度、进度更新频率、AI 估算准确率或支付闭环作为验收标准。
@@ -381,11 +402,11 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 按对数据模型和实施顺序的影响排序：
 
 1. 第一版核心模型和对应基础 API 的准确清单；
-2. Delivery Request、Task Node、Summary Node 的正式术语和图的边方向；
-3. 任务状态机，以及是否删除重复的“是否完成”；
+2. Task Node 状态机，以及是否删除重复的“是否完成”；
+3. Delivery Request 完成后的重开规则，以及分析失败的重试上限和错误展示；
 4. 组织完整权限矩阵、成员加入方式和 Owner 生命周期；
 5. Task Node 删除与任务图变更历史策略；
 6. 负责人是单人还是多人，以及是否允许为空；
-7. 评论、实际工时和订阅额度是否属于核心数据模型；
+7. 评论编辑删除、Developer/Admin 评论、@成员和附件规则；
 8. Google OAuth、邀请、MCP、支付分别属于哪个发布阶段；
 9. 后续 AI/Agent 能力的触发、审核和发布机制。

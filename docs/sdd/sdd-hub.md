@@ -1,8 +1,8 @@
 # Hub Worker 软件设计说明
 
-> 状态：MVP 已完成
+> 状态：任务系统 MVP 已完成
 >
-> 版本：0.14
+> 版本：0.20
 >
 > 最后更新：2026-10-19
 >
@@ -10,25 +10,29 @@
 >
 > 接口草案：[Hub Worker RESTful API 草案](./api-hub.md)
 >
-> 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”已按审批范围实现。任务图系统在后续阶段单独设计和开发。
+> 任务系统详细设计：[Task System 软件设计说明](./sdd-task-system.md)
+>
+> 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”和 H6 的数据库驱动任务系统 MVP 已完成。
 
 ## 1. 目标
 
 Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organization、Membership、Developer Profile，以及后续的任务图、评论和服务工时。
 
-当前 Hub 基础 MVP 只交付不依赖任务图的最小后端能力：
+当前已经交付以下后端能力：
 
 - Hub User 创建和查询 Organization；Organization Owner 可以重命名、暂停、恢复和归档 Organization；
 - Admin User 通过独立的后台 API 列出、查看和软删除 Organization；
 - 创建 Organization 时，在同一事务中建立唯一 Owner Membership；
 - Organization Member 只读查询自己具有 Membership 的 Organization；
 - Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、查询和修改 Developer Profile；
+- Hub User 管理任务分组、创建和修订 Delivery Request、读取任务图并创建节点评论；
+- Admin User 管理 Delivery Request 状态，并通过可预览、幂等的 Graph Mutation 维护正式任务图；
 - 对所有写操作记录操作者、请求 ID、资源和变更摘要；
 - Hub 业务资源的删除统一使用软删除，禁止通过业务代码物理删除；
 - 提供稳定的错误码、OpenAPI、数据库 migration 和自动化测试；
 - 保持 Cloudflare Worker 与 Docker 两种运行时可用。
 
-本阶段是完整 PRD MVP 的前置切片，不宣称已经满足 PRD 中包含任务图的全部验收标准。
+实际工时、AI 分析、扩展评论和成员治理仍属于后续阶段。
 
 ## 2. 范围与非目标
 
@@ -40,21 +44,20 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 | Organization Membership | 创建 Organization 时自动创建 Owner Membership；暂无管理 API      |
 | Developer Profile       | 对外：Hub User 读；后台：Admin 创建、读、改；暂无删除 API        |
 | Audit Event             | 随业务写事务追加，只供后端追踪，暂无公开查询 API                 |
+| Task System             | 详见独立 [Task System SDD](./sdd-task-system.md)                 |
 | Health / Readiness      | 保持现有接口并验证数据库连接                                     |
 
 ### 2.2 明确排除
 
-当前不设计表、不提供 API、也不创建占位 module 的内容：
+当前任务系统 MVP 不提供：
 
-- Delivery Request；
-- Task Node、Summary Node 与 Dependency Edge；
-- DAG 校验、任务状态、负责人和预计工时；
-- 任务分组，包括 Organization 创建时的默认分组；
-- 评论、附件、实际工时、订阅与额度；
+- AI/Agent 自动分析和自动状态流转；
+- 评论编辑、删除、回复树、附件、提及和 Admin 评论；
+- 实际工时、订阅与额度；
 - 邀请、Collaborator 加入/移除、Owner 转让或退出；
-- AI 分析、MCP、通知、支付和任何前端页面。
+- MCP、通知、支付和任何前端页面。
 
-“新建 Organization 自动创建默认任务分组”依赖任务分组模型，因此本阶段暂不满足该项 PRD 规则。进入任务图阶段时，必须通过新 migration 为已有 Organization 回填默认分组，再开放任务图 API。
+任务系统 migration 负责为已有 Organization 回填默认分组，并为后续新建 Organization 自动建立默认分组。任务 API 只开放已确认的最小能力，未列入 H6 的能力不创建占位接口。
 
 ## 3. 设计决策
 
@@ -120,6 +123,18 @@ Developer Profile 不关联 Admin User 或 Hub User，不具有登录和授权�
 - Developer Profile 的对外列表/详情与后台列表/详情复用查询 Service，后台写操作仍由同一 Service 执行 Admin 权限检查。
 
 共享 Service 不等于共享权限：访问范围必须作为应用层规则显式测试，不能只依赖 Router 路径区分。
+
+### 3.7 客户需求与正式任务图分离
+
+本节只保留 Hub 级别的领域关系；任务系统的完整模型、Module 所有权、Graph Mutation 协议和测试策略以 [Task System SDD](./sdd-task-system.md) 为准。
+
+- Delivery Request 是客户需求，不等同于已经确认的任务图；只有具有目标 Organization Membership 的 Hub User 可以创建；
+- 创建人来自 Gateway 注入的可信 Hub User ID，请求体不能指定，Admin User 不能代替客户创建；
+- Hub User 可以持续追加或调整需求，每次变更生成新的完整修订快照，既有修订不覆盖；
+- `delivery_requests` 保存当前标题、描述和状态，便于列表与当前详情读取；`delivery_request_revisions` 保存可回溯历史；
+- 正式 Task Node 与 Dependency Edge 由内部写入口维护，Hub User 只能读取；
+- DAG 无环、唯一 Summary Node、末端汇聚和整图变更原子性属于 domain/service 规则，不通过 PostgreSQL 递归函数或触发器实现；
+- 数据库只承担外键、同一 Delivery Request 内连边、禁止自环、重复边、枚举值和局部唯一性等结构约束。
 
 ## 4. 上下文与信任边界
 
@@ -215,7 +230,7 @@ AuditEvent
 ├── actorType: user | admin
 ├── actorId: UUID
 ├── action: string
-├── resourceType: organization | developer_profile
+├── resourceType: organization | developer_profile | task_group | delivery_request | delivery_request_revision | task_node | task_node_comment | dependency_edge
 ├── resourceId: UUID
 ├── organizationId: UUID | null
 ├── requestId: string
@@ -224,6 +239,135 @@ AuditEvent
 ```
 
 `changes` 只记录允许公开给内部运维的变更摘要，不记录凭据、令牌或完整请求头。业务变更与对应 Audit Event 必须在同一数据库事务中提交。
+
+### 5.5 Task Group
+
+```text
+TaskGroup
+├── id: UUID
+├── organizationId: UUID（Hub 内部外键）
+├── name: string | null
+├── isDefault: boolean
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+```
+
+任务分组是 Organization 内的扁平列表，每个 Delivery Request 只属于一个分组。每个有效 Organization 有且只有一个有效默认分组。默认分组以 `isDefault = true` 标识，`name` 保存为 `null`；前端只根据 `isDefault` 和当前语言展示本地化名称，不从数据库读取“默认分组”文案。普通名称若存在则不能是空白字符串。
+
+Owner 和 Collaborator 都可以创建、重命名和删除普通分组，也可以移动 Delivery Request。默认分组不能重命名、删除或转换为普通分组。删除普通分组时，Service 必须锁定目标分组和默认分组，在同一事务中将该分组内全部 Delivery Request 的 `taskGroupId` 更新为默认分组，再软删除目标分组并写入审计事件；因此数据库外键继续使用 `RESTRICT`，不承担自动迁移行为。
+
+### 5.6 Delivery Request 与修订历史
+
+```text
+DeliveryRequest
+├── id: UUID
+├── organizationId: UUID（Hub 内部外键）
+├── taskGroupId: UUID（必须属于同一 Organization）
+├── title: string（trim 后 1..255）
+├── description: string（最大 20000）
+├── status: pending_analysis | agent_analyzing | analysis_failed
+│           | needs_revision | confirming | developing | completed
+├── currentRevisionNumber: positive integer
+├── graphRevision: non-negative integer
+├── userId: UUID（创建 Hub User 的逻辑引用）
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+
+DeliveryRequestRevision
+├── id: UUID
+├── deliveryRequestId: UUID（Hub 内部外键）
+├── revisionNumber: positive integer
+├── title: string（该版本完整快照）
+├── description: string（该版本完整快照）
+├── changeSummary: string | null
+├── userId: UUID（提交修订的 Hub User 逻辑引用）
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+```
+
+创建 Delivery Request 时，Service 必须在同一事务中写入当前快照和 `revisionNumber = 1` 的初始修订。客户追加或调整需求时，Service 更新当前快照并新增完整修订；既有修订的内容不得更新，历史版本号不得复用。数据库保证同一 Delivery Request 的修订号唯一，Service 负责版本号连续性和并发冲突处理。
+
+状态含义：
+
+| 状态               | 含义                               |
+| ------------------ | ---------------------------------- |
+| `pending_analysis` | 等待 Agent 分析                    |
+| `agent_analyzing`  | Agent 正在分析                     |
+| `analysis_failed`  | Agent 出错，分析未完成             |
+| `needs_revision`   | 等待 Hub User 补充或调整需求       |
+| `confirming`       | 开发者正在确认候选任务图和交付计划 |
+| `developing`       | 正式计划已确认并进入开发           |
+| `completed`        | 交付工作已完成                     |
+
+数据库 CHECK 只限制状态取值，不表达状态机。MVP 尚未接入 Agent，不建立状态跳转图；Admin User 可以通过后台入口从任意当前状态切换到任意一种已定义状态，包括把 `completed` 重新打开。Domain 只校验目标状态属于七种合法值，Service 负责更新当前快照，并在状态确实发生变化时于同一事务中写入审计事件；重复设置当前状态按幂等成功处理，不重复写审计。`completed` 不根据普通 Task Node 状态自动转换，也不校验普通节点是否全部完成。未来接入 Agent 后，自动状态变更必须复用同一领域状态变更和审计边界，并为 Agent 单独限制允许执行的转换。Agent 错误详情属于后续 AI 分析记录，不写入 Delivery Request 当前快照；异步 Agent 使用哪类审计主体仍需与 AI 任务模型一并确认。
+
+### 5.7 Task Graph
+
+```text
+TaskNode
+├── id: UUID
+├── deliveryRequestId: UUID（Hub 内部外键）
+├── nodeRef: string（服务端生成、稳定、删除后不复用）
+├── nodeType: task | summary
+├── title: string
+├── status: not_started | designing | implementing | completed | null
+├── priority: low | medium | high | urgent | null
+├── assigneeDeveloperProfileId: UUID | null
+├── plannedStartAt: timestamptz | null
+├── estimatedMinutes: integer | null
+├── estimateSource: manual | ai | null
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+
+DependencyEdge
+├── id: UUID
+├── deliveryRequestId: UUID
+├── edgeRef: string（服务端生成、稳定、删除后不复用）
+├── predecessorTaskNodeId: UUID
+├── successorTaskNodeId: UUID
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+```
+
+依赖边方向是“前置节点指向后继节点”，Summary Node 是唯一终点。复合外键保证边的两端属于同一个 Delivery Request；数据库同时禁止自环和重复的有效边，并通过部分唯一索引保证每张图至多一个有效 Summary Node。节点和边的持久 `ref` 在所属 Delivery Request 内使用覆盖软删除记录的唯一约束，保证删除后不能复用。
+
+“必须存在 Summary Node”、无环、所有普通节点最终可达 Summary Node、末端节点直接汇聚、任务图软删除完整性，以及不同节点类型允许使用哪些执行属性，均由 Task Graph domain 在单次事务中校验。数据库不通过递归函数、触发器或跨字段 CHECK 实现这些业务规则。
+
+任务图写入遵循 [Graph JSON 契约](../features/graph-structure.md)：Admin 提交基于 `base_revision` 的原子 Graph Mutation；新实体在请求中使用临时引用，成功后由服务端返回持久 `ref` 映射。正式 Mutation 使用 `mutation_id` 幂等，同一 ID 和相同请求体返回首次结果，同一 ID 对应不同请求体返回冲突。每批成功 Mutation 只增加一次 `graphRevision`，并保存请求、结果、操作者和 revision：
+
+```text
+GraphMutation
+├── id: UUID（mutation_id）
+├── deliveryRequestId: UUID
+├── baseRevision: non-negative integer
+├── resultingRevision: baseRevision + 1
+├── summary: string
+├── requestPayload: JSON
+├── resultPayload: JSON
+├── actorType: admin
+├── actorId: UUID
+└── createdAt: timestamptz
+```
+
+### 5.8 Task Node Comment
+
+```text
+TaskNodeComment
+├── id: UUID
+├── taskNodeId: UUID（Hub 内部外键）
+├── userId: UUID（作者 Hub User 的逻辑引用）
+├── content: string（非空白）
+├── isDeleted: boolean
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+```
+
+Task Node 评论使用扁平时间线，按 `(createdAt, id)` 正序稳定分页。第一版数据模型只表达 Hub User 作者和纯文本正文，不加入父评论、附件、提及或反应。评论不嵌入 Graph Document，也不直接改变 Delivery Request 修订、状态或 DAG。普通读取排除软删除评论；是否开放编辑、删除以及 Developer/Admin 评论能力仍待后续确认。
 
 ## 6. API 契约
 
@@ -313,9 +457,41 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `POST`  | `/api/v1/admin/developer-profiles/avatar`      | 上传头像图片，不修改资料   |
 | `PATCH` | `/api/v1/admin/developer-profiles/{id}/avatar` | 验证并设置头像 path        |
 
-### 6.5 软删除 API 约定
+### 6.5 Hub User 任务系统 API
 
-当前阶段只开放 `DELETE /api/v1/admin/organizations/{id}`。所有当前和后续删除路由均遵循：
+| 方法             | 内部路径                                                             | 说明                                   |
+| ---------------- | -------------------------------------------------------------------- | -------------------------------------- |
+| `GET` / `POST`   | `/api/v1/organizations/{id}/task-groups`                             | Member 列出或创建普通任务分组          |
+| `PATCH`/`DELETE` | `/api/v1/task-groups/{id}`                                           | Member 重命名或删除普通分组            |
+| `GET` / `POST`   | `/api/v1/organizations/{id}/delivery-requests`                       | Member 分页列出或创建 Delivery Request |
+| `GET`            | `/api/v1/delivery-requests/{id}`                                     | Member 读取当前快照                    |
+| `PUT`            | `/api/v1/delivery-requests/{id}/task-group`                          | Member 移动 Delivery Request           |
+| `GET` / `POST`   | `/api/v1/delivery-requests/{id}/revisions`                           | Member 列出或追加完整修订              |
+| `GET`            | `/api/v1/delivery-requests/{id}/revisions/{revisionNumber}`          | Member 读取指定历史修订                |
+| `GET`            | `/api/v1/delivery-requests/{id}/task-graph`                          | Member 读取任意需求状态下的当前 Graph  |
+| `GET` / `POST`   | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取或创建节点评论          |
+
+Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外资源通过所属 Delivery Request 和服务端生成的 `nodeRef` 定位。
+
+### 6.6 Admin User 任务系统 API
+
+| 方法    | 内部路径                                                                 | 说明                               |
+| ------- | ------------------------------------------------------------------------ | ---------------------------------- |
+| `GET`   | `/api/v1/admin/delivery-requests`                                        | 后台分页列出全部 Delivery Request  |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 后台读取当前快照                   |
+| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 后台设置任意合法状态               |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 后台列出修订历史                   |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 后台读取指定历史修订               |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 后台读取当前 Graph Document        |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 校验并预览 Mutation，不写数据库    |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 原子、幂等地提交正式 Mutation      |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询已提交 Mutation 的首次执行结果 |
+
+Graph Mutation 的 URL `id` 必须等于请求体 `graph_id`。正式提交锁定 Delivery Request、比较 `base_revision`、构造并校验最终图，再在同一事务内写入节点、边、Mutation、审计和新 revision。预览执行相同的 Schema、引用、冲突和最终图校验，但不分配持久 `ref`，也不改变数据库。
+
+### 6.7 软删除 API 约定
+
+当前开放 Organization 后台删除和普通任务分组删除。所有删除路由均遵循：
 
 - HTTP 可以使用 `DELETE` 表达删除意图，但持久化只能设置 `is_deleted = TRUE`；
 - 重复删除应保持幂等，不物理删除行；
@@ -323,7 +499,7 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 - 是否提供恢复接口必须按资源单独审批；
 - 历史审计和仍被引用的数据不得因软删除丢失。
 
-### 6.6 运维 API
+### 6.8 运维 API
 
 | 方法  | 路径             | 说明                   |
 | ----- | ---------------- | ---------------------- |
@@ -331,7 +507,7 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `GET` | `/readyz`        | 检查数据库连接         |
 | `GET` | `/api/v1/health` | 服务状态兼容接口       |
 
-### 6.7 错误码
+### 6.9 错误码
 
 | 错误码   | HTTP | 含义                                              |
 | -------- | ---- | ------------------------------------------------- |
@@ -342,10 +518,15 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `420005` | 409  | 状态转换非法或唯一约束冲突                        |
 | `420006` | 400  | 头像对象不存在                                    |
 | `420007` | 503  | 头像存储暂时不可用                                |
+| `421001` | 400  | 任务系统请求字段不合法                            |
+| `421002` | 401  | 任务系统接口缺少可信身份                          |
+| `421003` | 403  | 当前身份类型无权执行任务操作                      |
+| `421004` | 404  | 任务资源不存在或 Hub User 不是目标组织成员        |
+| `421005` | 409  | 分组、修订或任务资源冲突                          |
 | `500000` | 500  | 未处理的服务错误                                  |
 | `500000` | 503  | 数据库等依赖不可用                                |
 
-参数校验、领域错误和数据库唯一约束必须映射为稳定错误，不能把 SQL 错误内容返回给客户端。
+Graph 错误在统一响应的 `code` 字段使用稳定字符串，例如 `GRAPH_REVISION_CONFLICT`、`GRAPH_MUTATION_ID_CONFLICT`、`GRAPH_INVALID` 和 `GRAPH_NODE_HAS_EDGES`；定位到具体 operation 时同时返回 JSON Pointer `path` 和结构化 `details`。其他参数校验、领域错误和数据库唯一约束映射为稳定数字错误码，不能把 SQL 错误内容返回给客户端。
 
 ## 7. 权限矩阵
 
@@ -357,6 +538,14 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | 重命名/变更 Organization 状态 | 否   | 是               | 否                    | 404                | 否           |
 | 删除 Organization             | 否   | 否               | 否                    | 404                | 后台软删除   |
 | 管理 Membership               | 否   | 本阶段无 API     | 本阶段无 API          | 否                 | 本阶段无 API |
+| 管理普通任务分组              | 否   | 是               | 是                    | 404                | 否           |
+| 移动 Delivery Request 分组    | 否   | 是               | 是                    | 404                | 否           |
+| 创建/修订 Delivery Request    | 否   | 是               | 是                    | 404                | 否           |
+| 读取 Delivery Request 历史    | 否   | 是               | 是                    | 404                | 后台只读     |
+| 读取正式任务图                | 否   | 是               | 是                    | 404                | 是           |
+| 修改正式任务图                | 否   | 否               | 否                    | 404                | 是           |
+| 变更 Delivery Request 状态    | 否   | 否               | 否                    | 404                | 全部七种状态 |
+| 创建/读取 Task Node 评论      | 否   | 是               | 是                    | 404                | 后续确认     |
 | 读取 Developer Profile        | 否   | 对外只读         | 对外只读              | 对外只读           | 后台只读     |
 | 创建/修改 Developer Profile   | 否   | 否               | 否                    | 否                 | 是           |
 
@@ -376,18 +565,28 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 
 实际 migration：
 
-| Migration | 内容                                                                                     |
-| --------- | ---------------------------------------------------------------------------------------- |
-| `000002`  | 为 `organizations` 增加 `is_deleted`，并把现有索引调整为只覆盖未删除记录                 |
-| `000003`  | 增加 `organization_memberships`、约束、索引，并为已有 Organization 回填 Owner Membership |
-| `000004`  | 增加 `developer_profiles`、软删除字段、约束与稳定分页索引                                |
-| `000005`  | 增加 `audit_events` 与资源、Organization、Actor 查询索引                                 |
+| Migration | 内容                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `000002`  | 为 `organizations` 增加 `is_deleted`，并把现有索引调整为只覆盖未删除记录                    |
+| `000003`  | 增加 `organization_memberships`、约束、索引，并为已有 Organization 回填 Owner Membership    |
+| `000004`  | 增加 `developer_profiles`、软删除字段、约束与稳定分页索引                                   |
+| `000005`  | 增加 `audit_events` 与资源、Organization、Actor 查询索引                                    |
+| `000006`  | 增加任务分组、Delivery Request、修订历史、任务图、Graph Mutation 和节点评论，并回填默认分组 |
 
 关键数据库规则：
 
 - Membership 的 `organization_id` 外键只指向 `hub.organizations`；
 - 业务表外键不使用会物理删除历史数据的 `ON DELETE CASCADE`；
 - Hub User ID 和 Admin User ID 不建立跨服务外键；
+- 默认任务分组以 `is_default` 识别且名称为 `NULL`，显示文案由前端本地化；
+- Delivery Request 的 `(organization_id, task_group_id)` 复合外键保证分组属于同一 Organization；
+- Delivery Request 当前快照与新增修订由 Delivery Request Module 在同一事务内写入；修订号在所属 Delivery Request 内永久唯一；
+- Delivery Request 保存当前需求 revision 和图 revision，分别用于修订追加和 Graph Mutation 乐观锁；
+- Dependency Edge 使用复合外键保证前置和后继节点属于同一 Delivery Request，并通过 CHECK 禁止自环；
+- Task Node 和 Dependency Edge 的持久 `ref` 使用覆盖软删除记录的唯一索引，删除后不得复用；
+- Graph Mutation 以 `mutation_id` 为主键，持久保存请求和首次执行结果；
+- Task Node Comment 通过外键归属 Task Node，作者 Hub User ID 仍是 User 上下文逻辑引用；
+- DAG 无环、Summary Node 必须存在、末端汇聚和状态转换不属于数据库强制契约，由对应 domain Module 在事务中校验；
 - Membership 使用独立 UUID 主键；只覆盖未删除记录的部分唯一索引分别保证成员不重复、一个 Organization 最多一个有效 Owner；
 - 所有状态和角色使用 CHECK 约束；
 - 所有时间使用 `TIMESTAMPTZ`；
@@ -396,47 +595,36 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - Organization/Profile 更新和审计事件在一个事务中提交；
 - migration 必须能在空数据库完整 up/down，也必须能从现有 `000001` 数据安全升级。
 
-Postgres adapter 需要提供显式事务能力；业务 Service 依赖 `HubTransaction` 抽象，不直接依赖 Drizzle 或 `pg`。
+Postgres adapter 需要提供显式事务能力；平台装配统一物理事务，各业务 Module 只接收收窄后的事务 Interface，不直接依赖 Drizzle 或 `pg`。
 
 ## 9. 代码结构
 
-遵循仓库现有 DDD 分层约定，不为后续任务图创建空目录：
+遵循仓库现有 DDD 分层约定。Hub 内的 Task System 按变化原因拆成三个并列 Module：
 
 ```text
 apps/hub-worker/src/
 ├── module/
 │   ├── health/
 │   ├── organization/
-│   │   ├── app/
-│   │   ├── controller/
-│   │   │   ├── organization-router.ts
-│   │   │   └── admin-organization-router.ts
-│   │   ├── domain/
-│   │   ├── infra/
-│   │   └── service/
-│   │       └── organization-service.ts
 │   ├── developer-profile/
-│   │   ├── app/
-│   │   ├── controller/
-│   │   │   ├── developer-profile-router.ts
-│   │   │   └── admin-developer-profile-router.ts
-│   │   ├── domain/
-│   │   ├── infra/
-│   │   └── service/
-│   │       └── developer-profile-service.ts
-│   └── audit/
-│       └── domain/
+│   ├── delivery-request/
+│   ├── task-graph/
+│   ├── task-discussion/
+│   ├── audit/
+│   └── shared/
 └── platform/
     ├── bootstrap/
     └── database/
 ```
 
 - domain 将 Entity 与 Drizzle table 作为同一份数据契约维护，不依赖 Hono、`pg` 或 platform；
-- 同一 module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
-- 两套 Router 共享同一个 service；service 负责访问范围、授权、事务和审计编排，domain 负责规范化、默认值和状态转换等业务不变量；
+- 同一 Module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
+- Delivery Request、Task Graph 和 Task Discussion 不通过一个聚合 `TaskService` 互相调用；
+- Graph Mutation Module 拥有 revision、幂等、规划、持久化顺序和审计协作；
+- Task System 通过 Organization Access 和 Developer Eligibility 能力协作，不接收其他 Module 的 Repository；
 - app 使用框架无关的 Zod Schema 维护请求/响应契约，并从 Schema 推导 DTO 类型；
 - controller 将 app Schema 绑定到各自的 OpenAPI route，负责可信身份头和显式 Presenter；
-- infra 引用 domain 数据契约，实现 PostgreSQL Repository；platform/database 实现事务；
+- infra 引用 domain 数据契约，实现 PostgreSQL 或内存 Adapter；platform/database 装配物理事务；
 - bootstrap 只负责依赖装配；
 - 不跨 Worker 深度导入代码，Actor wire contract 与可信身份头解析复用
   `@wayline/common/identity`。
@@ -461,6 +649,11 @@ apps/hub-worker/src/
 - 每个写用例产生正确的审计摘要；
 - 事务任一步骤失败时业务数据和审计均不提交；
 - Repository 默认排除软删除记录，软删除不物理移除业务行或历史引用。
+- Delivery Request 只能由目标 Organization Member 创建和修订，Admin User 不能代替客户写入；
+- 创建时当前快照与初始修订原子提交，后续修订不会覆盖历史；
+- 七种 Delivery Request 状态的合法转换、分析失败重试和待调整后的重新分析；
+- Task Graph domain 拒绝环路、缺失 Summary Node 和未汇聚节点，并在校验失败时回滚整次图变更。
+- 只有目标 Organization Member 可以创建和读取 Task Node 评论，评论不会触发图结构或需求状态变化。
 
 ### 10.2 Repository 与 Schema 测试
 
@@ -469,6 +662,10 @@ apps/hub-worker/src/
 - 软删除字段、有效记录部分唯一索引和默认查询条件；
 - migration 从空库 up/down；
 - migration 从只有 `000001` 且已有 Organization 的数据库升级并正确回填 Owner；
+- `000006` 为已有 Organization 回填无名称默认分组，并支持完整 up/down；
+- Delivery Request 状态 CHECK、修订号永久唯一、跨 Delivery Request 连边拒绝和自环拒绝；
+- Task Node 评论的节点外键、非空白正文、软删除过滤和稳定分页；
+- 数据库允许暂存尚未通过 DAG 业务校验的结构，不包含递归 DAG trigger/function；
 - 稳定分页不重复、不遗漏。
 
 默认单元测试继续使用内存 Repository，不连接真实 Cloudflare 或远端 PostgreSQL。Migration 集成测试使用隔离的本地/CI PostgreSQL；若当前 CI 没有数据库服务，至少保留可独立运行的 migration 验证命令并在交付记录中说明实际执行结果。
@@ -486,17 +683,17 @@ apps/hub-worker/src/
 
 ## 11. 实施计划与审批门
 
-| 迭代 | 内容                                                                     | 完成条件                                  | 状态     |
-| ---- | ------------------------------------------------------------------------ | ----------------------------------------- | -------- |
-| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                 | 已完成   |
-| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过 | 已完成   |
-| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过 | 已完成   |
-| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过   | 已完成   |
-| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过    | 已完成   |
-| H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动          | 暂缓     |
-| H6   | 任务图系统：分组、Delivery Request、节点、边、DAG 事务、任务图 API       | 单独补充并审批任务图详细设计后启动        | 明确暂缓 |
-| H7   | 评论与客户协作流程                                                       | 评论权限、编辑删除和附件策略确认          | 暂缓     |
-| H8   | 工时、订阅额度、AI 分析与 MCP                                            | 各领域规则分别确认                        | 暂缓     |
+| 迭代 | 内容                                                                     | 完成条件                                  | 状态   |
+| ---- | ------------------------------------------------------------------------ | ----------------------------------------- | ------ |
+| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                 | 已完成 |
+| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过 | 已完成 |
+| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过 | 已完成 |
+| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过   | 已完成 |
+| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过    | 已完成 |
+| H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动          | 暂缓   |
+| H6   | 任务系统：分组、需求修订、状态、Graph Mutation、评论和 API               | 领域、事务、API、OpenAPI 和测试通过       | 已完成 |
+| H7   | 扩展客户协作流程                                                         | 评论编辑删除、Admin 评论和附件策略确认    | 暂缓   |
+| H8   | 工时、订阅额度、AI 分析与 MCP                                            | 各领域规则分别确认                        | 暂缓   |
 
 H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设计偏差、验证结果和迭代记录，然后再进入下一迭代。任何会改变已审批资源范围、权限模型、公开 API 或数据库不变量的事项，都要先把提案写入本文并重新请求审批。
 
@@ -514,7 +711,7 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 - Cloudflare Worker、Docker、健康检查、OpenAPI 和 PostgreSQL 连接边界；
 - Service、Schema 与 HTTP 集成测试。
 
-任务图、任务分组、Delivery Request、评论和工时没有创建表、API、module 或占位实现，继续保持暂缓。
+任务系统已经新增 `000006_add-task-graph-model` SQL migration 和对应 Drizzle Schema、domain、PostgreSQL/内存 Repository、共享事务 Service、Hub/Admin Router 与 OpenAPI。当前实现覆盖任务分组 CRUD 和删除迁移、Delivery Request 当前快照与不可变修订历史、Admin 手动状态、Graph Document/Mutation 预览与幂等提交，以及 Hub User 节点评论创建和分页读取。实际工时、AI 分析和扩展评论能力仍未实现。
 
 ## 13. 当前阶段验收标准
 
@@ -535,21 +732,11 @@ H4 完成时必须满足：
 - OpenAPI、错误码和实际 HTTP 行为一致；
 - `pnpm check` 通过，并记录 migration 集成验证结果；
 - 本文的实施状态和迭代记录与代码一致；
-- 代码中不存在任务图、任务分组或评论的半成品表、API 和空 module。
+- H4 已交付的业务 API 不包含任务图、任务分组或评论入口；后续新增 migration 不改变现有 API 行为。
 
-## 14. 后续任务图阶段的进入条件
+## 14. 任务系统已确认决策与剩余条件
 
-H6 开始前至少要先确认并写入本文或独立附录：
-
-1. Delivery Request、Task Node、Summary Node 的最终领域术语和边方向；
-2. 默认任务分组的重命名、删除和归属规则，以及已有 Organization 的回填方案；
-3. Task Node 状态机、负责人是否可空、预计工时的单位与来源；
-4. 节点删除、图变更历史和执行中改图策略；
-5. Admin 写入口与 Hub User 只读范围；
-6. DAG 校验、唯一 Summary Node 和末端节点汇聚的事务算法；
-7. 评论和工时是否与任务图同批交付。
-
-在这些条件满足前，H6 保持暂缓。
+任务系统已确认决策、领域模型、Graph Mutation 一致性协议、数据库职责和剩余演进条件已经迁移至 [Task System SDD](./sdd-task-system.md)。Hub SDD 只保留跨领域、身份、部署、统一事务和审计层面的约束。
 
 ## 15. 迭代记录
 
@@ -673,3 +860,45 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - 缺失或畸形身份仍返回 401，双 Header 或错误身份类型仍返回 403，对外行为保持不变；
 - Hub 业务错误继续由所属 module 映射，common 不依赖 Hub domain；
 - 文档版本更新为 0.14，任务图系统仍未开始开发。
+
+### 2026-10-19 / 任务系统数据库模型
+
+- 明确 Delivery Request 只能由 Hub User 创建和修订，创建身份使用 User 上下文逻辑引用；
+- 使用当前快照和完整修订记录支持需求追加、迭代与历史回溯；
+- 确认待分析、Agent 分析中、分析失败、需求待调整、确认中、开发中和已完成七种状态；
+- 默认分组不存储展示名称，前端根据 `is_default` 生成本地化文案；
+- 数据库保留复合外键、禁止自环、重复边和局部唯一性，DAG 完整性改由业务层事务校验；
+- 增加 Task Node Comment 表，第一版只保存 Hub User 作者、纯文本正文和软删除状态；
+- 新增 `000006_add-task-graph-model` migration 并完成隔离 PostgreSQL up/down 验证；
+- 文档版本更新为 0.15，任务领域、Repository、Service 和 API 仍待后续审批与实现。
+
+### 2026-10-19 / 任务系统 API 范围确认
+
+- Admin User 代表内部开发人员维护正式任务图；Hub User 读取任务图暂不受 Delivery Request 状态限制；
+- Owner 和 Collaborator 都可以管理自定义任务分组以及移动 Delivery Request；
+- 删除普通分组时，在同一事务中把其中的 Delivery Request 移入默认分组，再软删除该分组；
+- Delivery Request 只能由 Admin User 手动标记为 `completed`，不要求所有普通 Task Node 已完成；
+- MVP 尚未接入 Agent，Admin User 可以通过后台入口手动设置全部七种 Delivery Request 状态；
+- Admin User 可以在七种状态间任意切换，包括从 `completed` 重新打开；实际变化写入审计，相同状态重复请求保持幂等；
+- 文档版本更新为 0.17，具体请求响应结构仍在 H6 API 设计中收敛。
+
+### 2026-10-19 / H6 任务系统实现
+
+- 采用新的 Graph Document 与 Graph Mutation 契约，数据库 UUID 不暴露给图调用方；
+- 为 Delivery Request 增加当前需求 revision 和图 revision，为节点和边增加不可复用的持久 `ref`；
+- 增加 Graph Mutation 持久化，支持 revision 乐观锁、`mutation_id` 幂等、预览、结果查询和事务审计；
+- 实现任务分组、Delivery Request、修订历史、Admin 状态管理、任务图和节点评论的数据库版 API；
+- Task Graph domain 在内存最终态执行唯一 Summary Node、Summary 无出边、无环、全节点汇聚、引用和属性校验；
+- 增加 PostgreSQL/内存 Repository、原子事务编排、Hub/Admin 独立 Router、OpenAPI 和 HTTP/领域测试；
+- PostgreSQL 17 完成 `000006` up/down 和已有 Organization 默认分组回填验证；
+- `pnpm check` 全量通过，包括格式、lint、类型检查、149 项测试、OpenAPI、五个 Worker 构建和 Docker 构建；
+- 文档版本更新为 0.19，H6 完成。
+
+### 2026-10-19 / 任务系统 Module 深化
+
+- 新增独立 [Task System SDD](./sdd-task-system.md)，任务系统的领域和实现细节不再由 Hub 总体 SDD 作为唯一维护位置；
+- 将宽 Task Module 拆成 Delivery Request、Task Graph 和 Task Discussion 三个并列 Module；
+- Graph Mutation Module 接管 revision、幂等、规划、持久化顺序和审计协作；
+- Task System 通过 Organization Access 和 Developer Eligibility 能力协作，不再直接接收 Organization Repository，也不再由 Task Repository 查询 Developer Profile 表；
+- 保持数据库 migration、HTTP 路径、请求响应和错误码不变；
+- 文档版本更新为 0.20。
