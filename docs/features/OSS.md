@@ -61,7 +61,8 @@ Wrangler 生成器根据 `.env.example` 自动识别 `OSS_INTERNAL_API_KEY`，�
 
 ```bash
 make cf-config
-make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev
+node --import tsx scripts/deploy-worker-with-env-secrets.ts \
+  oss dev OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
 ```
 
 首次部署命令会把 `.env.dev` 中的 Secret 写入权限为 `0600` 的临时文件，使用 Wrangler
@@ -70,14 +71,15 @@ make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev
 Worker 已存在后，可以分别更新 Secret 和部署代码：
 
 ```bash
-make cloud-secret-oss WAYLINE_CLOUD_ENV=dev
+node --import tsx scripts/put-wrangler-secret.ts oss OSS_INTERNAL_API_KEY dev
+node --import tsx scripts/put-wrangler-secret.ts oss OSS_SUPABASE_SECRET_KEY dev
 make cloud-secret WAYLINE_CLOUD_ENV=dev
 make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 ```
 
-`cloud-secret-oss` 将 `OSS_INTERNAL_API_KEY` 写入 OSS Worker；`cloud-secret` 会把同一来源值以
-`USER_OSS_API_KEY` 名称写入 User Worker。两个 Worker 必须持有相同的内部密钥，但运行时配置
-名称保持各自服务前缀。
+前两个脚本分别更新 OSS Worker 的内部密钥与 Supabase Secret；`cloud-secret` 会把同一内部密钥
+来源值以 `USER_OSS_API_KEY` 名称写入 User Worker。两个 Worker 必须持有相同的内部密钥，但运行
+时配置名称保持各自服务前缀。
 
 随后运行 `make deploy dev` 会按照 User、Hub、AI、OSS、Gateway 的顺序部署全套服务。
 

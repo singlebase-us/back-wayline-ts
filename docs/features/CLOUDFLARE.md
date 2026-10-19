@@ -215,7 +215,8 @@ Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://devel
 [Supabase 对象存储](./OSS.md)。首次部署 OSS Worker：
 
 ```bash
-make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev
+node --import tsx scripts/deploy-worker-with-env-secrets.ts \
+  oss dev OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
 ```
 
 ### 6. 部署
@@ -226,9 +227,8 @@ make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev
 make deploy dev
 ```
 
-首次部署时，先按上一节使用 `--secrets-file` 创建 User Worker，再使用
-`make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev` 创建 OSS Worker，最后执行 `make deploy dev`
-完成全量部署。后续直接运行 `make deploy dev` 即可。
+首次部署时，先按上一节使用 `--secrets-file` 创建 User Worker，再使用 OSS 首次部署脚本创建
+OSS Worker，最后执行 `make deploy dev` 完成全量部署。后续直接运行 `make deploy dev` 即可。
 
 DEV Gateway 开启 `workers.dev`，首次部署后可直接使用 Wrangler 输出的 URL 测试。User、
 Hub、AI、OSS 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `workers.dev`，接入
