@@ -1,4 +1,4 @@
-type UserErrorStatus = 400 | 401 | 403 | 409;
+type UserErrorStatus = 400 | 401 | 403 | 409 | 503;
 
 export class UserError extends Error {
   constructor(
@@ -19,7 +19,31 @@ export const userErrors = {
   userDisabled: new UserError(410004, 403, "user is disabled"),
   unauthorized: new UserError(410005, 401, "authentication required"),
   actorForbidden: new UserError(410006, 403, "forbidden"),
+  avatarNotFound: new UserError(410007, 400, "avatar object not found"),
+  avatarStorageUnavailable: (cause: unknown) =>
+    new UserError(410008, 503, "avatar storage unavailable", { cause }),
 } as const;
+
+export class AvatarObjectNotFoundError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("avatar object not found", options);
+    this.name = "AvatarObjectNotFoundError";
+  }
+}
+
+export class UnexpectedAvatarUriError extends Error {
+  constructor() {
+    super("OSS returned an unexpected avatar URI");
+    this.name = "UnexpectedAvatarUriError";
+  }
+}
+
+export class AvatarStorageNotConfiguredError extends Error {
+  constructor() {
+    super("avatar storage is not configured");
+    this.name = "AvatarStorageNotConfiguredError";
+  }
+}
 
 export class TokenIssuerNotConfiguredError extends Error {
   constructor() {

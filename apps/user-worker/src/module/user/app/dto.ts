@@ -30,6 +30,28 @@ export const loginRequestSchema = z
   })
   .meta({ id: "LoginRequest" });
 
+export const createAvatarUploadRequestSchema = z
+  .object({
+    filename: z.string().trim().min(1).max(255).meta({ example: "avatar.png" }),
+  })
+  .meta({ id: "CreateAvatarUploadRequest" });
+
+export const setAvatarRequestSchema = z
+  .object({
+    avatar_uri: z.string().trim().min(1).max(1024),
+  })
+  .transform(({ avatar_uri: avatarUri }) => ({ avatarUri }))
+  .meta({ id: "SetAvatarRequest" });
+
+export const avatarUploadResponseSchema = z
+  .object({
+    avatar_uri: z.string().max(1024),
+    upload_url: z.url(),
+    token: z.string(),
+    method: z.literal("PUT"),
+  })
+  .meta({ id: "AvatarUploadResponse" });
+
 export const userResponseSchema = z
   .object({
     id: z.uuid(),
@@ -64,6 +86,9 @@ export const jwksResponseSchema = z
 export type RegisterHubUserRequest = z.output<typeof registerHubUserRequestSchema>;
 export type CreateAdminUserRequest = z.output<typeof createAdminUserRequestSchema>;
 export type LoginRequest = z.output<typeof loginRequestSchema>;
+export type CreateAvatarUploadRequest = z.output<typeof createAvatarUploadRequestSchema>;
+export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
+export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;
 export type JsonWebKey = ExactOptional<z.output<typeof jsonWebKeySchema>>;

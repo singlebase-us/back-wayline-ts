@@ -33,6 +33,14 @@ export class InMemoryUserRepository implements UserRepository {
     return user && !user.isDeleted ? user : null;
   }
 
+  async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
+    const user = await this.findHubUserById(id);
+    if (!user) return null;
+    user.avatarUri = avatarUri;
+    user.updatedAt = at;
+    return user;
+  }
+
   async recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void> {
     const users = actorType === ActorType.AdminUser ? this.adminUsers : this.hubUsers;
     const user = [...users.values()].find(

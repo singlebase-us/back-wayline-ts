@@ -1,7 +1,27 @@
 import { ActorType } from "@wayline/common/identity";
-import type { CreateAdminUserRequest, LoginRequest, RegisterHubUserRequest } from "../app/dto";
+import type {
+  AvatarUploadResponse,
+  CreateAdminUserRequest,
+  CreateAvatarUploadRequest,
+  LoginRequest,
+  RegisterHubUserRequest,
+  SetAvatarRequest,
+} from "../app/dto";
 import type { AuthenticationResult } from "../app/result";
-import { TokenIssuerNotConfiguredError, userErrors } from "../domain/error";
+import {
+  avatarBusinessCode,
+  avatarObjectName,
+  avatarUri,
+  isAvatarUriForUser,
+} from "../domain/avatar";
+import type { AvatarStorage } from "../domain/avatar-storage";
+import {
+  AvatarObjectNotFoundError,
+  AvatarStorageNotConfiguredError,
+  TokenIssuerNotConfiguredError,
+  UnexpectedAvatarUriError,
+  userErrors,
+} from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
@@ -17,6 +37,7 @@ export class UserService {
     readonly hasher: PasswordHasher,
     readonly passwordValidator: PasswordValidator,
     readonly tokens: TokenIssuer | null,
+    readonly avatarStorage: AvatarStorage | null = null,
     readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -66,6 +87,47 @@ export class UserService {
     if (!user) throw userErrors.unauthorized;
     if (user.status !== "active") throw userErrors.userDisabled;
     return user;
+  }
+
+  async createAvatarUpload(
+    id: string,
+    request: CreateAvatarUploadRequest,
+  ): Promise<AvatarUploadResponse> {
+    const user = await this.getHubUser(id);
+    const storage = this.requireAvatarStorage();
+    const objectName = avatarObjectName(user.username, request.filename);
+    const expectedUri = avatarUri(user.id, objectName);
+    try {
+      const upload = await storage.createUpload({
+        businessCode: avatarBusinessCode(user.id),
+        filename: request.filename,
+        objectName,
+      });
+      if (upload.uri !== expectedUri) throw new UnexpectedAvatarUriError();
+      return {
+        avatar_uri: upload.uri,
+        upload_url: upload.uploadUrl,
+        token: upload.token,
+        method: upload.method,
+      };
+    } catch (error) {
+      throw userErrors.avatarStorageUnavailable(error);
+    }
+  }
+
+  async setAvatar(id: string, request: SetAvatarRequest): Promise<User> {
+    const user = await this.getHubUser(id);
+    const uri = request.avatarUri;
+    if (!isAvatarUriForUser(uri, user.id)) throw userErrors.invalidInput;
+    try {
+      await this.requireAvatarStorage().verifyObject(uri);
+    } catch (error) {
+      if (error instanceof AvatarObjectNotFoundError) throw userErrors.avatarNotFound;
+      throw userErrors.avatarStorageUnavailable(error);
+    }
+    const updated = await this.repository.updateHubUserAvatar(user.id, uri, this.now());
+    if (!updated) throw userErrors.unauthorized;
+    return updated;
   }
 
   async createAdminUserByAdmin(
@@ -137,6 +199,13 @@ export class UserService {
     await this.repository.recordLogin(actorType, user.id, this.now(), ip);
     const issued = await this.tokens.issue(user.id, actorType);
     return { ...issued, user };
+  }
+
+  private requireAvatarStorage(): AvatarStorage {
+    if (!this.avatarStorage) {
+      throw userErrors.avatarStorageUnavailable(new AvatarStorageNotConfiguredError());
+    }
+    return this.avatarStorage;
   }
 }
 

@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U12 已完成
+> 状态：MVP U13 已完成
 >
-> 版本：0.12
+> 版本：0.13
 >
 > 最后更新：2026-10-19
 >
@@ -82,6 +82,11 @@ User Worker 不拥有 Developer Profile 或组织角色。
 API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`email` 和
 `avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
 `avatar_uri` 只保存并返回 OSS object path，不保存 Supabase URL、签名 URL 或 Gateway URL。
+
+头像对象使用 `avatar-<Hub User ID>` 作为用户隔离的 OSS business code，对象名固定为
+`<安全用户名>-<原始文件名 MD5>`。MD5 只用于按需求生成确定性对象名，不承担密码哈希、内容
+完整性或安全校验职责。用户名中的路径分隔符和控制字符会替换为 `_`，非 ASCII 字符由 OSS
+path 进行 URI 编码。
 
 ### 4.2 Admin User
 
@@ -421,3 +426,11 @@ apps/user-worker/
 - User API 响应增加 `avatar_uri`，注册和创建账号时显式初始化为 `null`；
 - `avatar_uri` 明确定义为 OSS object path，禁止持久化 Supabase URL、签名 URL 或 Gateway URL；
 - 更新 Presenter 测试并重新生成 User OpenAPI 静态产物。
+
+### 2026-10-19 / U13
+
+- 新增头像存储领域端口和申请上传、设置头像用例，Service 不依赖具体 OSS transport；
+- 头像对象按 Hub User ID 隔离，文件名固定为 `<用户名>-<原始文件名 MD5>`；
+- 设置头像前验证 OSS path 归属和对象存在性，Repository 只更新 `avatar_uri` 与 `updated_at`；
+- 新增 `410007` 头像对象不存在和 `410008` 头像存储不可用错误；
+- 使用跨 Cloudflare Worker 与 Docker 运行时的纯 ESM MD5 实现，并为命名与用例补充单元测试。

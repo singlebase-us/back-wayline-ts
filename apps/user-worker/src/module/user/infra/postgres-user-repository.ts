@@ -40,6 +40,17 @@ export class PostgresUserRepository implements UserRepository {
     return await this.find(this.tables.adminUser, (table) => sql`lower(${table.email}) = ${email}`);
   }
 
+  async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(this.tables.hubUser)
+        .set({ avatarUri, updatedAt: at })
+        .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
+        .returning();
+      return rows[0] ?? null;
+    });
+  }
+
   async recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void> {
     const table = actorType === ActorType.AdminUser ? this.tables.adminUser : this.tables.hubUser;
     await this.database.withDatabase(async (database) => {

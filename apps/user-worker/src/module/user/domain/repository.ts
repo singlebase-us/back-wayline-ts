@@ -8,5 +8,6 @@ export interface UserRepository {
   findHubUserByEmail(email: string): Promise<User | null>;
   findAdminUserById(id: string): Promise<User | null>;
   findAdminUserByEmail(email: string): Promise<User | null>;
+  updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null>;
   recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;
 }
