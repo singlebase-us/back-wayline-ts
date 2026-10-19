@@ -1,4 +1,5 @@
 import type { DatabasePinger } from "./module/health/domain/health";
+import type { HubTransaction } from "./module/shared/app/transaction";
 import { createHubApp } from "./platform/bootstrap/app";
 
 const unavailableDatabase: DatabasePinger = {
@@ -7,8 +8,23 @@ const unavailableDatabase: DatabasePinger = {
   },
 };
 
+const unavailableTransaction: HubTransaction = {
+  async run() {
+    throw new Error("OpenAPI generation does not execute request handlers");
+  },
+};
+
 export function createHubOpenApiDocument() {
-  return createHubApp(unavailableDatabase).getOpenAPI31Document({
+  const app = createHubApp({
+    database: unavailableDatabase,
+    transaction: unavailableTransaction,
+  });
+  app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "JWT",
+  });
+  return app.getOpenAPI31Document({
     openapi: "3.1.0",
     info: {
       title: "Wayline Hub API",

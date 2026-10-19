@@ -1,8 +1,8 @@
 # Hub Worker RESTful API 草案
 
-> 状态：待审批，未实现
+> 状态：MVP 已实现
 >
-> 版本：0.2
+> 版本：0.3
 >
 > 最后更新：2026-10-19
 >
@@ -125,9 +125,9 @@ Gateway 验证 JWT 后：
 ### 2.7 软删除
 
 - 当前开放 `DELETE /hub/api/v1/admin/organizations/{id}`；
-- Organization、Membership 和 Developer Profile 仍具有 `deleted_at`；
-- 所有普通对外和后台查询均只返回 `deleted_at IS NULL` 的记录；
-- 所有当前和后续 `DELETE` 路由只能设置 `deleted_at`，不得物理删除业务行；
+- Organization、Membership 和 Developer Profile 使用仓库统一的 `is_deleted` 布尔字段；
+- 所有普通对外和后台查询均只返回 `is_deleted = FALSE` 的记录；
+- 所有当前和后续 `DELETE` 路由只能设置 `is_deleted = TRUE`，不得物理删除业务行；
 - 当前没有 `include_deleted` 或恢复 API；
 - Organization 的 `archived` 是业务状态，不是软删除。
 
@@ -174,8 +174,7 @@ Admin 软删除成功时返回：
 
 ```json
 {
-  "id": "b7c808f9-7979-4cb5-ac33-79b21c5befdb",
-  "deleted_at": "2026-10-19T09:00:00.000Z"
+  "id": "b7c808f9-7979-4cb5-ac33-79b21c5befdb"
 }
 ```
 
@@ -408,10 +407,10 @@ Authorization: Bearer <admin-token>
 
 - Admin User 不需要 Organization Membership；
 - `active`、`suspended` 和 `archived` Organization 均可软删除；
-- 首次删除在同一事务中设置 `deleted_at`、更新 `updated_at` 并写入 `organization.deleted` Audit Event；
+- 首次删除在同一事务中设置 `is_deleted = TRUE`、更新 `updated_at` 并写入 `organization.deleted` Audit Event；
 - Membership 行完整保留，不执行物理或软删除；
 - 对外和后台普通列表/详情立即不再返回该 Organization；
-- 对已经软删除的同一 ID 重复调用，返回首次删除的 `deleted_at`，不重复写 Audit Event；
+- 对已经软删除的同一 ID 重复调用，仍返回相同 ID，不重复写 Audit Event；
 - 从未存在的 ID 返回 `420004`；
 - 当前没有恢复 API。
 
@@ -422,8 +421,7 @@ Authorization: Bearer <admin-token>
   "code": 0,
   "message": "ok",
   "data": {
-    "id": "b7c808f9-7979-4cb5-ac33-79b21c5befdb",
-    "deleted_at": "2026-10-19T09:00:00.000Z"
+    "id": "b7c808f9-7979-4cb5-ac33-79b21c5befdb"
   }
 }
 ```
@@ -599,7 +597,7 @@ Service 职责：
 
 ## 11. OpenAPI 验收
 
-正式实现时，生成的 Hub OpenAPI 至少需要满足：
+生成的 Hub OpenAPI 满足：
 
 - 对外与后台路径分别存在，不使用同一路径表达两类 Actor；
 - 所有业务路由声明 `BearerAuth`；
@@ -610,9 +608,9 @@ Service 职责：
 - Developer Profile 对外/后台 Router 可以引用同一响应 Schema；
 - 静态 `openapi/hub/swagger.json` 与 `swagger.yaml` 由代码生成且检查一致。
 
-## 12. 草案待审批事项
+## 12. 已确认的 MVP 决策
 
-本文随 `sdd-hub.md` 一起审批。开始实现前需要确认：
+以下事项已随 `sdd-hub.md` 审批并落实：
 
 1. Admin Organization API 提供列表、详情和软删除，不提供创建、重命名或状态变更；
 2. 任意已认证 Hub User 都能查看 Developer Profile，不要求 Organization Membership；

@@ -89,6 +89,9 @@ importers:
       "@hono/zod-openapi":
         specifier: latest
         version: 1.6.3(hono@4.13.13)(zod@4.6.5)
+      "@wayline/contracts":
+        specifier: workspace:*
+        version: link:../../packages/contracts
       "@wayline/node-runtime":
         specifier: workspace:*
         version: link:../../packages/node-runtime
