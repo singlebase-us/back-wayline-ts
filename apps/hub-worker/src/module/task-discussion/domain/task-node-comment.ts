@@ -1,0 +1,24 @@
+import { boolean, index, pgSchema, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { taskNodes } from "../../task-graph/domain/task-graph";
+
+const hubSchema = pgSchema("hub");
+
+export const taskNodeComments = hubSchema.table(
+  "task_node_comments",
+  {
+    id: uuid("id").primaryKey(),
+    taskNodeId: uuid("task_node_id")
+      .notNull()
+      .references(() => taskNodes.id, { onDelete: "restrict" }),
+    userId: uuid("user_id").notNull(),
+    content: text("content").notNull(),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("task_node_comments_task_node_page_idx").on(table.taskNodeId, table.createdAt, table.id),
+  ],
+);
+
+export type TaskNodeComment = typeof taskNodeComments.$inferSelect;
