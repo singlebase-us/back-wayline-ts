@@ -88,6 +88,13 @@ export class PostgresUserRepository implements UserRepository {
   }
 }
 
-function isPostgresError(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+export function isPostgresError(error: unknown, code: string): boolean {
+  const visited = new Set<unknown>();
+  let candidate = error;
+  while (typeof candidate === "object" && candidate !== null && !visited.has(candidate)) {
+    if ("code" in candidate && candidate.code === code) return true;
+    visited.add(candidate);
+    candidate = "cause" in candidate ? candidate.cause : null;
+  }
+  return false;
 }
