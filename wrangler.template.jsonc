@@ -1,0 +1,31 @@
+{
+  "shared": {
+    "$schema": "../../node_modules/wrangler/config-schema.json",
+    "compatibility_date": "2026-10-16",
+    "workers_dev": false,
+    "preview_urls": false,
+    "observability": {
+      "enabled": true,
+    },
+  },
+  "services": {
+    "ai": {
+      "name": "back-wayline-ai",
+      "main": "src/index.ts",
+    },
+    "gateway": {
+      "name": "back-wayline-gateway",
+      "main": "src/index.ts",
+    },
+    "hub": {
+      "name": "back-wayline-hub",
+      "main": "src/index.ts",
+      "compatibility_flags": ["nodejs_compat"],
+    },
+    "user": {
+      "name": "back-wayline-user",
+      "main": "src/index.ts",
+      "compatibility_flags": ["nodejs_compat"],
+    },
+  },
+}

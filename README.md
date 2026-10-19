@@ -67,7 +67,7 @@ Gateway 默认监听 `http://localhost:8080`。完整拓扑、初始化和管理
 
 - `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI 配置均关闭
   `workers.dev` 与预览 URL，只允许通过 Service Binding 访问。
-- DEV/PROD Hyperdrive ID 初始为全零占位符，创建资源后写入对应 `.env` 并通过
-  `make cf-config` 同步 Wrangler 配置；JWT 私钥不进入仓库。
+- DEV/PROD Hyperdrive ID 初始为全零占位符，创建资源后写入对应 `.env`；`wrangler.jsonc`
+  由模板和 `.env` 动态生成且不进入仓库，JWT 私钥也不进入仓库。
 - 管理员初始化工具默认拒绝写数据库，必须提供完整配置与显式写入确认才会运行。
 - 本仓库的默认测试和构建命令不会访问 Cloudflare 或 Supabase。

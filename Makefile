@@ -13,6 +13,12 @@ CLOUD_WRANGLER = $(PNPM) exec wrangler
 MIGRATE_VERSION ?= v4.20.1
 TOOLS_DIR ?= $(CURDIR)/.tools
 MIGRATE ?= $(TOOLS_DIR)/migrate
+WRANGLER_TEMPLATE := wrangler.template.jsonc
+AI_WRANGLER_CONFIG := apps/ai-worker/wrangler.jsonc
+GATEWAY_WRANGLER_CONFIG := apps/gateway-worker/wrangler.jsonc
+HUB_WRANGLER_CONFIG := apps/hub-worker/wrangler.jsonc
+USER_WRANGLER_CONFIG := apps/user-worker/wrangler.jsonc
+WRANGLER_CONFIGS := $(AI_WRANGLER_CONFIG) $(GATEWAY_WRANGLER_CONFIG) $(HUB_WRANGLER_CONFIG) $(USER_WRANGLER_CONFIG)
 
 ifeq ($(firstword $(MAKECMDGOALS)),db-migrate)
 MIGRATION_FOLDER_GOALS := $(patsubst migrations/%/,%,$(wildcard migrations/*/))
@@ -45,7 +51,7 @@ help:
 		'make clean           Stop the stack and delete its PostgreSQL volume' \
 		'make db-migrate user docker  Apply User migrations to local PostgreSQL'
 	@printf '%s\n' \
-		'make cf-config                                      Sync .env.dev/.env.prod to Wrangler' \
+		'make cf-config                                      Generate ignored Wrangler configs from .env' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
@@ -134,9 +140,11 @@ clean: env
 
 cf-config:
 	node --import tsx scripts/sync-wrangler-config.ts
-	$(PNPM) exec prettier --write apps/ai-worker/wrangler.jsonc apps/gateway-worker/wrangler.jsonc apps/hub-worker/wrangler.jsonc apps/user-worker/wrangler.jsonc
 
-deploy:
+$(WRANGLER_CONFIGS): $(WRANGLER_TEMPLATE) scripts/sync-wrangler-config.ts .env.dev .env.prod
+	node --import tsx scripts/sync-wrangler-config.ts
+
+deploy: cf-config
 	@if [ "$(words $(MAKECMDGOALS))" -ne 2 ]; then printf '%s\n' 'usage: make deploy <dev|prod>'; exit 2; fi
 	@case "$(word 2,$(MAKECMDGOALS))" in dev|prod) ;; *) printf '%s\n' 'usage: make deploy <dev|prod>'; exit 2;; esac
 	$(MAKE) cloud-deploy WAYLINE_CLOUD_ENV=$(word 2,$(MAKECMDGOALS))
@@ -165,20 +173,20 @@ cloud-key:
 		printf '%s\n' "generated $(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"; \
 	fi
 
-cloud-secret:
+cloud-secret: cf-config
 	@test -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" || { printf '%s\n' "missing $(USER_CLOUD_JWT_PRIVATE_KEY_FILE); run make cloud-key first"; exit 1; }
 	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
 
-cloud-deploy-user:
+cloud-deploy-user: $(USER_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
-cloud-deploy-hub:
+cloud-deploy-hub: $(HUB_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/hub-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
-cloud-deploy-ai:
+cloud-deploy-ai: $(AI_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/ai-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
-cloud-deploy-gateway:
+cloud-deploy-gateway: $(GATEWAY_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/gateway-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy:

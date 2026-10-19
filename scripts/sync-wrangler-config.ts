@@ -33,6 +33,11 @@ interface WorkerConfig {
   [key: string]: unknown;
 }
 
+interface WranglerTemplate {
+  shared: WorkerConfig;
+  services: Record<Service, WorkerConfig>;
+}
+
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const environments: Environment[] = ["dev", "prod"];
 const sensitiveNames = [
@@ -46,19 +51,27 @@ const values: Record<Environment, EnvValues> = {
   prod: readEnvironment("prod"),
 };
 
-const paths: Record<Service, string> = {
+const services: Service[] = ["ai", "gateway", "hub", "user"];
+const templatePath = "wrangler.template.jsonc";
+const outputPaths: Record<Service, string> = {
   ai: "apps/ai-worker/wrangler.jsonc",
   gateway: "apps/gateway-worker/wrangler.jsonc",
   hub: "apps/hub-worker/wrangler.jsonc",
   user: "apps/user-worker/wrangler.jsonc",
 };
-
-const configs: Record<Service, WorkerConfig> = {
-  ai: readJsonc(paths.ai),
-  gateway: readJsonc(paths.gateway),
-  hub: readJsonc(paths.hub),
-  user: readJsonc(paths.user),
-};
+const template = readJsonc<WranglerTemplate>(templatePath);
+const configs = Object.fromEntries(
+  services.map((service) => {
+    if (!template.services[service]) fail(`${templatePath}: missing ${service} service template`);
+    if (template.shared.env || template.services[service].env) {
+      fail(`${templatePath}: environment configuration must come from .env files`);
+    }
+    return [
+      service,
+      structuredClone({ ...template.shared, ...template.services[service], env: {} }),
+    ];
+  }),
+) as Record<Service, WorkerConfig>;
 
 for (const environment of environments) {
   const env = values[environment];
@@ -116,19 +129,16 @@ for (const environment of environments) {
 }
 
 const output = Object.fromEntries(
-  (Object.keys(paths) as Service[]).map((service) => [
-    service,
-    `${JSON.stringify(configs[service], null, 2)}\n`,
-  ]),
+  services.map((service) => [service, `${JSON.stringify(configs[service], null, 2)}\n`]),
 ) as Record<Service, string>;
 
 assertNoSensitiveValues(output);
 
-for (const service of Object.keys(paths) as Service[]) {
-  writeFileSync(resolve(root, paths[service]), output[service]);
+for (const service of services) {
+  writeFileSync(resolve(root, outputPaths[service]), output[service]);
 }
 
-process.stdout.write("synced .env.dev and .env.prod into Wrangler environments\n");
+process.stdout.write("generated ignored Wrangler configs from .env.dev and .env.prod\n");
 
 function readEnvironment(environment: Environment): EnvValues {
   const path = resolve(root, `.env.${environment}`);
@@ -139,11 +149,11 @@ function readEnvironment(environment: Environment): EnvValues {
   }
 }
 
-function readJsonc(path: string): WorkerConfig {
+function readJsonc<T>(path: string): T {
   const absolutePath = resolve(root, path);
   const result = ts.parseConfigFileTextToJson(absolutePath, readFileSync(absolutePath, "utf8"));
   if (result.error || !result.config) fail(`cannot parse ${path}`);
-  return result.config as WorkerConfig;
+  return result.config as T;
 }
 
 function assertNoSensitiveValues(output: Record<Service, string>): void {

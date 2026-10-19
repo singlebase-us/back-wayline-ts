@@ -10,7 +10,7 @@
   "scripts": {
     "api:generate": "node --import tsx scripts/generate-openapi.ts",
     "api:check": "node --import tsx scripts/generate-openapi.ts --check",
-    "build": "pnpm --filter './apps/*' -r build",
+    "build": "node --import tsx scripts/sync-wrangler-config.ts && pnpm --filter './apps/*' -r build",
     "docker:build": "node scripts/build-docker.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm api:check && pnpm build && pnpm docker:build",
     "format": "prettier --write .",

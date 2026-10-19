@@ -6,8 +6,9 @@
 
 ## 配置边界
 
-- `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和分环境配置的输入源，不提交；
-- `wrangler.jsonc`：由 `make cf-config` 同步非敏感配置并提交；
+- `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和所有分环境配置的唯一输入源，不提交；
+- `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
+- `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
 - Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`，不写入 `.env` 或 `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
@@ -34,13 +35,14 @@ cp .env.example .env.prod
 复制后，将 `.env.prod` 的 `GATEWAY_WORKERS_DEV` 改为 `false`，并将 JWT issuer、audience、
 key ID、Supabase Project、Hyperdrive ID 和 Cloudflare token 全部替换为 PROD 专用值。
 
-编辑任一环境文件后，必须人工运行：
+编辑任一环境文件后，可以人工重新生成配置：
 
 ```bash
 make cf-config
 ```
 
-该命令同时读取 `.env.dev` 和 `.env.prod`，同步以下内容：
+`make deploy dev|prod` 会在部署前自动执行同一生成步骤。生成器同时读取模板、`.env.dev`
+和 `.env.prod`，生成以下内容：
 
 - User/Hub Hyperdrive ID；
 - Gateway 是否开放 `workers.dev` 及可选 Custom Domain；
@@ -49,9 +51,9 @@ make cf-config
 - User Worker 的 bcrypt cost。
 
 `CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
-Cloudflare Secret 单独上传。`cloud-deploy` 不会自动执行同步；没有显式运行
-`make cf-config` 的修改不会进入 Wrangler 配置。同步脚本采用公开字段白名单，并在写入
-前检测敏感字段名及其实际值；检测到泄露风险时会直接失败且不改写任何 Wrangler 文件。
+Cloudflare Secret 单独上传。生成脚本采用公开字段白名单，并在写入前检测敏感字段名及其
+实际值；检测到泄露风险时会直接失败且不改写任何 Wrangler 文件。禁止直接编辑生成后的
+`wrangler.jsonc`，所有环境变更都必须回写对应 `.env` 后重新生成。
 
 ## 首次连接 DEV Supabase
 
@@ -102,7 +104,7 @@ pooler，也不要在 Hyperdrive 前再叠加 Supavisor。关闭 Query caching�
 Prod 按相同方式人工创建 `back-wayline-user-db-prod` 和 `back-wayline-hub-db-prod`，并将 ID
 写入 `.env.prod`。DEV 和 PROD 不得共用 Hyperdrive 配置或数据库凭证。
 
-随后同步 Wrangler 配置：
+随后生成本地 Wrangler 配置：
 
 ```bash
 make cf-config
@@ -114,11 +116,79 @@ DEV 和 PROD 必须使用不同密钥：
 
 ```bash
 make cloud-key WAYLINE_CLOUD_ENV=dev
+```
+
+私钥只上传到对应 User Worker 的 `USER_JWT_PRIVATE_KEY_PEM` Secret。Gateway 通过 User
+Worker 的 JWKS 接口获得公钥。私钥文件权限为 `0600`，位于
+`secrets/jwt_private_key.<environment>.pem`，不得提交。
+
+#### 首次部署 User Worker
+
+Wrangler 会在部署前校验 `secrets.required`，但 `wrangler secret put` 只能操作已经存在的
+Worker。因此首次部署不能先运行 `make cloud-secret`，必须将 `--secrets-file` 传给
+`wrangler deploy`，把代码和 Secret 一起上传。下面的命令使用 Node 创建权限为 `0600` 的
+临时 JSON，完成部署后无论成功或失败都会删除它：
+
+```bash
+WAYLINE_CLOUD_ENV=dev node --input-type=module <<'NODE'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+
+const environment = process.env.WAYLINE_CLOUD_ENV;
+if (environment !== "dev" && environment !== "prod") {
+  throw new Error("WAYLINE_CLOUD_ENV must be dev or prod");
+}
+
+const temporaryDirectory = mkdtempSync(join(tmpdir(), "wayline-secrets-"));
+const secretsFile = join(temporaryDirectory, "secrets.json");
+let status = 1;
+
+try {
+  writeFileSync(
+    secretsFile,
+    JSON.stringify({
+      USER_JWT_PRIVATE_KEY_PEM: readFileSync(
+        `secrets/jwt_private_key.${environment}.pem`,
+        "utf8",
+      ),
+    }),
+    { mode: 0o600 },
+  );
+
+  const result = spawnSync(
+    "pnpm",
+    [
+      "exec",
+      "wrangler",
+      "deploy",
+      "--config",
+      "apps/user-worker/wrangler.jsonc",
+      "--env",
+      environment,
+      "--secrets-file",
+      secretsFile,
+    ],
+    { stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  status = result.status ?? 1;
+} finally {
+  rmSync(temporaryDirectory, { recursive: true, force: true });
+}
+
+process.exitCode = status;
+NODE
+```
+
+首次部署成功后，日常部署会保留现有 Secret。需要更新已经存在的 Worker Secret 时使用：
+
+```bash
 make cloud-secret WAYLINE_CLOUD_ENV=dev
 ```
 
-私钥只上传到 `back-wayline-user-dev` 的 `USER_JWT_PRIVATE_KEY_PEM` Secret。Gateway 通过 User
-Worker 的 JWKS 接口获得公钥。
+Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code)。
 
 ### 5. 部署
 
@@ -128,6 +198,9 @@ Worker 的 JWKS 接口获得公钥。
 make deploy dev
 ```
 
+首次部署时，先按上一节使用 `--secrets-file` 创建 User Worker，再执行 `make deploy dev` 完成
+全量部署。后续直接运行 `make deploy dev` 即可。
+
 DEV Gateway 开启 `workers.dev`，首次部署后可直接使用 Wrangler 输出的 URL 测试。User、
 Hub、AI 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `workers.dev`，接入
 正式 Custom Domain 后再发布：
@@ -135,6 +208,8 @@ Hub、AI 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `w
 ```bash
 make db-migrate user prod
 make db-migrate hub prod
+make cloud-key WAYLINE_CLOUD_ENV=prod
+# 将上一节首次部署命令中的 WAYLINE_CLOUD_ENV 改为 prod 后执行
 make deploy prod
 ```
 
