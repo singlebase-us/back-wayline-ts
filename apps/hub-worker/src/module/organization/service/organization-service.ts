@@ -1,5 +1,5 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
-import { decodeCursor, encodeCursor } from "../../shared/app/pagination";
+import { paginateByCursor } from "../../shared/app/pagination";
 import type { HubTransaction } from "../../shared/app/transaction";
 import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
@@ -76,24 +76,28 @@ export class OrganizationService {
     request: ListOrganizationsRequest,
   ): Promise<OrganizationPage> {
     const authenticated = requireAuthenticatedActor(actor);
-    validateListRequest(request);
-    const cursor = decodeCursor(request.cursor);
-    if (cursor === null) throw organizationErrors.invalidInput;
-    const query = {
-      limit: request.limit + 1,
-      ...(cursor ? { cursor } : {}),
-      ...(request.status ? { status: request.status } : {}),
-      ...(request.ownerHubUserId ? { ownerHubUserId: request.ownerHubUserId } : {}),
-    };
-    return await this.transaction.run(async ({ organizations }) => {
-      const results: OrganizationResult[] =
-        authenticated.type === "user"
-          ? (await organizations.listForUser(authenticated.id, query)).map((item) => ({
-              organization: item.organization,
-              currentUserRole: item.role,
-            }))
-          : (await organizations.listAll(query)).map((organization) => ({ organization }));
-      return organizationPage(results, request.limit);
+    validateOwnerFilter(request.ownerHubUserId);
+    return await paginateByCursor({
+      request,
+      invalidInput: organizationErrors.invalidInput,
+      load: (pageQuery) =>
+        this.transaction.run(async ({ organizations }) => {
+          const query = {
+            ...pageQuery,
+            ...(request.status ? { status: request.status } : {}),
+            ...(request.ownerHubUserId ? { ownerHubUserId: request.ownerHubUserId } : {}),
+          };
+          return authenticated.type === "user"
+            ? (await organizations.listForUser(authenticated.id, query)).map((item) => ({
+                organization: item.organization,
+                currentUserRole: item.role,
+              }))
+            : (await organizations.listAll(query)).map((organization) => ({ organization }));
+        }),
+      cursorOf: ({ organization }) => ({
+        createdAt: organization.createdAt,
+        id: organization.id,
+      }),
     });
   }
 
@@ -202,11 +206,8 @@ function normalizeName(value: string): string {
   return name;
 }
 
-function validateListRequest(request: ListOrganizationsRequest): void {
-  if (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100) {
-    throw organizationErrors.invalidInput;
-  }
-  if (request.ownerHubUserId && !isUuid(request.ownerHubUserId)) {
+function validateOwnerFilter(ownerHubUserId: string | undefined): void {
+  if (ownerHubUserId && !isUuid(ownerHubUserId)) {
     throw organizationErrors.invalidInput;
   }
 }
@@ -216,16 +217,6 @@ function allowedTransition(current: OrganizationStatus, next: OrganizationStatus
   if (current === "active") return next === "suspended" || next === "archived";
   if (current === "suspended") return next === "active" || next === "archived";
   return false;
-}
-
-function organizationPage(items: OrganizationResult[], limit: number): OrganizationPage {
-  const hasNext = items.length > limit;
-  const pageItems = hasNext ? items.slice(0, limit) : items;
-  const last = pageItems.at(-1)?.organization;
-  return {
-    items: pageItems,
-    nextCursor: hasNext && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null,
-  };
 }
 
 function auditEvent(

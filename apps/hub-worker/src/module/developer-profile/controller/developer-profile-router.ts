@@ -38,11 +38,7 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
       },
     }),
     async (c) => {
-      const query = c.req.valid("query");
-      const page = await service.list(actorFromRequest(c.req.raw, "user"), {
-        limit: query.limit,
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-      });
+      const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
       return c.json(
         {
           code: 0 as const,

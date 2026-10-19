@@ -10,6 +10,50 @@ export const pageQuerySchema = z.object({
 
 export type PageRequest = z.output<typeof pageQuerySchema>;
 
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+interface CursorPageQuery {
+  limit: number;
+  cursor?: PageCursor;
+}
+
+interface CursorPaginationOptions<T> {
+  request: PageRequest;
+  invalidInput: Error;
+  load: (query: CursorPageQuery) => Promise<T[]>;
+  cursorOf: (item: T) => PageCursor;
+}
+
+export async function paginateByCursor<T>({
+  request,
+  invalidInput,
+  load,
+  cursorOf,
+}: CursorPaginationOptions<T>): Promise<Page<T>> {
+  if (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100) {
+    throw invalidInput;
+  }
+
+  const cursor = decodeCursor(request.cursor);
+  if (cursor === null) throw invalidInput;
+
+  const items = await load({
+    limit: request.limit + 1,
+    ...(cursor === undefined ? {} : { cursor }),
+  });
+  const hasNext = items.length > request.limit;
+  const pageItems = hasNext ? items.slice(0, request.limit) : items;
+  const last = pageItems.at(-1);
+
+  return {
+    items: pageItems,
+    nextCursor: hasNext && last ? encodeCursor(cursorOf(last)) : null,
+  };
+}
+
 interface EncodedCursor {
   created_at: string;
   id: string;
@@ -17,7 +61,7 @@ interface EncodedCursor {
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function encodeCursor(cursor: PageCursor): string {
+function encodeCursor(cursor: PageCursor): string {
   const json = JSON.stringify({
     created_at: cursor.createdAt.toISOString(),
     id: cursor.id,
@@ -25,7 +69,7 @@ export function encodeCursor(cursor: PageCursor): string {
   return btoa(json).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
 }
 
-export function decodeCursor(input: string | undefined): PageCursor | null | undefined {
+function decodeCursor(input: string | undefined): PageCursor | null | undefined {
   if (input === undefined) return undefined;
   try {
     const base64 = input.replaceAll("-", "+").replaceAll("_", "/");
@@ -51,9 +95,4 @@ function isEncodedCursor(value: unknown): value is EncodedCursor {
     "id" in value &&
     typeof value.id === "string"
   );
-}
-
-export interface Page<T> {
-  items: T[];
-  nextCursor: string | null;
 }

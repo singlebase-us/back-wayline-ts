@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.9
+> 版本：0.10
 >
 > 最后更新：2026-10-19
 >
@@ -250,6 +250,7 @@ Gateway 对外地址以 `/hub` 开头；下表列出 Hub Worker 内部路径。�
 ```
 
 列表默认 `limit=20`，允许范围为 1..100；`cursor` 是服务端生成的不透明字符串，按 `(created_at, id)` 稳定排序。
+共享分页 module 统一负责 limit 校验、cursor 编解码、over-fetch、截断和 next cursor 生成；业务 module 只提供筛选条件、数据加载函数和 cursor 字段映射，不重复实现分页算法。
 
 ### 6.1 Hub User Organization API
 
@@ -626,3 +627,11 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - OpenAPI JSON/YAML 保持不变，任务图系统仍未开始开发；
 - 全仓 `pnpm check` 通过，包括 16 个测试文件共 48 项测试、OpenAPI 一致性、四个 Worker 构建和 Docker 构建；
 - 文档版本更新为 0.9。
+
+### 2026-10-19 / 游标分页 module 深化
+
+- 共享分页 module 统一承担 limit 校验、cursor 编解码、over-fetch、截断和 next cursor 生成；
+- Organization 与 Developer Profile 只提供数据加载和 cursor 字段映射，不再各自复制分页算法；
+- Developer Profile Router 直接传递已验证的 query，不再进行相同字段的浅层搬运；
+- OpenAPI 与对外分页行为保持不变，并新增分页 interface 回归测试；
+- 文档版本更新为 0.10，任务图系统仍未开始开发。

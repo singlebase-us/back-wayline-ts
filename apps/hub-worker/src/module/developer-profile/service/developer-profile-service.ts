@@ -1,5 +1,5 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
-import { decodeCursor, encodeCursor } from "../../shared/app/pagination";
+import { paginateByCursor } from "../../shared/app/pagination";
 import type { HubTransaction } from "../../shared/app/transaction";
 import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
@@ -61,24 +61,12 @@ export class DeveloperProfileService {
     request: ListDeveloperProfilesRequest,
   ): Promise<DeveloperProfilePage> {
     requireAuthenticatedActor(actor);
-    if (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100) {
-      throw developerProfileErrors.invalidInput;
-    }
-    const cursor = decodeCursor(request.cursor);
-    if (cursor === null) throw developerProfileErrors.invalidInput;
-    return await this.transaction.run(async ({ developerProfiles }) => {
-      const items = await developerProfiles.list({
-        limit: request.limit + 1,
-        ...(cursor ? { cursor } : {}),
-      });
-      const hasNext = items.length > request.limit;
-      const pageItems = hasNext ? items.slice(0, request.limit) : items;
-      const last = pageItems.at(-1);
-      return {
-        items: pageItems,
-        nextCursor:
-          hasNext && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null,
-      };
+    return await paginateByCursor({
+      request,
+      invalidInput: developerProfileErrors.invalidInput,
+      load: (query) =>
+        this.transaction.run(({ developerProfiles }) => developerProfiles.list(query)),
+      cursorOf: ({ createdAt, id }) => ({ createdAt, id }),
     });
   }
 
