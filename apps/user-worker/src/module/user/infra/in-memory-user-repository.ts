@@ -1,4 +1,4 @@
-import { userErrors } from "../domain/errors";
+import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
 import type { ActorType, User } from "../domain/user";
 
@@ -15,24 +15,28 @@ export class InMemoryUserRepository implements UserRepository {
   }
 
   async findHubUserById(id: string): Promise<User | null> {
-    return [...this.hubUsers.values()].find((user) => user.id === id) ?? null;
+    return [...this.hubUsers.values()].find((user) => user.id === id && !user.isDeleted) ?? null;
   }
 
   async findHubUserByEmail(email: string): Promise<User | null> {
-    return this.hubUsers.get(email.toLowerCase()) ?? null;
+    const user = this.hubUsers.get(email.toLowerCase());
+    return user && !user.isDeleted ? user : null;
   }
 
   async findAdminUserById(id: string): Promise<User | null> {
-    return [...this.adminUsers.values()].find((user) => user.id === id) ?? null;
+    return [...this.adminUsers.values()].find((user) => user.id === id && !user.isDeleted) ?? null;
   }
 
   async findAdminUserByEmail(email: string): Promise<User | null> {
-    return this.adminUsers.get(email.toLowerCase()) ?? null;
+    const user = this.adminUsers.get(email.toLowerCase());
+    return user && !user.isDeleted ? user : null;
   }
 
   async recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void> {
     const users = actorType === "admin" ? this.adminUsers : this.hubUsers;
-    const user = [...users.values()].find((candidate) => candidate.id === id);
+    const user = [...users.values()].find(
+      (candidate) => candidate.id === id && !candidate.isDeleted,
+    );
     if (user) {
       user.lastLoginAt = at;
       if (ip) user.lastLoginIp = ip;

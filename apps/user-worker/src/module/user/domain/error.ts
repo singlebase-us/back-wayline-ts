@@ -19,3 +19,10 @@ export const userErrors = {
   userDisabled: new UserError(410004, 403, "user is disabled"),
   unauthorized: new UserError(410005, 401, "authentication required"),
 } as const;
+
+export class TokenIssuerNotConfiguredError extends Error {
+  constructor() {
+    super("token issuer is not configured");
+    this.name = "TokenIssuerNotConfiguredError";
+  }
+}

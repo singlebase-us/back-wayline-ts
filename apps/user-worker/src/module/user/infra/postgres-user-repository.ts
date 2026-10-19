@@ -1,13 +1,10 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
-import { userErrors } from "../domain/errors";
+import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
-import type { ActorType, User } from "../domain/user";
-import { createUserTables } from "./user-schema";
+import { createUserTables, type ActorType, type User } from "../domain/user";
 
 type UserTable = ReturnType<typeof createUserTables>["hubUser"];
-type UserRow = UserTable["$inferSelect"];
-
 export class PostgresUserRepository implements UserRepository {
   private readonly tables: ReturnType<typeof createUserTables>;
 
@@ -59,13 +56,7 @@ export class PostgresUserRepository implements UserRepository {
   private async create(table: UserTable, user: User): Promise<void> {
     try {
       await this.database.withDatabase(async (database) => {
-        await database.insert(table).values({
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          passwordHash: user.passwordHash,
-          status: user.status,
-        });
+        await database.insert(table).values(user);
       });
     } catch (error) {
       if (isPostgresError(error, "23505")) throw userErrors.emailAlreadyExists;
@@ -80,23 +71,9 @@ export class PostgresUserRepository implements UserRepository {
         .from(table)
         .where(and(predicate(table), eq(table.isDeleted, false)))
         .limit(1);
-      return rows[0] ? mapUser(rows[0]) : null;
+      return rows[0] ?? null;
     });
   }
-}
-
-function mapUser(row: UserRow): User {
-  return {
-    id: row.id,
-    username: row.username,
-    email: row.email,
-    passwordHash: row.passwordHash ?? "",
-    status: row.status,
-    ...(row.lastLoginAt ? { lastLoginAt: row.lastLoginAt } : {}),
-    ...(row.lastLoginIp ? { lastLoginIp: row.lastLoginIp } : {}),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
 }
 
 function isPostgresError(error: unknown, code: string): boolean {

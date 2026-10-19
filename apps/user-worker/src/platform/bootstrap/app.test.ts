@@ -332,11 +332,17 @@ describe("user worker", () => {
 });
 
 function user(id: string, email: string, password: string): User {
+  const now = new Date("2026-10-19T08:00:00.000Z");
   return {
     id,
     username: "User",
     email,
     passwordHash: `hashed:${password}`,
     status: "active",
+    isDeleted: false,
+    lastLoginAt: null,
+    lastLoginIp: null,
+    createdAt: now,
+    updatedAt: now,
   };
 }

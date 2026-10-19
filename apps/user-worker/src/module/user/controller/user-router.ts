@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { internalHeaders } from "@wayline/contracts";
 import type { JwksProvider } from "../app/dto";
-import { userErrors } from "../domain/errors";
+import { userErrors } from "../domain/error";
 import { passwordLength } from "../domain/password-validator";
 import type { UserService } from "../service/user-service";
 

@@ -5,7 +5,7 @@ import type {
   RegisterHubUserRequest,
   UserResponse,
 } from "../app/dto";
-import { userErrors } from "../domain/errors";
+import { TokenIssuerNotConfiguredError, userErrors } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
@@ -35,12 +35,18 @@ export class UserService {
     ) {
       throw userErrors.invalidInput;
     }
+    const now = this.now();
     const user: User = {
       id: crypto.randomUUID(),
       username,
       email,
       passwordHash: await this.hasher.hash(request.password),
       status: "active",
+      isDeleted: false,
+      lastLoginAt: null,
+      lastLoginIp: null,
+      createdAt: now,
+      updatedAt: now,
     };
     await this.repository.createHubUser(user);
     return await this.completeLogin(user, "user", ip);
@@ -86,12 +92,18 @@ export class UserService {
     ) {
       throw userErrors.invalidInput;
     }
+    const now = this.now();
     const user: User = {
       id: crypto.randomUUID(),
       username: normalizedUsername,
       email,
       passwordHash: await this.hasher.hash(password),
       status: "active",
+      isDeleted: false,
+      lastLoginAt: null,
+      lastLoginIp: null,
+      createdAt: now,
+      updatedAt: now,
     };
     await this.repository.createAdminUser(user);
     return user;
@@ -110,7 +122,7 @@ export class UserService {
       actorType === "admin"
         ? await this.repository.findAdminUserByEmail(email)
         : await this.repository.findHubUserByEmail(email);
-    if (!user || !(await this.hasher.compare(user.passwordHash, request.password))) {
+    if (!user?.passwordHash || !(await this.hasher.compare(user.passwordHash, request.password))) {
       throw userErrors.invalidCredentials;
     }
     if (user.status !== "active") throw userErrors.userDisabled;
@@ -118,7 +130,7 @@ export class UserService {
   }
 
   private async completeLogin(user: User, actorType: ActorType, ip: string): Promise<AuthResponse> {
-    if (!this.tokens) throw new Error("token issuer is not configured");
+    if (!this.tokens) throw new TokenIssuerNotConfiguredError();
     await this.repository.recordLogin(actorType, user.id, this.now(), ip);
     const issued = await this.tokens.issue(user.id, actorType);
     return {

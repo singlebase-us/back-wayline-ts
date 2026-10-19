@@ -1,8 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expect, it } from "vitest";
-import { createUserTables } from "./user-schema";
+import { createUserTables } from "./user";
 
-describe("user Drizzle schema", () => {
+describe("user data contracts", () => {
   it("matches the SQL migration schema and columns", () => {
     const database = drizzle.mock();
     const { hubUser, adminUser, hubUserIdentity } = createUserTables("user");
