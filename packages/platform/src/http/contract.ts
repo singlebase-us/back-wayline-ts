@@ -7,8 +7,10 @@ export interface SuccessBody<T> {
 }
 
 export interface ErrorBody {
-  code: number;
+  code: number | string;
   message: string;
+  path?: string;
+  details?: Record<string, unknown>;
 }
 
 interface JsonContent<T extends z.ZodType> {
@@ -25,7 +27,14 @@ interface JsonResponse<T extends z.ZodType> extends JsonContent<T> {
 }
 
 export function createErrorResponseSchema(name: string) {
-  return z.object({ code: z.number().int(), message: z.string() }).openapi(name);
+  return z
+    .object({
+      code: z.union([z.number().int(), z.string()]),
+      message: z.string(),
+      path: z.string().optional(),
+      details: z.record(z.string(), z.unknown()).optional(),
+    })
+    .openapi(name);
 }
 
 export function successSchema<T extends z.ZodType>(name: string, data: T) {

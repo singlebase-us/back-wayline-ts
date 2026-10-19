@@ -7,6 +7,9 @@ export interface CodedError extends Error {
   readonly code: number;
   readonly status: 400 | 401 | 403 | 404 | 409 | 500 | 503;
   readonly publicMessage: string;
+  readonly graphCode?: string;
+  readonly path?: string;
+  readonly details?: Record<string, unknown>;
 }
 
 export function success<T>(c: Context, data: T, status: 200 | 201 = 200): Response {
@@ -15,7 +18,12 @@ export function success<T>(c: Context, data: T, status: 200 | 201 = 200): Respon
 
 export function errorResponse(c: Context, error: unknown): Response {
   if (isCodedError(error)) {
-    const body: ErrorBody = { code: error.code, message: error.publicMessage };
+    const body: ErrorBody = {
+      code: error.graphCode ?? error.code,
+      message: error.publicMessage,
+      ...(error.path === undefined ? {} : { path: error.path }),
+      ...(error.details === undefined ? {} : { details: error.details }),
+    };
     return c.json(body, error.status);
   }
   console.error(
