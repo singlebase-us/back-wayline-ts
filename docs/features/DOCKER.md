@@ -73,7 +73,8 @@ curl http://localhost:8080/oss/healthz
 curl http://localhost:8080/user/.well-known/jwks.json
 ```
 
-完整的 curl 冒烟测试会通过 Gateway 覆盖所有当前 API、注册登录、JWT 鉴权和主要错误分支：
+完整的 curl 冒烟测试会通过 Gateway 覆盖所有当前 API、注册登录、Refresh JWT 换取新 Access
+JWT、鉴权和主要错误分支：
 
 ```bash
 make smoke

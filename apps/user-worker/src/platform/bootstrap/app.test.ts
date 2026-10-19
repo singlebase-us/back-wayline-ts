@@ -1,10 +1,13 @@
 import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
-import type { JwksProvider } from "../../module/user/app/dto";
+import { authResponseSchema, type JwksProvider } from "../../module/user/app/dto";
 import type { AvatarStorage, UploadAvatarInput } from "../../module/user/domain/avatar-storage";
 import { AvatarObjectNotFoundError } from "../../module/user/domain/error";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
-import type { TokenIssuer } from "../../module/user/domain/token-issuer";
+import type {
+  AuthTokenProvider,
+  RefreshTokenPrincipal,
+} from "../../module/user/domain/auth-token-provider";
 import type { User } from "../../module/user/domain/user";
 import { InMemoryUserRepository } from "../../module/user/infra/in-memory-user-repository";
 import { PasswordValidator } from "../../module/user/infra/password-validator";
@@ -22,12 +25,34 @@ class TestHasher implements PasswordHasher {
   }
 }
 
-class TestTokens implements TokenIssuer, JwksProvider {
+class TestTokens implements AuthTokenProvider, JwksProvider {
   lastActor?: ActorType;
-  async issue(subject: string, actorType: ActorType) {
+
+  async issueAccess(subject: string, actorType: ActorType) {
     this.lastActor = actorType;
-    return { token: `${actorType}:${subject}`, expiresIn: 3600 };
+    return { token: `access:${actorType}:${subject}`, expiresIn: 900 };
   }
+
+  async issueRefresh(subject: string, actorType: ActorType) {
+    this.lastActor = actorType;
+    return {
+      token: `refresh:${actorType}:${subject}`,
+      expiresIn: actorType === ActorType.AdminUser ? 604_800 : 2_592_000,
+    };
+  }
+
+  async verifyRefresh(token: string): Promise<RefreshTokenPrincipal | null> {
+    const [tokenType, actorType, subject] = token.split(":");
+    if (
+      tokenType !== "refresh" ||
+      !subject ||
+      (actorType !== ActorType.HubUser && actorType !== ActorType.AdminUser)
+    ) {
+      return null;
+    }
+    return { subject, actorType, tokenId: "test-refresh-token" };
+  }
+
   async jwks() {
     return { keys: [{ kty: "RSA", kid: "test" }] };
   }
@@ -103,18 +128,75 @@ describe("user worker", () => {
       }),
     });
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({
+    const responseBody: unknown = await response.json();
+    expect(responseBody).toMatchObject({
       code: 0,
       data: {
         token_type: "Bearer",
-        expires_in: 3600,
+        expires_in: 900,
+        refresh_expires_in: 2_592_000,
         user: { username: "Alice", email: "alice@example.com" },
       },
     });
+    if (!isRecord(responseBody)) throw new Error("expected an object response");
+    const authentication = authResponseSchema.parse(responseBody.data);
+    expect(authentication.access_token).not.toBe("");
+    expect(authentication.refresh_token).not.toBe("");
     expect(tokens.lastActor).toBe(ActorType.HubUser);
     await expect(repository.findHubUserByEmail("alice@example.com")).resolves.toMatchObject({
       lastLoginIp: "203.0.113.8",
     });
+  });
+
+  it("refreshes Hub access tokens without rotating the refresh token", async () => {
+    const { app, repository } = fixture();
+    await repository.createHubUser(user(knownId, "alice@example.com", "password123"));
+
+    const response = await app.request("http://user/api/v1/user/token/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: `refresh:user:${knownId}` }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      code: 0,
+      message: "ok",
+      data: {
+        access_token: `access:user:${knownId}`,
+        token_type: "Bearer",
+        expires_in: 900,
+      },
+    });
+  });
+
+  it("rejects invalid, cross-actor, disabled-user and deleted-user refresh tokens", async () => {
+    const { app, repository } = fixture();
+    const deletedUserId = "3a4df12b-c70d-42c4-a3df-d947e8034671";
+    await repository.createHubUser({
+      ...user(knownId, "disabled@example.com", "password123"),
+      status: "disabled",
+    });
+    await repository.createHubUser({
+      ...user(deletedUserId, "deleted@example.com", "password123"),
+      isDeleted: true,
+    });
+
+    const refresh = async (path: string, refreshToken: string) =>
+      await app.request(`http://user${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    const invalid = await refresh("/api/v1/user/token/refresh", "not-a-token");
+    const crossActor = await refresh("/api/v1/admin/token/refresh", `refresh:user:${knownId}`);
+    const disabled = await refresh("/api/v1/user/token/refresh", `refresh:user:${knownId}`);
+    const deleted = await refresh("/api/v1/user/token/refresh", `refresh:user:${deletedUserId}`);
+
+    for (const response of [invalid, crossActor, disabled, deleted]) {
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ code: 410009, message: "invalid refresh token" });
+    }
   });
 
   it("keeps Hub and Admin identity stores separate", async () => {
@@ -438,4 +520,8 @@ function user(id: string, email: string, password: string): User {
     createdAt: now,
     updatedAt: now,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

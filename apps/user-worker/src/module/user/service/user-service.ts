@@ -2,11 +2,12 @@ import { ActorType } from "@wayline/common/identity";
 import type {
   CreateAdminUserRequest,
   LoginRequest,
+  RefreshTokenRequest,
   RegisterHubUserRequest,
   SetAvatarRequest,
 } from "../app/dto";
 import { maxAvatarUploadBytes } from "../app/dto";
-import type { AuthenticationResult } from "../app/result";
+import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
 import {
   avatarBusinessCode,
   avatarObjectName,
@@ -14,18 +15,18 @@ import {
   isSupportedAvatarImage,
 } from "../domain/avatar";
 import type { AvatarStorage, AvatarUpload } from "../domain/avatar-storage";
+import type { AuthTokenProvider } from "../domain/auth-token-provider";
 import {
   AvatarObjectNotFoundError,
   AvatarStorageNotConfiguredError,
   InvalidAvatarImageError,
-  TokenIssuerNotConfiguredError,
+  AuthTokenProviderNotConfiguredError,
   UnexpectedAvatarUriError,
   userErrors,
 } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
-import type { TokenIssuer } from "../domain/token-issuer";
 import type { User } from "../domain/user";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
@@ -36,7 +37,7 @@ export class UserService {
     readonly repository: UserRepository,
     readonly hasher: PasswordHasher,
     readonly passwordValidator: PasswordValidator,
-    readonly tokens: TokenIssuer | null,
+    readonly tokens: AuthTokenProvider | null,
     readonly avatarStorage: AvatarStorage | null = null,
     readonly now: () => Date = () => new Date(),
   ) {}
@@ -79,6 +80,14 @@ export class UserService {
 
   async loginAdminUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
     return await this.login(request, ip, ActorType.AdminUser);
+  }
+
+  async refreshHubUserToken(request: RefreshTokenRequest): Promise<RefreshAuthenticationResult> {
+    return await this.refreshAccessToken(request.refreshToken, ActorType.HubUser);
+  }
+
+  async refreshAdminUserToken(request: RefreshTokenRequest): Promise<RefreshAuthenticationResult> {
+    return await this.refreshAccessToken(request.refreshToken, ActorType.AdminUser);
   }
 
   async getHubUser(id: string): Promise<User> {
@@ -200,10 +209,38 @@ export class UserService {
     actorType: ActorType,
     ip: string,
   ): Promise<AuthenticationResult> {
-    if (!this.tokens) throw new TokenIssuerNotConfiguredError();
+    if (!this.tokens) throw new AuthTokenProviderNotConfiguredError();
     await this.repository.recordLogin(actorType, user.id, this.now(), ip);
-    const issued = await this.tokens.issue(user.id, actorType);
-    return { ...issued, user };
+    const [access, refresh] = await Promise.all([
+      this.tokens.issueAccess(user.id, actorType),
+      this.tokens.issueRefresh(user.id, actorType),
+    ]);
+    return {
+      accessToken: access.token,
+      accessExpiresIn: access.expiresIn,
+      refreshToken: refresh.token,
+      refreshExpiresIn: refresh.expiresIn,
+      user,
+    };
+  }
+
+  private async refreshAccessToken(
+    refreshToken: string,
+    expectedActorType: ActorType,
+  ): Promise<RefreshAuthenticationResult> {
+    if (!this.tokens) throw new AuthTokenProviderNotConfiguredError();
+    const principal = await this.tokens.verifyRefresh(refreshToken);
+    if (!principal || principal.actorType !== expectedActorType) {
+      throw userErrors.invalidRefreshToken;
+    }
+    const user =
+      expectedActorType === ActorType.AdminUser
+        ? await this.repository.findAdminUserById(principal.subject)
+        : await this.repository.findHubUserById(principal.subject);
+    if (!user || user.status !== "active") throw userErrors.invalidRefreshToken;
+
+    const access = await this.tokens.issueAccess(user.id, expectedActorType);
+    return { accessToken: access.token, accessExpiresIn: access.expiresIn };
   }
 
   private requireAvatarStorage(): AvatarStorage {

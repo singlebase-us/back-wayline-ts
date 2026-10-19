@@ -30,6 +30,11 @@ export const loginRequestSchema = z
   })
   .meta({ id: "LoginRequest" });
 
+export const refreshTokenRequestSchema = z
+  .object({ refresh_token: z.string().trim().min(1).max(8192) })
+  .transform(({ refresh_token: refreshToken }) => ({ refreshToken }))
+  .meta({ id: "RefreshTokenRequest" });
+
 export const maxAvatarUploadBytes = 10 * 1024 * 1024;
 
 export const uploadAvatarFormSchema = z
@@ -66,11 +71,21 @@ export const userResponseSchema = z
 export const authResponseSchema = z
   .object({
     access_token: z.string(),
+    refresh_token: z.string(),
     token_type: z.literal("Bearer"),
-    expires_in: z.number().int().positive().meta({ example: 3600 }),
+    expires_in: z.number().int().positive().meta({ example: 900 }),
+    refresh_expires_in: z.number().int().positive().meta({ example: 2592000 }),
     user: userResponseSchema,
   })
   .meta({ id: "AuthResponse" });
+
+export const refreshTokenResponseSchema = z
+  .object({
+    access_token: z.string(),
+    token_type: z.literal("Bearer"),
+    expires_in: z.number().int().positive().meta({ example: 900 }),
+  })
+  .meta({ id: "RefreshTokenResponse" });
 
 export const jsonWebKeySchema = z.object({
   kty: z.string(),
@@ -88,11 +103,13 @@ export const jwksResponseSchema = z
 export type RegisterHubUserRequest = z.output<typeof registerHubUserRequestSchema>;
 export type CreateAdminUserRequest = z.output<typeof createAdminUserRequestSchema>;
 export type LoginRequest = z.output<typeof loginRequestSchema>;
+export type RefreshTokenRequest = z.output<typeof refreshTokenRequestSchema>;
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
 export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;
+export type RefreshTokenResponse = z.output<typeof refreshTokenResponseSchema>;
 export type JsonWebKey = ExactOptional<z.output<typeof jsonWebKeySchema>>;
 
 type ExactOptional<T> = {

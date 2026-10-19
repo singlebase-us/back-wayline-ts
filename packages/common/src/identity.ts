@@ -5,6 +5,11 @@ export enum ActorType {
   AdminUser = "admin",
 }
 
+export enum TokenUse {
+  Access = "access",
+  Refresh = "refresh",
+}
+
 export interface ActorContext {
   type: ActorType;
   id: string;

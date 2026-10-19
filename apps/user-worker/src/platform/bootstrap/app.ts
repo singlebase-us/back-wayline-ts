@@ -10,13 +10,13 @@ import type { JwksProvider } from "../../module/user/app/dto";
 import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
+import type { AuthTokenProvider } from "../../module/user/domain/auth-token-provider";
 import type { UserRepository } from "../../module/user/domain/repository";
-import type { TokenIssuer } from "../../module/user/domain/token-issuer";
 import { BcryptPasswordHasher } from "../../module/user/infra/bcrypt-password-hasher";
 import { OssAvatarStorage } from "../../module/user/infra/oss-avatar-storage";
 import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { PostgresUserRepository } from "../../module/user/infra/postgres-user-repository";
-import { RsaTokenIssuer } from "../../module/user/infra/rsa-token-issuer";
+import { RsaAuthTokenProvider } from "../../module/user/infra/rsa-auth-token-provider";
 import { UserService } from "../../module/user/service/user-service";
 import { PostgresClient } from "../database/postgres-client";
 
@@ -27,7 +27,10 @@ export interface UserBindings {
   USER_JWT_KEY_ID: string;
   USER_JWT_ISSUER: string;
   USER_JWT_AUDIENCE: string;
+  USER_JWT_REFRESH_AUDIENCE?: string;
   USER_JWT_ACCESS_TTL_SECONDS: string;
+  USER_JWT_HUB_REFRESH_TTL_SECONDS?: string;
+  USER_JWT_ADMIN_REFRESH_TTL_SECONDS?: string;
   USER_BCRYPT_COST: string;
   USER_OSS_SERVICE: OssTransport;
   USER_OSS_API_KEY: string;
@@ -36,7 +39,7 @@ export interface UserBindings {
 export interface UserAppDependencies {
   repository: UserRepository;
   hasher: PasswordHasher;
-  tokens: TokenIssuer & JwksProvider;
+  tokens: AuthTokenProvider & JwksProvider;
   database: DatabasePinger;
   avatarStorage: AvatarStorage;
 }
@@ -72,12 +75,24 @@ export async function fetchUserWorker(
   const key = environmentKey(env);
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.USER_DATABASE.connectionString);
-    const tokens = new RsaTokenIssuer({
+    const tokens = new RsaAuthTokenProvider({
       privateKeyPem: env.USER_JWT_PRIVATE_KEY_PEM,
       kid: env.USER_JWT_KEY_ID,
       issuer: env.USER_JWT_ISSUER,
-      audience: env.USER_JWT_AUDIENCE,
-      ttlSeconds: positiveInteger(env.USER_JWT_ACCESS_TTL_SECONDS, "USER_JWT_ACCESS_TTL_SECONDS"),
+      accessAudience: env.USER_JWT_AUDIENCE,
+      refreshAudience: env.USER_JWT_REFRESH_AUDIENCE ?? `${env.USER_JWT_AUDIENCE}:refresh`,
+      accessTtlSeconds: positiveInteger(
+        env.USER_JWT_ACCESS_TTL_SECONDS,
+        "USER_JWT_ACCESS_TTL_SECONDS",
+      ),
+      hubRefreshTtlSeconds: positiveInteger(
+        env.USER_JWT_HUB_REFRESH_TTL_SECONDS ?? "2592000",
+        "USER_JWT_HUB_REFRESH_TTL_SECONDS",
+      ),
+      adminRefreshTtlSeconds: positiveInteger(
+        env.USER_JWT_ADMIN_REFRESH_TTL_SECONDS ?? "604800",
+        "USER_JWT_ADMIN_REFRESH_TTL_SECONDS",
+      ),
     });
     cached = {
       key,
@@ -103,7 +118,10 @@ function environmentKey(env: UserBindings): string {
     env.USER_JWT_KEY_ID,
     env.USER_JWT_ISSUER,
     env.USER_JWT_AUDIENCE,
+    env.USER_JWT_REFRESH_AUDIENCE,
     env.USER_JWT_ACCESS_TTL_SECONDS,
+    env.USER_JWT_HUB_REFRESH_TTL_SECONDS,
+    env.USER_JWT_ADMIN_REFRESH_TTL_SECONDS,
     env.USER_BCRYPT_COST,
     env.USER_OSS_API_KEY,
   ].join("\0");

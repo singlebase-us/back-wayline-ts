@@ -23,9 +23,10 @@
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
 - OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_INTERNAL_API_KEY`、`OSS_BUCKET`。
 
-同一 JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
-`GATEWAY_JWT_ISSUER`。Cloudflare CLI、Supabase migration、PostgreSQL 和 Compose 等平台或
-工具级变量不属于单个业务微服务，保持平台前缀。
+Access JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
+`GATEWAY_JWT_ISSUER`。Refresh JWT 只由 User Worker 签发和验证，使用独立的
+`USER_JWT_REFRESH_AUDIENCE`，并通过 Hub/Admin 两项 TTL 分别控制有效期。Cloudflare CLI、
+Supabase migration、PostgreSQL 和 Compose 等平台或工具级变量不属于单个业务微服务，保持平台前缀。
 
 生成器从 `wrangler.template.jsonc` 自动发现服务，并从包含 `CLOUDFLARE_ACCOUNT_ID` 的
 `.env.<environment>` 文件自动发现环境（`.env.example` 除外）。`.env` 中以 `<SERVICE>_`
@@ -61,7 +62,7 @@ make cf-config
 
 - User/Hub Hyperdrive ID；
 - Gateway 是否开放 `workers.dev` 及可选 Custom Domain；
-- JWT issuer、audience、key ID、TTL；
+- JWT issuer、Access/Refresh audience、key ID 和 Access/Hub Refresh/Admin Refresh TTL；
 - Gateway 超时、版本号、Service Binding 目标；
 - User Worker 的数据库 schema 与 bcrypt cost。
 

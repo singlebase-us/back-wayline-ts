@@ -18,6 +18,8 @@ import {
   createAdminUserRequestSchema,
   jwksResponseSchema,
   loginRequestSchema,
+  refreshTokenRequestSchema,
+  refreshTokenResponseSchema,
   registerHubUserRequestSchema,
   setAvatarRequestSchema,
   uploadAvatarFormSchema,
@@ -26,9 +28,15 @@ import {
 } from "../app/dto";
 import { userErrors } from "../domain/error";
 import type { UserService } from "../service/user-service";
-import { presentAuthentication, presentAvatarUpload, presentUser } from "./user-http";
+import {
+  presentAuthentication,
+  presentAvatarUpload,
+  presentRefreshAuthentication,
+  presentUser,
+} from "./user-http";
 
 const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
+const refreshTokenSuccessSchema = successSchema("RefreshTokenSuccess", refreshTokenResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
 const avatarUploadSuccessSchema = successSchema("AvatarUploadSuccess", avatarUploadResponseSchema);
 const errorSchema = createErrorResponseSchema("ErrorResponse");
@@ -76,6 +84,21 @@ export function createUserRouter(dependencies: {
   router.openapi(
     createRoute({
       method: "post",
+      path: "/api/v1/user/token/refresh",
+      summary: "刷新 Hub 用户访问令牌",
+      description: "使用 Hub User Refresh JWT 换取新的 Access JWT；Refresh JWT 不会轮换。",
+      tags: ["身份认证"],
+      request: { body: jsonBody(refreshTokenRequestSchema, "刷新令牌") },
+      responses: refreshTokenResponses(),
+    }),
+    async (c) => {
+      const data = await dependencies.service.refreshHubUserToken(c.req.valid("json"));
+      return c.json(successBody(presentRefreshAuthentication(data)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
       path: "/api/v1/user/login",
       summary: "Hub 用户登录",
       tags: ["身份认证"],
@@ -88,6 +111,21 @@ export function createUserRouter(dependencies: {
         clientIp(c.req.raw),
       );
       return c.json(successBody(presentAuthentication(data)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/token/refresh",
+      summary: "刷新管理员访问令牌",
+      description: "使用 Admin User Refresh JWT 换取新的 Access JWT；Refresh JWT 不会轮换。",
+      tags: ["身份认证"],
+      request: { body: jsonBody(refreshTokenRequestSchema, "刷新令牌") },
+      responses: refreshTokenResponses(),
+    }),
+    async (c) => {
+      const data = await dependencies.service.refreshAdminUserToken(c.req.valid("json"));
+      return c.json(successBody(presentRefreshAuthentication(data)), 200);
     },
   );
   router.openapi(
@@ -234,6 +272,13 @@ function loginResponses() {
     200: jsonResponse("登录成功", authSuccessSchema),
     401: jsonResponse("邮箱或密码错误", errorSchema),
     403: jsonResponse("用户已禁用", errorSchema),
+  };
+}
+
+function refreshTokenResponses() {
+  return {
+    200: jsonResponse("刷新成功", refreshTokenSuccessSchema),
+    401: jsonResponse("刷新令牌无效", errorSchema),
   };
 }
 

@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U17 已完成
+> 状态：MVP U18 已完成
 >
-> 版本：0.17
+> 版本：0.18
 >
 > 最后更新：2026-10-19
 >
@@ -17,7 +17,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
 - Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
-- 签发 RS256 Wayline JWT，并通过 JWKS 向 Gateway 发布公钥；
+- 签发短期 Access JWT 和长期 Refresh JWT，并通过 JWKS 向 Gateway 发布公钥；
 - 提供存活与数据库就绪检查；
 - 同时支持 Cloudflare Worker 和 Docker 两种运行时。
 
@@ -30,7 +30,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Developer Profile；
 - Organization、Membership 或任何 Hub 业务数据；
 - 管理后台或其他前端页面；
-- 刷新令牌、会话列表、主动令牌撤销和密码找回；
+- 服务端登录 Session、会话列表、主动令牌撤销和密码找回；
 - 除头像之外的用户资料编辑、密码修改和邮箱验证；
 - 对外直接暴露 User Worker。
 
@@ -133,16 +133,18 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 5.1 业务 API
 
-| 方法    | 路径                     | 调用方     | 说明                               |
-| ------- | ------------------------ | ---------- | ---------------------------------- |
-| `POST`  | `/api/v1/user/register`  | 匿名       | 注册 Hub User 并返回访问令牌       |
-| `POST`  | `/api/v1/user/login`     | 匿名       | Hub User 登录                      |
-| `GET`   | `/api/v1/user/me`        | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
-| `POST`  | `/api/v1/user/avatar`    | Hub User   | 上传头像图片，返回 OSS object path |
-| `PATCH` | `/api/v1/user/avatar`    | Hub User   | 验证并保存头像 OSS object path     |
-| `POST`  | `/api/v1/admin/login`    | 匿名       | Admin User 登录                    |
-| `POST`  | `/api/v1/admin/users`    | Admin User | 创建新的 Admin User                |
-| `GET`   | `/.well-known/jwks.json` | Gateway    | 发布 JWT 验签公钥                  |
+| 方法    | 路径                          | 调用方     | 说明                               |
+| ------- | ----------------------------- | ---------- | ---------------------------------- |
+| `POST`  | `/api/v1/user/register`       | 匿名       | 注册 Hub User 并返回两种 JWT       |
+| `POST`  | `/api/v1/user/login`          | 匿名       | Hub User 登录并返回两种 JWT        |
+| `POST`  | `/api/v1/user/token/refresh`  | 匿名       | 使用 Hub Refresh JWT 换取 Access   |
+| `GET`   | `/api/v1/user/me`             | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
+| `POST`  | `/api/v1/user/avatar`         | Hub User   | 上传头像图片，返回 OSS object path |
+| `PATCH` | `/api/v1/user/avatar`         | Hub User   | 验证并保存头像 OSS object path     |
+| `POST`  | `/api/v1/admin/login`         | 匿名       | Admin User 登录并返回两种 JWT      |
+| `POST`  | `/api/v1/admin/token/refresh` | 匿名       | 使用 Admin Refresh JWT 换取 Access |
+| `POST`  | `/api/v1/admin/users`         | Admin User | 创建新的 Admin User                |
+| `GET`   | `/.well-known/jwks.json`      | Gateway    | 发布 JWT 验签公钥                  |
 
 明确不提供 `/api/v1/admin/register`。
 
@@ -168,6 +170,7 @@ Actor Type 是身份种类，不是 Organization Role。
 | `410006` | 403     | 身份类型错误或身份头冲突   |
 | `410007` | 400     | 头像对象不存在             |
 | `410008` | 503     | 头像存储暂时不可用         |
+| `410009` | 401     | Refresh JWT 无效           |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
@@ -180,8 +183,8 @@ Actor Type 是身份种类，不是 Organization Role。
 2. 使用 bcrypt 生成密码哈希；
 3. 创建 active Hub User；
 4. 记录登录时间和有效来源 IP；
-5. 签发 `actor_type=user` 的 JWT；
-6. 返回令牌和基础用户资料。
+5. 签发 `actor_type=user` 的 Access JWT 和 Refresh JWT；
+6. 返回两种令牌、各自有效期和基础用户资料。
 
 ### 6.2 登录
 
@@ -190,7 +193,7 @@ Actor Type 是身份种类，不是 Organization Role。
 3. 验证密码，并在失败时统一返回 `410003`；
 4. 拒绝 disabled 身份；
 5. 记录登录时间和有效来源 IP；
-6. 签发与身份集合一致的 Actor Type。
+6. 签发与身份集合一致的 Access JWT 和 Refresh JWT。
 
 ### 6.3 创建 Admin User
 
@@ -206,11 +209,54 @@ Actor Type 是身份种类，不是 Organization Role。
 
 - 算法：RS256；
 - Header：`alg`、`kid`；
-- Claims：`sub`、`actor_type`、`iss`、`aud`、`iat`、`exp`；
+- Claims：`sub`、`actor_type`、`token_use`、`iss`、`aud`、`jti`、`iat`、`exp`；
 - 私钥只从运行时 Secret 或只读 Secret 文件加载；
 - JWKS 只发布 RSA 公钥参数，不返回私钥信息。
 
-第一版不实现 refresh token 或服务端 session。账号禁用不会立即撤销已经签发的短期访问令牌，依赖访问令牌过期；这是后续安全能力而非本轮范围。
+Access JWT 与 Refresh JWT 使用不同 audience。Gateway 只接受 `token_use=access` 的 Access
+JWT。账号禁用不会立即撤销已经签发的短期 Access JWT，依赖访问令牌过期。
+
+#### 6.4.1 试点阶段 Refresh JWT
+
+U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Session 表：
+
+- Access JWT 继续由 Gateway 离线验证，用于普通业务请求；
+- Refresh JWT 只允许发送到 User Worker 的刷新端点，用于换取新的 Access JWT；
+- Refresh JWT 必须包含 `sub`、`actor_type`、`iss`、`aud`、`iat`、`exp`、`jti` 和
+  `token_use=refresh`；
+- Refresh JWT 使用独立 audience，Gateway 的 Access JWT 验证器不得接受该 audience；
+- Hub User 与 Admin User 使用不同的刷新路由，但共享刷新 Service；路由必须校验预期的
+  Actor Type；
+- 刷新时必须重新查询对应身份，拒绝不存在、已软删除或 disabled 的身份；
+- 试点阶段不做 Refresh Token 轮换。刷新接口只签发新的 Access JWT，Refresh JWT 本身使用至
+  到期，避免制造“返回了新 Token 就已使旧 Token 失效”的错误安全预期；
+- Refresh JWT 到期后必须重新登录。建议 Hub User 有效期为 30 天，Admin User 有效期为 7 天；
+- 当前通用 API 在登录响应中返回 Refresh JWT，并在刷新请求 JSON 中接收它；非浏览器客户端应
+  使用操作系统安全存储；浏览器客户端接入正式环境前应改用 `Secure`、`HttpOnly`、`SameSite`
+  Cookie，Access JWT 只保存在内存，不得把 Refresh JWT 写入 `localStorage`；
+- Refresh JWT 不得写入数据库、日志或可观测性属性。
+
+此方案有明确的试点期限制：服务端不能单独撤销某个 Refresh JWT、不能检测 Token 重放，退出
+登录只能要求客户端删除 Token。禁用或软删除身份后，User Worker 会拒绝后续刷新，但已经签发的
+Access JWT 仍然有效至到期。密钥泄漏或 Refresh JWT 泄漏时，只能通过等待过期或轮换签名密钥
+使其失效。
+
+#### 6.4.2 正式阶段 Session 演进方案
+
+试点验证完成且出现主动撤销、多设备管理、退出所有设备或重放检测需求时，将 Refresh JWT 演进为
+不透明随机 Refresh Token，并新增服务端 `auth_session` 聚合。普通业务请求仍只验证 Access JWT，
+只有登录、刷新和撤销操作访问 Session 存储。
+
+`auth_session` 至少包含：
+
+- `id`、`actor_type`、`actor_id`；
+- 当前 Refresh Token 的安全哈希，不存储原始 Token；
+- `status`、绝对过期时间、空闲过期时间和最后使用时间；
+- `revoked_at`、`revoke_reason`、审计时间字段和 `is_deleted`。
+
+每次刷新应在 PostgreSQL transaction 中锁定 Session、校验 Token、轮换 Token 并更新状态；检测
+到已使用 Token 重放时吊销对应 Session。该方案作为正式阶段设计记录，U18 不创建 Session 表，
+也不提前引入相关 Repository 或基础设施代码。
 
 ### 6.5 头像上传与设置
 
@@ -284,6 +330,9 @@ apps/user-worker/
 | `USER_JWT_ISSUER`                                        | string           | JWT issuer                                 |
 | `USER_JWT_AUDIENCE`                                      | string           | JWT audience                               |
 | `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                             |
+| `USER_JWT_REFRESH_AUDIENCE`                              | string           | Refresh JWT audience                       |
+| `USER_JWT_HUB_REFRESH_TTL_SECONDS`                       | positive integer | Hub User Refresh JWT 有效期                |
+| `USER_JWT_ADMIN_REFRESH_TTL_SECONDS`                     | positive integer | Admin User Refresh JWT 有效期              |
 | `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                |
 | `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址      |
 | `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥      |
@@ -311,6 +360,8 @@ apps/user-worker/
 - 头像上传接口拒绝匿名调用，设置接口拒绝其他 Hub User 的 OSS path；
 - 重复邮箱、错误密码、禁用身份和非法输入；
 - JWT 可由自身 JWKS 验证，且 issuer/audience/actor type 正确；
+- Gateway 只接受 `token_use=access`，Refresh JWT 不能生成可信身份头；
+- Hub/Admin Refresh 路由隔离，过期、畸形、跨 Actor Type、disabled 和软删除身份刷新均失败；
 - Drizzle Schema 与 migration 的表和关键列一致；
 - 健康检查和数据库就绪检查；
 - OpenAPI 静态产物与代码一致；
@@ -335,12 +386,13 @@ apps/user-worker/
 | U15  | 增加头像 API 的 Docker 冒烟边界检查                 | 已完成 |
 | U16  | 补齐 User Worker 的 OSS 内部密钥部署流程            | 已完成 |
 | U17  | 改为头像二进制上传并接入 OSS 图片压缩               | 已完成 |
+| U18  | 增加无服务端 Session 的长期 Refresh JWT             | 已完成 |
 
 ## 12. 当前实现审计
 
 截至 2026-10-19：
 
-- 注册、两类登录、Hub User `me`、JWKS、健康检查均已实现；
+- 注册、两类登录、两类 Token 刷新、Hub User `me`、JWKS、健康检查均已实现；
 - 首个 Admin User 通过受保护的 CLI 创建，后续 Admin User 可由 active Admin User 通过 API 创建；
 - PostgreSQL Repository、内存测试 Repository、bcrypt 和 RS256 adapter 已实现；
 - domain 同时导出 Drizzle table 数据契约及其推导的完整 `User` 类型，Repository 不再二次映射数据库行；
@@ -348,7 +400,10 @@ apps/user-worker/
 - Cloudflare 与 Docker 入口已实现；
 - Admin 登录和 Hub User 本人接口的 OpenAPI 描述已明确账号创建与可信身份头边界；
 - 回归测试明确覆盖 Admin 无公开注册、同邮箱双身份凭据隔离和 Admin 身份不能冒充 Hub User；
-- 最终检查通过：Prettier、ESLint、User Worker TypeScript 检查、4 个 User 测试文件共 20 项测试、3 个 Gateway 测试文件共 7 项测试、User OpenAPI 一致性检查、Shell 语法检查和 Cloudflare dry-run 构建。
+- U18 最终检查通过：Prettier、ESLint、全仓 TypeScript 检查、32 个测试文件共 130 项测试、
+  OpenAPI 生成校验、Shell 语法检查、五个 Worker 的 Cloudflare dry-run 和 Docker bundle 构建；
+- 使用独立 Compose project 和全新 PostgreSQL 数据卷完成 25 项 Docker 冒烟请求，包含登录、
+  Refresh JWT 刷新和使用新 Access JWT 访问 `/me`。
 
 ## 13. 迭代记录
 
@@ -489,3 +544,16 @@ apps/user-worker/
 - User 校验图片 MIME、魔数和 10 MiB 上限，并通过 OSS Client 请求图片压缩；
 - OSS Worker 增加可选图片压缩能力，统一输出最长边 512px、质量 82 的白底 JPEG；
 - OSS Client 增加 `uploadObject()`，上游可通过 `compressImage` 按需启用压缩。
+
+### 2026-10-19 / U18
+
+- 试点阶段采用长期 Refresh JWT，不创建服务端 Session 表；
+- Refresh JWT 使用独立 audience 和 `token_use=refresh`，不能作为 Access JWT 访问业务 API；
+- 刷新时重新检查 Hub User 或 Admin User 的存在性、软删除状态和禁用状态；
+- 试点阶段不承诺主动撤销、单设备退出或重放检测；
+- 将不透明 Refresh Token、服务端 `auth_session`、原子轮换与重放检测记录为正式阶段演进方案。
+- 新增 Hub User 与 Admin User 独立刷新路由，两者共享 User Service 刷新逻辑；
+- 登录和注册返回 Access JWT、Refresh JWT 及各自有效期，刷新只返回新的 Access JWT；
+- `@wayline/common/identity` 新增 `TokenUse`，User 与 Gateway 不再使用裸字符串表达 Token 用途；
+- Gateway 同时校验 Access audience 和 `token_use=access`，拒绝把 Refresh JWT 解析为可信身份；
+- Docker 冒烟流程增加“登录、刷新、使用新 Access JWT 访问本人资料”。

@@ -1,4 +1,4 @@
-import { ActorType } from "@wayline/common/identity";
+import { ActorType, TokenUse } from "@wayline/common/identity";
 import {
   createLocalJWKSet,
   decodeProtectedHeader,
@@ -13,6 +13,7 @@ import type { TokenVerifier } from "../domain/token-verifier";
 interface Claims {
   sub?: string;
   actor_type?: string;
+  token_use?: string;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -55,13 +56,16 @@ export class ServiceBindingJwksVerifier implements TokenVerifier {
       issuer: this.options.issuer,
       audience: this.options.audience,
       clockTolerance: 30,
-      requiredClaims: ["exp", "sub", "actor_type"],
+      requiredClaims: ["exp", "sub", "actor_type", "token_use"],
     });
     const subject = result.payload.sub;
     const actorType = result.payload.actor_type;
     if (!subject || !uuidPattern.test(subject)) throw new Error("token subject must be a UUID");
     if (actorType !== ActorType.HubUser && actorType !== ActorType.AdminUser) {
       throw new Error("unsupported actor_type");
+    }
+    if (result.payload.token_use !== TokenUse.Access) {
+      throw new Error("unsupported token_use");
     }
     return { id: subject, actorType };
   }

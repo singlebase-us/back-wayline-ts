@@ -1,9 +1,9 @@
 import type { DatabasePinger } from "./module/health/domain/health";
 import type { JwksProvider } from "./module/user/app/dto";
 import type { AvatarStorage } from "./module/user/domain/avatar-storage";
+import type { AuthTokenProvider } from "./module/user/domain/auth-token-provider";
 import type { PasswordHasher } from "./module/user/domain/password-hasher";
 import type { UserRepository } from "./module/user/domain/repository";
-import type { TokenIssuer } from "./module/user/domain/token-issuer";
 import { createUserApp } from "./platform/bootstrap/app";
 
 const unavailable = (): never => {
@@ -22,7 +22,12 @@ const repository: UserRepository = {
 };
 
 const hasher: PasswordHasher = { hash: unavailable, compare: unavailable };
-const tokens: TokenIssuer & JwksProvider = { issue: unavailable, jwks: unavailable };
+const tokens: AuthTokenProvider & JwksProvider = {
+  issueAccess: unavailable,
+  issueRefresh: unavailable,
+  verifyRefresh: unavailable,
+  jwks: unavailable,
+};
 const database: DatabasePinger = { ping: unavailable };
 const avatarStorage: AvatarStorage = {
   upload: unavailable,

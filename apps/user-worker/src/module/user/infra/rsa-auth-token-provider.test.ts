@@ -1,0 +1,97 @@
+import { ActorType, TokenUse } from "@wayline/common/identity";
+import { createLocalJWKSet, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from "jose";
+import { describe, expect, it } from "vitest";
+import { RsaAuthTokenProvider } from "./rsa-auth-token-provider";
+
+const subject = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
+
+async function createProviderFixture(): Promise<{
+  provider: RsaAuthTokenProvider;
+  privateKey: CryptoKey;
+}> {
+  const { privateKey } = await generateKeyPair("RS256", {
+    modulusLength: 2048,
+    extractable: true,
+  });
+  return {
+    privateKey,
+    provider: new RsaAuthTokenProvider({
+      privateKeyPem: await exportPKCS8(privateKey),
+      kid: "user-key",
+      issuer: "wayline",
+      accessAudience: "wayline-api",
+      refreshAudience: "wayline-refresh",
+      accessTtlSeconds: 900,
+      hubRefreshTtlSeconds: 2_592_000,
+      adminRefreshTtlSeconds: 604_800,
+    }),
+  };
+}
+
+async function createProvider(): Promise<RsaAuthTokenProvider> {
+  return (await createProviderFixture()).provider;
+}
+
+describe("RsaAuthTokenProvider", () => {
+  it("issues an access token with the access-only contract", async () => {
+    const provider = await createProvider();
+    const issued = await provider.issueAccess(subject, ActorType.HubUser);
+    const result = await jwtVerify(issued.token, createLocalJWKSet(await provider.jwks()), {
+      issuer: "wayline",
+      audience: "wayline-api",
+      algorithms: ["RS256"],
+    });
+
+    expect(result.payload).toMatchObject({
+      sub: subject,
+      actor_type: ActorType.HubUser,
+      token_use: TokenUse.Access,
+    });
+    expect(result.payload.jti).toEqual(expect.any(String));
+    expect(issued.expiresIn).toBe(900);
+  });
+
+  it("issues and verifies actor-specific refresh tokens", async () => {
+    const provider = await createProvider();
+    const hubToken = await provider.issueRefresh(subject, ActorType.HubUser);
+    const adminToken = await provider.issueRefresh(subject, ActorType.AdminUser);
+
+    const hubPrincipal = await provider.verifyRefresh(hubToken.token);
+    expect(hubPrincipal).toMatchObject({
+      subject,
+      actorType: ActorType.HubUser,
+    });
+    expect(typeof hubPrincipal?.tokenId).toBe("string");
+    await expect(provider.verifyRefresh(adminToken.token)).resolves.toMatchObject({
+      actorType: ActorType.AdminUser,
+    });
+    expect(hubToken.expiresIn).toBe(2_592_000);
+    expect(adminToken.expiresIn).toBe(604_800);
+  });
+
+  it("does not accept an access token as a refresh token", async () => {
+    const provider = await createProvider();
+    const accessToken = await provider.issueAccess(subject, ActorType.HubUser);
+
+    await expect(provider.verifyRefresh(accessToken.token)).resolves.toBeNull();
+    await expect(provider.verifyRefresh("not-a-jwt")).resolves.toBeNull();
+  });
+
+  it("rejects an expired refresh token", async () => {
+    const { provider, privateKey } = await createProviderFixture();
+    const expiredToken = await new SignJWT({
+      actor_type: ActorType.HubUser,
+      token_use: TokenUse.Refresh,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "user-key" })
+      .setSubject(subject)
+      .setIssuer("wayline")
+      .setAudience("wayline-refresh")
+      .setJti(crypto.randomUUID())
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 120)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .sign(privateKey);
+
+    await expect(provider.verifyRefresh(expiredToken)).resolves.toBeNull();
+  });
+});

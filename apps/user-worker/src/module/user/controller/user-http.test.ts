@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { User } from "../domain/user";
-import { presentAuthentication, presentAvatarUpload, presentUser } from "./user-http";
+import {
+  presentAuthentication,
+  presentAvatarUpload,
+  presentRefreshAuthentication,
+  presentUser,
+} from "./user-http";
 
 const user: User = {
   id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
@@ -27,16 +32,36 @@ describe("User HTTP presenters", () => {
   });
 
   it("maps transport-neutral authentication results to the wire contract", () => {
-    expect(presentAuthentication({ token: "jwt", expiresIn: 3600, user })).toEqual({
-      access_token: "jwt",
+    expect(
+      presentAuthentication({
+        accessToken: "access-jwt",
+        accessExpiresIn: 900,
+        refreshToken: "refresh-jwt",
+        refreshExpiresIn: 2_592_000,
+        user,
+      }),
+    ).toEqual({
+      access_token: "access-jwt",
+      refresh_token: "refresh-jwt",
       token_type: "Bearer",
-      expires_in: 3600,
+      expires_in: 900,
+      refresh_expires_in: 2_592_000,
       user: {
         id: user.id,
         username: user.username,
         email: user.email,
         avatar_uri: user.avatarUri,
       },
+    });
+  });
+
+  it("maps refreshed access tokens without exposing a replacement refresh token", () => {
+    expect(
+      presentRefreshAuthentication({ accessToken: "new-access-jwt", accessExpiresIn: 900 }),
+    ).toEqual({
+      access_token: "new-access-jwt",
+      token_type: "Bearer",
+      expires_in: 900,
     });
   });
 

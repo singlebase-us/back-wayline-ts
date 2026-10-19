@@ -10,17 +10,21 @@ import { PostgresDatabasePinger } from "./module/health/infra/postgres-database-
 import { BcryptPasswordHasher } from "./module/user/infra/bcrypt-password-hasher";
 import { OssAvatarStorage } from "./module/user/infra/oss-avatar-storage";
 import { PostgresUserRepository } from "./module/user/infra/postgres-user-repository";
-import { RsaTokenIssuer } from "./module/user/infra/rsa-token-issuer";
+import { RsaAuthTokenProvider } from "./module/user/infra/rsa-auth-token-provider";
 import { createUserApp } from "./platform/bootstrap/app";
 import { PostgresClient } from "./platform/database/postgres-client";
 
 const database = new PostgresClient(requiredEnvironment("USER_DATABASE_URL"));
-const tokens = new RsaTokenIssuer({
+const accessAudience = environment("USER_JWT_AUDIENCE", "wayline-api");
+const tokens = new RsaAuthTokenProvider({
   privateKeyPem: readRequiredFile("USER_JWT_PRIVATE_KEY_FILE"),
   kid: environment("USER_JWT_KEY_ID", "wayline-jwt-1"),
   issuer: environment("USER_JWT_ISSUER", "wayline"),
-  audience: environment("USER_JWT_AUDIENCE", "wayline-api"),
-  ttlSeconds: integerEnvironment("USER_JWT_ACCESS_TTL_SECONDS", 3600),
+  accessAudience,
+  refreshAudience: environment("USER_JWT_REFRESH_AUDIENCE", `${accessAudience}:refresh`),
+  accessTtlSeconds: integerEnvironment("USER_JWT_ACCESS_TTL_SECONDS", 900),
+  hubRefreshTtlSeconds: integerEnvironment("USER_JWT_HUB_REFRESH_TTL_SECONDS", 2_592_000),
+  adminRefreshTtlSeconds: integerEnvironment("USER_JWT_ADMIN_REFRESH_TTL_SECONDS", 604_800),
 });
 const app = createUserApp({
   repository: new PostgresUserRepository(database, environment("USER_DATABASE_SCHEMA", "user")),

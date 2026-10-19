@@ -16,6 +16,10 @@ _Avoid_: Hub User with a role, Developer Profile, self-registered admin, superus
 The JWT claim distinguishing a Hub User (`user`) from an Admin User (`admin`).
 _Avoid_: Role, account type
 
-**Wayline JWT**:
-An RS256 token issued by the User context and verified by the Gateway through JWKS.
-_Avoid_: Supabase token, session token
+**Access JWT**:
+A short-lived RS256 token issued by the User context and verified by the Gateway through JWKS. It carries `token_use=access` and the Gateway audience.
+_Avoid_: Refresh JWT, Supabase token, session token
+
+**Refresh JWT**:
+A long-lived pilot-stage RS256 token accepted only by the User context to issue a new Access JWT. It carries `token_use=refresh` and a distinct audience; it is not a server-side Session and cannot be actively revoked.
+_Avoid_: Access JWT, rotating refresh token, session token

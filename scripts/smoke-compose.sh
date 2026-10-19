@@ -90,6 +90,11 @@ request 'duplicate hub register' 409 POST '/user/api/v1/user/register' "${REGIST
 request 'hub login' 200 POST '/user/api/v1/user/login' "${LOGIN_BODY}"
 
 TOKEN="$(node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")).data?.access_token; if(typeof value!=="string"||!value) process.exit(1); process.stdout.write(value)' < "${BODY_FILE}")"
+REFRESH_TOKEN="$(node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")).data?.refresh_token; if(typeof value!=="string"||!value) process.exit(1); process.stdout.write(value)' < "${BODY_FILE}")"
+REFRESH_BODY="$(node -e 'process.stdout.write(JSON.stringify({refresh_token:process.argv[1]}))' "${REFRESH_TOKEN}")"
+
+request 'hub token refresh' 200 POST '/user/api/v1/user/token/refresh' "${REFRESH_BODY}"
+TOKEN="$(node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")).data?.access_token; if(typeof value!=="string"||!value) process.exit(1); process.stdout.write(value)' < "${BODY_FILE}")"
 
 request 'hub me without token' 401 GET '/user/api/v1/user/me'
 request 'hub me with token' 200 GET '/user/api/v1/user/me' '' "${TOKEN}"

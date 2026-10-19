@@ -9,7 +9,7 @@ A verified User or Admin identity represented by an internal header that public 
 _Avoid_: Session, Supabase User
 
 **Anonymous Request**:
-A request without an accepted Wayline JWT; invalid JWTs deliberately become anonymous requests.
+A request without an accepted Access JWT; invalid JWTs and Refresh JWTs deliberately become anonymous requests.
 _Avoid_: Guest User
 
 **Route**:

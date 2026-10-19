@@ -22,6 +22,7 @@ export const userErrors = {
   avatarNotFound: new UserError(410007, 400, "avatar object not found"),
   avatarStorageUnavailable: (cause: unknown) =>
     new UserError(410008, 503, "avatar storage unavailable", { cause }),
+  invalidRefreshToken: new UserError(410009, 401, "invalid refresh token"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {
@@ -52,9 +53,9 @@ export class AvatarStorageNotConfiguredError extends Error {
   }
 }
 
-export class TokenIssuerNotConfiguredError extends Error {
+export class AuthTokenProviderNotConfiguredError extends Error {
   constructor() {
-    super("token issuer is not configured");
-    this.name = "TokenIssuerNotConfiguredError";
+    super("auth token provider is not configured");
+    this.name = "AuthTokenProviderNotConfiguredError";
   }
 }
