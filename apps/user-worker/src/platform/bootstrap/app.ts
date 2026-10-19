@@ -11,6 +11,7 @@ import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { UserRepository } from "../../module/user/domain/repository";
 import type { TokenIssuer } from "../../module/user/domain/token-issuer";
 import { BcryptPasswordHasher } from "../../module/user/infra/bcrypt-password-hasher";
+import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { PostgresUserRepository } from "../../module/user/infra/postgres-user-repository";
 import { RsaTokenIssuer } from "../../module/user/infra/rsa-token-issuer";
 import { UserService } from "../../module/user/service/user-service";
@@ -42,7 +43,12 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
   app.route(
     "/",
     createUserRouter({
-      service: new UserService(dependencies.repository, dependencies.hasher, dependencies.tokens),
+      service: new UserService(
+        dependencies.repository,
+        dependencies.hasher,
+        new PasswordValidator(),
+        dependencies.tokens,
+      ),
       jwks: dependencies.tokens,
     }),
   );

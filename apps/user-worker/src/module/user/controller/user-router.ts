@@ -2,13 +2,18 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { internalHeaders } from "@wayline/contracts";
 import type { JwksProvider } from "../app/dto";
 import { userErrors } from "../domain/errors";
+import { passwordLength } from "../domain/password-validator";
 import type { UserService } from "../service/user-service";
 
 const registerSchema = z
   .object({
     username: z.string().openapi({ example: "Alice" }),
     email: z.string().openapi({ example: "alice@example.com" }),
-    password: z.string().openapi({ example: "correct-horse-battery-staple" }),
+    password: z
+      .string()
+      .min(passwordLength.min)
+      .max(passwordLength.max)
+      .openapi({ example: "correct-horse-battery-staple" }),
   })
   .openapi("RegisterHubUserRequest");
 
@@ -23,7 +28,11 @@ const createAdminSchema = z
   .object({
     username: z.string().openapi({ example: "Operator" }),
     email: z.string().openapi({ example: "operator@wayline.example" }),
-    password: z.string().openapi({ example: "correct-horse-battery-staple" }),
+    password: z
+      .string()
+      .min(passwordLength.min)
+      .max(passwordLength.max)
+      .openapi({ example: "correct-horse-battery-staple" }),
   })
   .openapi("CreateAdminUserRequest");
 

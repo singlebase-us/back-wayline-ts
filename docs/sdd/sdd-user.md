@@ -263,6 +263,7 @@ apps/user-worker/
 必须覆盖：
 
 - Hub User 注册、输入规范化、自动登录；
+- 新密码长度必须位于闭区间 `[5, 32]`，由 infra Password Validator 统一校验；
 - Hub User 与 Admin User 同邮箱时仍保持身份隔离；
 - Admin 登录签发 `actor_type=admin`；
 - 不存在 Admin 公开注册 API；

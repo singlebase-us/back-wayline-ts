@@ -7,6 +7,7 @@ import type {
 } from "../app/dto";
 import { userErrors } from "../domain/errors";
 import type { PasswordHasher } from "../domain/password-hasher";
+import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
 import type { TokenIssuer } from "../domain/token-issuer";
 import type { ActorType, User } from "../domain/user";
@@ -18,6 +19,7 @@ export class UserService {
   constructor(
     readonly repository: UserRepository,
     readonly hasher: PasswordHasher,
+    readonly passwordValidator: PasswordValidator,
     readonly tokens: TokenIssuer | null,
     readonly now: () => Date = () => new Date(),
   ) {}
@@ -29,8 +31,7 @@ export class UserService {
       !email ||
       !username ||
       username.length > 64 ||
-      request.password.length < 8 ||
-      request.password.length > 72
+      !this.passwordValidator.isValid(request.password)
     ) {
       throw userErrors.invalidInput;
     }
@@ -81,8 +82,7 @@ export class UserService {
       !email ||
       !normalizedUsername ||
       normalizedUsername.length > 64 ||
-      password.length < 8 ||
-      password.length > 72
+      !this.passwordValidator.isValid(password)
     ) {
       throw userErrors.invalidInput;
     }

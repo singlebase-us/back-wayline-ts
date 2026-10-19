@@ -4,6 +4,7 @@ import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { TokenIssuer } from "../../module/user/domain/token-issuer";
 import type { ActorType, User } from "../../module/user/domain/user";
 import { InMemoryUserRepository } from "../../module/user/infra/in-memory-user-repository";
+import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { UserService } from "../../module/user/service/user-service";
 import { createUserApp } from "./app";
 
@@ -32,7 +33,7 @@ class TestTokens implements TokenIssuer, JwksProvider {
 function fixture() {
   const repository = new InMemoryUserRepository();
   const tokens = new TestTokens();
-  const service = new UserService(repository, new TestHasher(), tokens);
+  const service = new UserService(repository, new TestHasher(), new PasswordValidator(), tokens);
   return {
     repository,
     tokens,

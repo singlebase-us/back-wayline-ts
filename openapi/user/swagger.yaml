@@ -131,6 +131,8 @@ components:
           example: alice@example.com
         password:
           type: string
+          minLength: 5
+          maxLength: 32
           example: correct-horse-battery-staple
       required:
         - username
@@ -176,6 +178,8 @@ components:
           example: operator@wayline.example
         password:
           type: string
+          minLength: 5
+          maxLength: 32
           example: correct-horse-battery-staple
       required:
         - username

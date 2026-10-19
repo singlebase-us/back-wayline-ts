@@ -1,4 +1,5 @@
 import { BcryptPasswordHasher } from "../../module/user/infra/bcrypt-password-hasher";
+import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { PostgresUserRepository } from "../../module/user/infra/postgres-user-repository";
 import { UserService } from "../../module/user/service/user-service";
 import { PostgresClient } from "../database/postgres-client";
@@ -20,6 +21,7 @@ export async function createAdmin(input: CreateAdminInput): Promise<{ id: string
   const service = new UserService(
     repository,
     new BcryptPasswordHasher(positiveInteger(input.bcryptCost, "USER_BCRYPT_COST")),
+    new PasswordValidator(),
     null,
   );
   return await service.createAdminUser(input.username, input.email, input.password);

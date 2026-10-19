@@ -189,6 +189,8 @@
           },
           "password": {
             "type": "string",
+            "minLength": 5,
+            "maxLength": 32,
             "example": "correct-horse-battery-staple"
           }
         },
@@ -253,6 +255,8 @@
           },
           "password": {
             "type": "string",
+            "minLength": 5,
+            "maxLength": 32,
             "example": "correct-horse-battery-staple"
           }
         },
