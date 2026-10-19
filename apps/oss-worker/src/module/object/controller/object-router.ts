@@ -6,6 +6,7 @@ import {
   deleteObjectRequestSchema,
   downloadResponseSchema,
   objectMetadataResponseSchema,
+  objectPathSchema,
   objectQuerySchema,
   uploadResponseSchema,
 } from "../app/dto";
@@ -16,6 +17,13 @@ import type { ObjectService } from "../service/object-service";
 const errorSchema = z
   .object({ code: z.number().int(), message: z.string() })
   .openapi("OssErrorResponse");
+const objectContentParamsSchema = z.object({
+  path: objectPathSchema.openapi({
+    param: { name: "path", in: "path" },
+    description: "完整对象路径，可包含多级目录",
+    example: "avatar/user/9f723f10-b43b-4a79-9a22-97c1de38cf27/object-id-avatar.png",
+  }),
+});
 
 export function createObjectRouter(service: ObjectService): OpenAPIHono {
   const router = new OpenAPIHono({
@@ -83,6 +91,22 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
     },
   );
 
+  router.openAPIRegistry.registerPath(createContentRoute());
+  router.openapi(
+    {
+      ...createContentRoute(),
+      path: "/api/v1/objects/content/{path{.+}}",
+      hide: true,
+    },
+    async (c) => {
+      const download = await service.createDownload(actor(c.req.raw.headers), {
+        path: c.req.valid("param").path,
+        expiresIn: undefined,
+      });
+      return c.redirect(download.signed_url, 302);
+    },
+  );
+
   router.openapi(
     createRoute({
       method: "delete",
@@ -100,6 +124,34 @@ export function createObjectRouter(service: ObjectService): OpenAPIHono {
   );
 
   return router;
+}
+
+function createContentRoute() {
+  return createRoute({
+    method: "get",
+    path: "/api/v1/objects/content/{path}",
+    summary: "按路径获取私有对象",
+    description: "验证对象所有权后，重定向到 Supabase Storage 的限时签名地址。",
+    tags: ["对象存储"],
+    security: [{ BearerAuth: [] }],
+    request: { params: objectContentParamsSchema },
+    responses: {
+      302: {
+        description: "重定向到对象内容",
+        headers: {
+          Location: {
+            description: "Supabase Storage 限时签名地址",
+            schema: { type: "string", format: "uri" },
+          },
+        },
+      },
+      400: jsonResponse("请求无效", errorSchema),
+      401: jsonResponse("未认证", errorSchema),
+      403: jsonResponse("无权访问对象", errorSchema),
+      404: jsonResponse("对象不存在", errorSchema),
+      503: jsonResponse("对象存储不可用", errorSchema),
+    },
+  });
 }
 
 function actor(headers: Headers): Actor {

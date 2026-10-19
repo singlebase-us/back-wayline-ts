@@ -655,6 +655,99 @@
         }
       }
     },
+    "/api/v1/objects/content/{path}": {
+      "get": {
+        "summary": "按路径获取私有对象",
+        "description": "验证对象所有权后，重定向到 Supabase Storage 的限时签名地址。",
+        "tags": [
+          "对象存储"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "完整对象路径，可包含多级目录",
+              "example": "avatar/user/9f723f10-b43b-4a79-9a22-97c1de38cf27/object-id-avatar.png"
+            },
+            "required": true,
+            "description": "完整对象路径，可包含多级目录",
+            "name": "path",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "重定向到对象内容",
+            "headers": {
+              "Location": {
+                "description": "Supabase Storage 限时签名地址",
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OssErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OssErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问对象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OssErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OssErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "对象存储不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OssErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/objects": {
       "delete": {
         "summary": "删除当前身份拥有的对象",

@@ -83,4 +83,14 @@ describe("oss worker", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ code: 440003, message: "forbidden" });
   });
+
+  it("redirects an owned object path to its signed download URL", async () => {
+    const path = `avatar/user/${userId}/object-id-avatar.png`;
+    const response = await app().request(`http://oss/api/v1/objects/content/${path}`, {
+      headers: { "X-User-ID": userId },
+    });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("https://storage.example/download?token=signed");
+  });
 });

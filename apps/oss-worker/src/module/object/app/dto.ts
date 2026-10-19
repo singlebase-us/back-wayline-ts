@@ -4,7 +4,7 @@ const businessCodeSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,62}$/)
   .meta({ example: "avatar" });
-const objectPathSchema = z.string().min(1).max(1024);
+export const objectPathSchema = z.string().min(1).max(1024);
 
 export const createUploadRequestSchema = z
   .object({

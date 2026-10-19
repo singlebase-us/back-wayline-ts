@@ -108,6 +108,7 @@ await fetch(data.upload_url, {
 ### 其他接口
 
 - `POST /oss/api/v1/objects/download-url`：为私有对象签发限时下载 URL；
+- `GET /oss/api/v1/objects/content/<path>`：校验所有权后重定向到对象内容，`path` 可包含多级目录；
 - `GET /oss/api/v1/objects/metadata?path=...`：读取对象大小、MIME、ETag 和时间；
 - `DELETE /oss/api/v1/objects`：删除当前身份拥有的对象。
 
