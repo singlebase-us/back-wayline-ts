@@ -1,7 +1,16 @@
 import type { ActorType } from "@wayline/common/identity";
 import { jsonb, pgSchema, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 
-export type AuditResourceType = "organization" | "developer_profile";
+export type AuditResourceType =
+  | "organization"
+  | "developer_profile"
+  | "task_group"
+  | "delivery_request"
+  | "delivery_request_revision"
+  | "task_node"
+  | "task_node_comment"
+  | "dependency_edge"
+  | "graph_mutation";
 
 const hubSchema = pgSchema("hub");
 
