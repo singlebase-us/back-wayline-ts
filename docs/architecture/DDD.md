@@ -100,3 +100,11 @@ ESLint 会检查最关键的 domain、app 和 service 反向依赖。测试跟�
   `is_deleted` 更新为 `TRUE`，不得执行物理 `DELETE`。
 - 业务唯一约束使用 `WHERE is_deleted = FALSE` 的部分唯一索引，避免已软删除记录占用唯一值。
 - 业务表外键不得使用会物理删除数据的 `ON DELETE CASCADE`。
+
+## 对象存储边界
+
+- OSS Worker 的 `domain/ObjectStorage` 是供应商无关 port，Supabase REST API 只允许出现在
+  `infra` adapter；业务 service 和 controller 不依赖 Supabase SDK 或协议。
+- 对象路径由 service 生成并包含 actor type 和 actor ID；controller 不接受客户端指定上传路径。
+- 文件内容使用签名 URL 直传对象存储，不通过 Worker 中转。
+- Supabase `storage` schema 由 Supabase 管理，不作为本项目的 Drizzle table，也不得直接修改。

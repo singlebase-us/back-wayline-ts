@@ -115,6 +115,31 @@ importers:
         specifier: latest
         version: 8.23.1
 
+  apps/oss-worker:
+    dependencies:
+      "@hono/zod-openapi":
+        specifier: latest
+        version: 1.6.3(hono@4.13.13)(zod@4.6.7)
+      "@wayline/contracts":
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      "@wayline/node-runtime":
+        specifier: workspace:*
+        version: link:../../packages/node-runtime
+      "@wayline/platform":
+        specifier: workspace:*
+        version: link:../../packages/platform
+      hono:
+        specifier: latest
+        version: 4.13.13
+      zod:
+        specifier: latest
+        version: 4.6.7
+    devDependencies:
+      "@wayline/testing":
+        specifier: workspace:*
+        version: link:../../packages/testing
+
   apps/user-worker:
     dependencies:
       "@hono/zod-openapi":

@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { SupabaseObjectStorage } from "./supabase-object-storage";
+
+describe("SupabaseObjectStorage", () => {
+  it("uses a modern secret key only as the apikey header", async () => {
+    const requests: Request[] = [];
+    const storage = new SupabaseObjectStorage(
+      "https://project.supabase.co",
+      "sb_secret_test",
+      "wayline",
+      async (input, init) => {
+        requests.push(new Request(input, init));
+        return Response.json({
+          url: "/object/upload/sign/wayline/avatar/user/id/file.png?token=signed-token",
+        });
+      },
+    );
+
+    await expect(storage.createSignedUpload("avatar/user/id/file.png")).resolves.toEqual({
+      url: "https://project.supabase.co/storage/v1/object/upload/sign/wayline/avatar/user/id/file.png?token=signed-token",
+      token: "signed-token",
+    });
+    expect(requests[0]?.headers.get("apikey")).toBe("sb_secret_test");
+    expect(requests[0]?.headers.get("authorization")).toBeNull();
+  });
+
+  it("supports legacy service-role JWTs and maps missing objects", async () => {
+    const requests: Request[] = [];
+    const legacyKey = "header.payload.signature";
+    const storage = new SupabaseObjectStorage(
+      "https://project.supabase.co",
+      legacyKey,
+      "wayline",
+      async (input, init) => {
+        requests.push(new Request(input, init));
+        return new Response("missing", { status: 404 });
+      },
+    );
+
+    await expect(storage.metadata("avatar/user/id/missing.png")).rejects.toMatchObject({
+      name: "ObjectNotFoundError",
+    });
+    expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${legacyKey}`);
+  });
+
+  it("deletes objects through the Storage API", async () => {
+    const requests: Request[] = [];
+    const storage = new SupabaseObjectStorage(
+      "https://project.supabase.co",
+      "sb_secret_test",
+      "wayline",
+      async (input, init) => {
+        requests.push(new Request(input, init));
+        return Response.json([]);
+      },
+    );
+    const path = "avatar/user/id/file.png";
+
+    await storage.delete(path);
+
+    expect(requests[0]?.method).toBe("DELETE");
+    expect(new URL(requests[0]?.url ?? "").pathname).toBe("/storage/v1/object/wayline");
+    await expect(requests[0]?.json()).resolves.toEqual({ prefixes: [path] });
+  });
+});

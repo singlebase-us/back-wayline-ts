@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createAiOpenApiDocument } from "../apps/ai-worker/src/openapi";
 import { createGatewayOpenApiDocument } from "../apps/gateway-worker/src/openapi";
 import { createHubOpenApiDocument } from "../apps/hub-worker/src/openapi";
+import { createOssOpenApiDocument } from "../apps/oss-worker/src/openapi";
 import { createUserOpenApiDocument } from "../apps/user-worker/src/openapi";
 import { stringify as stringifyYaml } from "yaml";
 
@@ -11,6 +12,7 @@ const generators = {
   user: createUserOpenApiDocument,
   hub: createHubOpenApiDocument,
   ai: createAiOpenApiDocument,
+  oss: createOssOpenApiDocument,
 } as const;
 
 type Service = keyof typeof generators;

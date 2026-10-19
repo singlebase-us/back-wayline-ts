@@ -1,0 +1,99 @@
+import { OpenAPIHono } from "@hono/zod-openapi";
+import { accessLog, requestId } from "@wayline/platform/http/middleware";
+import { errorResponse } from "@wayline/platform/http/response";
+import { createHealthRouter } from "../../module/health/controller/health-router";
+import { HealthService } from "../../module/health/service/health-service";
+import { createObjectRouter } from "../../module/object/controller/object-router";
+import type { ObjectStorage } from "../../module/object/domain/object-storage";
+import { SupabaseObjectStorage } from "../../module/object/infra/supabase-object-storage";
+import { ObjectService } from "../../module/object/service/object-service";
+
+export interface OssBindings {
+  OSS_SUPABASE_URL: string;
+  OSS_SUPABASE_SECRET_KEY: string;
+  OSS_BUCKET: string;
+  OSS_SIGNED_URL_TTL_SECONDS: string;
+  OSS_MAX_SIGNED_URL_TTL_SECONDS: string;
+}
+
+export interface OssAppConfig {
+  bucket: string;
+  signedUrlTtlSeconds: number;
+  maxSignedUrlTtlSeconds: number;
+}
+
+export function createOssApp(storage: ObjectStorage, config: OssAppConfig): OpenAPIHono {
+  const app = new OpenAPIHono();
+  app.use("*", requestId, accessLog);
+  app.onError((error, c) => errorResponse(c, error));
+  app.route("/", createHealthRouter(new HealthService()));
+  app.route(
+    "/",
+    createObjectRouter(
+      new ObjectService(
+        storage,
+        config.bucket,
+        config.signedUrlTtlSeconds,
+        config.maxSignedUrlTtlSeconds,
+      ),
+    ),
+  );
+  return app;
+}
+
+let cached: { key: string; app: OpenAPIHono } | undefined;
+
+export async function fetchOssWorker(
+  request: Request,
+  env: OssBindings,
+  executionContext: ExecutionContext,
+): Promise<Response> {
+  const key = environmentKey(env);
+  if (!cached || cached.key !== key) {
+    const config = configFromBindings(env);
+    cached = {
+      key,
+      app: createOssApp(
+        new SupabaseObjectStorage(env.OSS_SUPABASE_URL, env.OSS_SUPABASE_SECRET_KEY, config.bucket),
+        config,
+      ),
+    };
+  }
+  return await cached.app.fetch(request, env, executionContext);
+}
+
+export function configFromBindings(env: OssBindings): OssAppConfig {
+  const signedUrlTtlSeconds = positiveInteger(
+    env.OSS_SIGNED_URL_TTL_SECONDS,
+    "OSS_SIGNED_URL_TTL_SECONDS",
+  );
+  const maxSignedUrlTtlSeconds = positiveInteger(
+    env.OSS_MAX_SIGNED_URL_TTL_SECONDS,
+    "OSS_MAX_SIGNED_URL_TTL_SECONDS",
+  );
+  if (signedUrlTtlSeconds > maxSignedUrlTtlSeconds) {
+    throw new Error("OSS_SIGNED_URL_TTL_SECONDS must not exceed OSS_MAX_SIGNED_URL_TTL_SECONDS");
+  }
+  const bucket = env.OSS_BUCKET.trim();
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(bucket)) {
+    throw new Error("OSS_BUCKET is invalid");
+  }
+  return { bucket, signedUrlTtlSeconds, maxSignedUrlTtlSeconds };
+}
+
+function environmentKey(env: OssBindings): string {
+  return [
+    env.OSS_SUPABASE_URL,
+    env.OSS_SUPABASE_SECRET_KEY,
+    env.OSS_BUCKET,
+    env.OSS_SIGNED_URL_TTL_SECONDS,
+    env.OSS_MAX_SIGNED_URL_TTL_SECONDS,
+  ].join("\0");
+}
+
+function positiveInteger(input: string, name: string): number {
+  const value = Number.parseInt(input, 10);
+  if (!Number.isSafeInteger(value) || value <= 0)
+    throw new Error(`${name} must be a positive integer`);
+  return value;
+}

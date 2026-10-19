@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+const businessCodeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,62}$/)
+  .meta({ example: "avatar" });
+const objectPathSchema = z.string().min(1).max(1024);
+
+export const createUploadRequestSchema = z
+  .object({
+    business_code: businessCodeSchema,
+    filename: z.string().min(1).max(255).meta({ example: "avatar.png" }),
+  })
+  .transform(({ business_code, filename }) => ({ businessCode: business_code, filename }))
+  .meta({ id: "CreateUploadRequest" });
+
+export const createDownloadRequestSchema = z
+  .object({
+    path: objectPathSchema,
+    expires_in: z.number().int().positive().optional().meta({ example: 3600 }),
+  })
+  .transform(({ path, expires_in }) => ({ path, expiresIn: expires_in }))
+  .meta({ id: "CreateDownloadRequest" });
+
+export const deleteObjectRequestSchema = z
+  .object({ path: objectPathSchema })
+  .meta({ id: "DeleteObjectRequest" });
+
+export const objectQuerySchema = z.object({ path: objectPathSchema });
+
+export const objectResponseSchema = z
+  .object({ bucket: z.string(), path: z.string(), filename: z.string() })
+  .meta({ id: "StorageObject" });
+
+export const uploadResponseSchema = z
+  .object({
+    object: objectResponseSchema,
+    upload_url: z.url(),
+    token: z.string(),
+    method: z.literal("PUT"),
+  })
+  .meta({ id: "SignedUpload" });
+
+export const downloadResponseSchema = z
+  .object({ path: z.string(), signed_url: z.url(), expires_at: z.iso.datetime() })
+  .meta({ id: "SignedDownload" });
+
+export const objectMetadataResponseSchema = z
+  .object({
+    path: z.string(),
+    size: z.number().int().nonnegative().nullable(),
+    content_type: z.string().nullable(),
+    etag: z.string().nullable(),
+    created_at: z.string().nullable(),
+    updated_at: z.string().nullable(),
+  })
+  .meta({ id: "ObjectMetadata" });
+
+export type CreateUploadRequest = z.output<typeof createUploadRequestSchema>;
+export type CreateDownloadRequest = z.output<typeof createDownloadRequestSchema>;
+export type ObjectResponse = z.output<typeof objectResponseSchema>;
+export type UploadResponse = z.output<typeof uploadResponseSchema>;
+export type DownloadResponse = z.output<typeof downloadResponseSchema>;
+export type ObjectMetadataResponse = z.output<typeof objectMetadataResponseSchema>;

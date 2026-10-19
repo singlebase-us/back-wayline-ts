@@ -22,6 +22,10 @@
       "main": "src/index.ts",
       "compatibility_flags": ["nodejs_compat"],
     },
+    "oss": {
+      "name": "back-wayline-oss",
+      "main": "src/index.ts",
+    },
     "user": {
       "name": "back-wayline-user",
       "main": "src/index.ts",

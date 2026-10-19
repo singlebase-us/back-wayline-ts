@@ -1,0 +1,21 @@
+{
+  "name": "@wayline/oss-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --env='' --outdir dist",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.docker.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "latest",
+    "@wayline/contracts": "workspace:*",
+    "@wayline/node-runtime": "workspace:*",
+    "@wayline/platform": "workspace:*",
+    "hono": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@wayline/testing": "workspace:*"
+  }
+}
