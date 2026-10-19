@@ -1,5 +1,6 @@
 import type { HealthResponse } from "../app/health-dto";
-import { HealthUnavailableError, type DatabasePinger } from "../domain/health";
+import { HealthUnavailableError } from "../domain/error";
+import type { DatabasePinger } from "../domain/health";
 
 export class HealthService {
   constructor(private readonly database: DatabasePinger) {}

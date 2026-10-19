@@ -1,8 +1,8 @@
 # Hub Worker 软件设计说明
 
-> 状态：待审批，未开始实现
+> 状态：MVP 已完成
 >
-> 版本：0.4
+> 版本：0.8
 >
 > 最后更新：2026-10-19
 >
@@ -10,7 +10,7 @@
 >
 > 接口草案：[Hub Worker RESTful API 草案](./api-hub.md)
 >
-> 范围说明：本文给出 Hub Worker 的总体开发计划；当前只批准后才实施 H0-H4 的“Hub 基础 MVP”。任务图系统在后续阶段单独设计和开发。
+> 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”已按审批范围实现。任务图系统在后续阶段单独设计和开发。
 
 ## 1. 目标
 
@@ -85,9 +85,9 @@ Developer Profile 不关联 Admin User 或 Hub User，不具有登录和授权�
 
 ### 3.4 业务删除统一使用软删除
 
-- Organization、Membership、Developer Profile 以及后续任务、评论等 Hub 业务资源均使用 `deleted_at` 表示软删除；
-- 执行软删除时同时更新 `deleted_at` 和 `updated_at`（具有 `updated_at` 的资源）；
-- Repository 的默认读取、列表和唯一性判断只考虑 `deleted_at IS NULL` 的记录；
+- Organization、Membership、Developer Profile 以及后续任务、评论等 Hub 业务资源均使用 `is_deleted` 布尔字段表示软删除，与仓库现有 DDD 约定保持一致；
+- 执行软删除时设置 `is_deleted = TRUE`，并更新 `updated_at`（具有 `updated_at` 的资源）；
+- Repository 的默认读取、列表和唯一性判断只考虑 `is_deleted = FALSE` 的记录；
 - 软删除必须与审计事件在同一事务中完成，不级联物理删除关联历史；
 - `archived` 是 Organization 的业务生命周期状态，不等同于软删除；
 - 当前阶段开放 Admin Organization 软删除 API；Membership 和 Developer Profile 暂无删除 API，但模型和 Repository 必须遵循软删除规则；
@@ -158,7 +158,7 @@ Organization
 ├── status: active | suspended | archived
 ├── createdAt: timestamptz
 ├── updatedAt: timestamptz
-└── deletedAt: timestamptz | null
+└── isDeleted: boolean
 ```
 
 不变量：
@@ -177,8 +177,9 @@ OrganizationMembership
 ├── organizationId: UUID（Hub 内部外键）
 ├── hubUserId: UUID（User 上下文逻辑引用）
 ├── role: owner | collaborator
+├── isDeleted: boolean
 ├── createdAt: timestamptz
-└── deletedAt: timestamptz | null
+└── updatedAt: timestamptz
 ```
 
 不变量：
@@ -198,9 +199,9 @@ DeveloperProfile
 ├── bio: string（trim 后最大 4000）
 ├── technologyStack: string（trim 后最大 4000）
 ├── strengths: string（trim 后最大 4000）
+├── isDeleted: boolean
 ├── createdAt: timestamptz
-├── updatedAt: timestamptz
-└── deletedAt: timestamptz | null
+└── updatedAt: timestamptz
 ```
 
 姓名必填，其余展示字段允许为空字符串或 `null`。本阶段不加入可用状态、身份关联、组织关联或任务关联。
@@ -312,7 +313,7 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 
 当前阶段只开放 `DELETE /api/v1/admin/organizations/{id}`。所有当前和后续删除路由均遵循：
 
-- HTTP 可以使用 `DELETE` 表达删除意图，但持久化只能设置 `deleted_at`；
+- HTTP 可以使用 `DELETE` 表达删除意图，但持久化只能设置 `is_deleted = TRUE`；
 - 重复删除应保持幂等，不物理删除行；
 - 普通查询不得返回已软删除记录；
 - 是否提供恢复接口必须按资源单独审批；
@@ -367,13 +368,14 @@ type ActorContext = { type: "user"; id: string } | { type: "admin"; id: string }
 
 SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责运行时类型映射。已经存在的 `000001_init-organization-model` 不原地修改。
 
-计划增加：
+实际 migration：
 
-| Migration | 内容                                                                                                                 |
-| --------- | -------------------------------------------------------------------------------------------------------------------- |
-| `000002`  | 为 `organizations` 增加 `deleted_at`；增加 `organization_memberships`、约束、索引，并为已有组织回填 Owner Membership |
-| `000003`  | `developer_profiles`、软删除字段、约束与稳定分页索引                                                                 |
-| `000004`  | `audit_events`、查询索引                                                                                             |
+| Migration | 内容                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `000002`  | 为 `organizations` 增加 `is_deleted`，并把现有索引调整为只覆盖未删除记录                 |
+| `000003`  | 增加 `organization_memberships`、约束、索引，并为已有 Organization 回填 Owner Membership |
+| `000004`  | 增加 `developer_profiles`、软删除字段、约束与稳定分页索引                                |
+| `000005`  | 增加 `audit_events` 与资源、Organization、Actor 查询索引                                 |
 
 关键数据库规则：
 
@@ -383,12 +385,12 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - Membership 使用独立 UUID 主键；只覆盖未删除记录的部分唯一索引分别保证成员不重复、一个 Organization 最多一个有效 Owner；
 - 所有状态和角色使用 CHECK 约束；
 - 所有时间使用 `TIMESTAMPTZ`；
-- 业务 Repository 默认查询必须显式包含 `deleted_at IS NULL`；
+- 业务 Repository 默认查询必须显式包含 `is_deleted = FALSE`；
 - Organization 创建、Owner Membership 和审计事件在一个事务中提交；
 - Organization/Profile 更新和审计事件在一个事务中提交；
 - migration 必须能在空数据库完整 up/down，也必须能从现有 `000001` 数据安全升级。
 
-Postgres adapter 需要提供显式事务能力；业务 Service 依赖抽象的工作单元或事务型 Repository，不直接依赖 Drizzle 或 `pg`。
+Postgres adapter 需要提供显式事务能力；业务 Service 依赖 `HubTransaction` 抽象，不直接依赖 Drizzle 或 `pg`。
 
 ## 9. 代码结构
 
@@ -423,11 +425,11 @@ apps/hub-worker/src/
     └── database/
 ```
 
-- domain 不依赖 Hono、Drizzle、`pg` 或 platform；
+- domain 将 Entity 与 Drizzle table 作为同一份数据契约维护，不依赖 Hono、`pg` 或 platform；
 - 同一 module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
 - 两套 Router 共享同一个 service；service 负责访问范围、授权、状态转换、事务和审计编排；
 - controller 负责各自的 Zod/OpenAPI、可信身份头和 DTO 转换；
-- infra 实现 PostgreSQL Repository 和事务；
+- infra 引用 domain 数据契约，实现 PostgreSQL Repository；platform/database 实现事务；
 - bootstrap 只负责依赖装配；
 - 不跨 Worker 深度导入代码，可信头名称继续复用 `@wayline/contracts`。
 
@@ -478,11 +480,11 @@ apps/hub-worker/src/
 
 | 迭代 | 内容                                                                     | 完成条件                                  | 状态     |
 | ---- | ------------------------------------------------------------------------ | ----------------------------------------- | -------- |
-| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                 | 待审批   |
-| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过 | 未开始   |
-| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过 | 未开始   |
-| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过   | 未开始   |
-| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过    | 未开始   |
+| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                 | 已完成   |
+| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过 | 已完成   |
+| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过 | 已完成   |
+| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过   | 已完成   |
+| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过    | 已完成   |
 | H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动          | 暂缓     |
 | H6   | 任务图系统：分组、Delivery Request、节点、边、DAG 事务、任务图 API       | 单独补充并审批任务图详细设计后启动        | 明确暂缓 |
 | H7   | 评论与客户协作流程                                                       | 评论权限、编辑删除和附件策略确认          | 暂缓     |
@@ -492,16 +494,19 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 
 ## 12. 当前实现基线
 
-截至 2026-10-19，仓库已有：
+截至 2026-10-19，Hub 基础 MVP 已实现：
 
-- Hub Worker 的 Cloudflare、Docker、健康检查和 PostgreSQL 连接边界；
-- `hub.organizations` 的 `000001` migration；
-- Organization 的基础 domain type、Drizzle schema 和只读 Repository 雏形；
+- Organization、Membership、Developer Profile 和 Audit Event 的领域模型、Drizzle Schema 与 PostgreSQL Repository；
+- 显式的 `PostgresHubTransaction` 和可回滚的 `InMemoryHubTransaction`；
+- Organization 与 Developer Profile 各自独立的对外、后台 Router，共享对应 Service；
+- Organization 的 Membership 范围、Owner 状态治理、Admin 后台全量查询与幂等软删除；
+- Developer Profile 的 Hub User 只读与 Admin 后台维护；
+- 所有业务写操作的事务内审计；
 - Gateway 的 `/hub` 路由、JWT 验证和可信身份头转发；
-- User Worker 的 Hub User/Admin User 分离身份和 RS256 JWT/JWKS；
-- 全仓 OpenAPI 生成、格式、Lint、测试和构建命令。
+- Cloudflare Worker、Docker、健康检查、OpenAPI 和 PostgreSQL 连接边界；
+- Service、Schema 与 HTTP 集成测试。
 
-当前尚无 Organization HTTP 用例、Membership、Developer Profile、Hub 审计或业务事务编排。现有 `findActiveByOwner` 只返回首个 active Organization，不满足多组织 Membership 查询和完整状态可见性，H1 将在保留必要兼容性的前提下替换为正式 Repository 契约。
+任务图、任务分组、Delivery Request、评论和工时没有创建表、API、module 或占位实现，继续保持暂缓。
 
 ## 13. 当前阶段验收标准
 
@@ -570,3 +575,43 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - 明确 Admin 可以列出、查看和软删除组织，但不能创建、重命名或变更组织业务状态；
 - 软删除只标记 Organization，保留 Membership 历史，并使所有普通查询立即不可见；
 - 文档版本更新为 0.4，继续等待审批，仍未开始实现。
+
+### 2026-10-19 / H0-H3 实施
+
+- 用户批准 SDD 后先提交文档，再开始实现；
+- 按仓库统一约定将软删除持久化字段由草案中的 `deleted_at` 校正为 `is_deleted`，产品语义不变；
+- 完成 Organization Membership、Developer Profile、Audit Event migration，以及 PostgreSQL/内存事务能力；
+- 完成 Organization 和 Developer Profile 的双 Router、共享 Service、权限、分页、状态转换与事务审计；
+- 路由层强制校验预期 Actor Type，防止 Admin 与 Hub User 互相替代；
+- 新增 Service、Schema 和 HTTP 集成测试，未实现任何任务图相关内容。
+
+### 2026-10-19 / H4 验证
+
+- Hub OpenAPI JSON/YAML 已由 controller 重新生成；
+- 6 个测试文件共 15 项测试通过，Hub Worker Cloudflare/Docker TypeScript 检查通过；
+- migration 在隔离 PostgreSQL 中完成空库 up/down，以及从带既有 Organization 的 `000001` 状态升级和 Owner 回填验证；
+- 在一次性 PostgreSQL 数据库中通过 Service、事务与真实 Repository 验证创建、查询、更新、审计和幂等软删除，测试库随后已清理；
+- 从当前工作区完整构建 Docker 镜像，并在隔离的 Docker 网络与 PostgreSQL 容器中完成 20 项真实 HTTP 断言；数据库确认 Organization 已软删除、Membership 保留且只写入一条删除审计，临时资源随后已清理；
+- 全仓格式、Lint、TypeScript、43 项测试、OpenAPI 一致性、四个 Worker 构建与 Docker 镜像构建全部通过。
+
+### 2026-10-19 / 数据契约归位
+
+- 将 Organization 与 Membership 的 Drizzle table 合并到 `domain/organization.ts`；
+- 将 Developer Profile 与 Audit Event 的 Drizzle table 分别合并到对应 domain 文件；
+- domain 导出 Entity 类型和 table 数据契约，infra 只保留 PostgreSQL Repository adapter；
+- 文档版本更新为 0.6，并同步全局 DDD 分层约定。
+
+### 2026-10-19 / 错误契约归位
+
+- Organization 与 Developer Profile Service 使用的业务错误统一归入各自的 `domain/error.ts`；
+- Health Service 使用的 `HealthUnavailableError` 移入 `health/domain/error.ts`；
+- 删除复数命名的 `errors.ts`，Service 不再从其他 domain 文件获取错误类型；
+- 文档版本更新为 0.7，并同步全局 DDD 分层约定。
+
+### 2026-10-19 / 模块错误细分
+
+- `shared/domain/error.ts` 只保留 Hub 错误基类，以及可信 Actor Header 冲突等跨模块边界错误；
+- Organization 使用独立的 `OrganizationError`，区分身份类型无权操作、Owner 权限不足、资源不存在和状态冲突；
+- Developer Profile 使用独立的 `DeveloperProfileError`，区分 Admin 权限不足、资源不存在和输入错误；
+- 对外 HTTP 状态、`420001`—`420005` 错误码及 message 保持不变；
+- 文档版本更新为 0.8。

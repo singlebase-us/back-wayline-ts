@@ -24,15 +24,15 @@ src/
 
 ## 各层职责
 
-| 目录         | 职责                                              | 可以依赖                            |
-| ------------ | ------------------------------------------------- | ----------------------------------- |
-| `domain`     | Entity、Value、领域错误、port interface           | 同一 domain                         |
-| `app`        | 输入输出 DTO、用例所需契约                        | domain                              |
-| `service`    | 用例编排与业务规则                                | app、domain                         |
-| `controller` | Hono/Web 输入输出翻译                             | service、app、domain、platform HTTP |
-| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter | domain、必要的 app contract         |
-| `platform`   | Worker bootstrap、数据库连接、运行时装配          | 所有 module 的公开 interface        |
-| `index.ts`   | Cloudflare Worker 入口                            | platform bootstrap                  |
+| 目录         | 职责                                                             | 可以依赖                            |
+| ------------ | ---------------------------------------------------------------- | ----------------------------------- |
+| `domain`     | Entity、Value、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping |
+| `app`        | 输入输出 DTO、用例所需契约                                       | domain                              |
+| `service`    | 用例编排与业务规则                                               | app、domain                         |
+| `controller` | Hono/Web 输入输出翻译                                            | service、app、domain、platform HTTP |
+| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                | domain、必要的 app contract         |
+| `platform`   | Worker bootstrap、数据库连接、运行时装配                         | 所有 module 的公开 interface        |
+| `index.ts`   | Cloudflare Worker 入口                                           | platform bootstrap                  |
 
 ## 固定依赖方向
 
@@ -45,10 +45,17 @@ index
 
 禁止：
 
-- `domain → Hono / pg / Drizzle / jose / bcrypt / platform / controller / infra`
+- `domain → Hono / pg / jose / bcrypt / platform / controller / infra`
 - `service → Hono / pg / Drizzle / jose / bcrypt / controller / infra`
 - `controller → 具体 infra adapter`
 - 一个 Worker 深度导入另一个 Worker 的 `src/module` 或 `src/platform`
+
+Service 使用的业务错误和具名内部错误必须统一定义在所属 module 的 `domain/error.ts`；不得在
+service 文件内声明错误类型，也不使用复数 `errors.ts` 分散维护。
+
+业务错误必须按 module 归属。`shared/domain/error.ts` 只允许保存跨模块错误协议、错误基类，
+或确实发生在共享边界的错误；不得把 Organization、Developer Profile 等具体业务错误集中为
+一组通用 `sharedErrors`。对外错误码可以稳定复用，但内部错误类型和语义名称仍应体现所属领域。
 
 ESLint 会检查最关键的 domain 反向依赖。测试跟随所属 module；跨 Worker 行为只能通过公开
 wire contract 或测试 fixture 验证。
@@ -68,7 +75,8 @@ wire contract 或测试 fixture 验证。
 ## 数据库边界
 
 - `platform/database` 管理 `pg` 连接，并向 infra 提供 Drizzle database。
-- `module/*/infra` 定义 Drizzle table schema，并实现 domain Repository port。
+- `module/*/domain` 将 Drizzle table schema 作为领域数据契约，与对应 Entity/Value 合并维护。
+- `module/*/infra` 实现 domain Repository port，并引用 domain 导出的 table schema。
 - Drizzle schema 只描述运行时查询所需的类型映射，不负责数据库迁移。
 - DDL 继续由 `migrations/<service>/*.sql` 管理；不引入 Drizzle Kit migration。
 - 用户、组织、任务等业务表必须包含 `is_deleted BOOLEAN NOT NULL DEFAULT FALSE`；仅

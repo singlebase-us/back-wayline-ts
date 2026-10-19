@@ -1,10 +1,10 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U4 已完成
+> 状态：MVP U7 已完成
 >
-> 版本：0.4
+> 版本：0.7
 >
-> 最后更新：2026-10-18
+> 最后更新：2026-10-19
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 
@@ -70,12 +70,15 @@ User Worker 不拥有 Developer Profile 或组织角色。
 - `email: string`
 - `passwordHash: string | null`
 - `status: active | disabled`
+- `isDeleted: boolean`
 - `lastLoginAt: timestamptz | null`
 - `lastLoginIp: inet | null`
 - `createdAt: timestamptz`
 - `updatedAt: timestamptz`
 
-邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 为未来外部身份登录预留可空能力；第一版通过邮箱密码注册的账号必须写入密码哈希。
+`User` 类型直接从 domain 内 Drizzle table 的 `$inferSelect` 推导，避免领域模型与持久化数据契约重复声明。邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 为未来外部身份登录预留可空能力；第一版通过邮箱密码注册的账号必须写入密码哈希。
+
+API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username` 和 `email`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
 
 ### 4.2 Admin User
 
@@ -235,10 +238,10 @@ apps/user-worker/
         └── database/
 ```
 
-- domain 不依赖 Hono、Drizzle、bcrypt 或 jose；
+- domain 维护 Entity 与 Drizzle table 数据契约，不依赖 Hono、`pg`、bcrypt 或 jose；
 - controller 负责 HTTP、Zod 和 OpenAPI 翻译；
 - service 负责注册、登录和状态规则；
-- infra 负责 PostgreSQL、bcrypt 和 RS256；
+- infra 引用 domain 数据契约，负责 PostgreSQL Repository、bcrypt 和 RS256 adapter；
 - platform 负责 Cloudflare/Docker 运行时装配。
 
 ## 9. 配置
@@ -287,18 +290,23 @@ apps/user-worker/
 | U2   | 校验并更新 User OpenAPI 静态产物                    | 已完成 |
 | U3   | 运行 User Worker 类型检查、测试、Lint 和构建        | 已完成 |
 | U4   | 增加由 active Admin User 创建管理员的受保护 API     | 已完成 |
+| U5   | 将 Drizzle table 数据契约归入 domain                | 已完成 |
+| U6   | 从 table 推导 User 模型，并保持独立 API DTO         | 已完成 |
+| U7   | 将 Service 错误类型统一归入 domain/error.ts         | 已完成 |
 
 ## 12. 当前实现审计
 
-截至 2026-10-18：
+截至 2026-10-19：
 
 - 注册、两类登录、Hub User `me`、JWKS、健康检查均已实现；
 - 首个 Admin User 通过受保护的 CLI 创建，后续 Admin User 可由 active Admin User 通过 API 创建；
 - PostgreSQL Repository、内存测试 Repository、bcrypt 和 RS256 adapter 已实现；
+- domain 同时导出 Drizzle table 数据契约及其推导的完整 `User` 类型，Repository 不再二次映射数据库行；
+- API 使用独立 `UserResponse` 子集，不暴露密码、软删除和登录审计字段；
 - Cloudflare 与 Docker 入口已实现；
 - Admin 登录和 Hub User 本人接口的 OpenAPI 描述已明确账号创建与可信身份头边界；
 - 回归测试明确覆盖 Admin 无公开注册、同邮箱双身份凭据隔离和 Admin 身份不能冒充 Hub User；
-- 最终检查通过：Prettier、ESLint、User Worker TypeScript 检查、3 个 User 测试文件共 16 项测试、3 个 Gateway 测试文件共 7 项测试、User OpenAPI 一致性检查、Shell 语法检查和 Cloudflare dry-run 构建。
+- 最终检查通过：Prettier、ESLint、User Worker TypeScript 检查、4 个 User 测试文件共 20 项测试、3 个 Gateway 测试文件共 7 项测试、User OpenAPI 一致性检查、Shell 语法检查和 Cloudflare dry-run 构建。
 
 ## 13. 迭代记录
 
@@ -341,3 +349,25 @@ apps/user-worker/
 - 覆盖 active Admin 创建成功、匿名/Hub User 拒绝、伪造身份拒绝和 disabled Admin 拒绝；
 - 更新 Gateway 路由测试、Compose 冒烟脚本和迁移文档中的 User API 路径；
 - 通过 U4 的格式、Lint、类型、User/Gateway 测试、OpenAPI、Shell 和构建检查。
+
+### 2026-10-19 / U5
+
+- 将 `user-schema.ts` 中的 Drizzle table 数据契约合并到 `domain/user.ts`；
+- PostgreSQL Repository 改为引用 domain 导出的 table 契约，infra 不再维护重复的 Schema 文件；
+- 同步全局 DDD 分层约定并将数据契约测试移动到 domain。
+
+### 2026-10-19 / U6
+
+- `User` 改为由 `hub_user` table 的 `$inferSelect` 推导，Admin User 复用相同结构；
+- 创建用户时显式初始化 `isDeleted`、登录信息和创建/更新时间，完整遵循领域数据契约；
+- PostgreSQL Repository 直接读写完整 `User`，移除重复的行转换；
+- 内存 Repository 同步排除软删除用户，保持与 PostgreSQL 查询语义一致；
+- `UserResponse` 继续作为独立 API 子集，敏感字段不会进入 HTTP 响应。
+- 全仓 14 个测试文件共 43 项测试及完整 `pnpm check` 通过。
+
+### 2026-10-19 / U7
+
+- User Service 使用的业务错误和 Token Issuer 配置错误统一定义在 `user/domain/error.ts`；
+- Health Service 使用的 `HealthUnavailableError` 移入 `health/domain/error.ts`；
+- 删除复数命名的 `errors.ts`，Service 层不再声明或临时构造自己的错误类型；
+- 同步全局 DDD 分层约定。

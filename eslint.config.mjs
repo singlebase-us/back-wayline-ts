@@ -78,7 +78,22 @@ export default tseslint.config(
               ],
               message: "Application services may depend only on app and domain modules.",
             },
+            {
+              group: ["**/shared/domain/error"],
+              message: "Services must use errors from their owning module domain/error.ts.",
+            },
           ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "NewExpression[callee.name='Error']",
+          message: "Services must use named errors from their module domain/error.ts.",
+        },
+        {
+          selector: "ClassDeclaration[superClass.name='Error']",
+          message: "Service error types must be declared in their module domain/error.ts.",
         },
       ],
     },
