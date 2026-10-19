@@ -1,4 +1,5 @@
 import type { ActorType } from "@wayline/common/identity";
+import type { OAuthIdentity } from "./oauth";
 import type { User } from "./user";
 
 export interface UserRepository {
@@ -8,6 +9,7 @@ export interface UserRepository {
   findHubUserByEmail(email: string): Promise<User | null>;
   findAdminUserById(id: string): Promise<User | null>;
   findAdminUserByEmail(email: string): Promise<User | null>;
+  resolveHubUserByOAuthIdentity(identity: OAuthIdentity, newUser: User): Promise<User>;
   updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null>;
   recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;
 }

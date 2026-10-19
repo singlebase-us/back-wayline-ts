@@ -1,6 +1,8 @@
 import { ActorType } from "@wayline/common/identity";
 import type {
   CreateAdminUserRequest,
+  GitHubOAuthRequest,
+  GoogleOAuthRequest,
   LoginRequest,
   RefreshTokenRequest,
   RegisterHubUserRequest,
@@ -26,6 +28,15 @@ import {
 } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
+import {
+  OAuthCredentialRejectedError,
+  type OAuthIdentity,
+  type OAuthProviders,
+  OAuthProviderRequestError,
+  OAuthProviderNotConfiguredError,
+  OAuthVerifiedEmailRequiredError,
+  oauthProvider,
+} from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
 import type { User } from "../domain/user";
 
@@ -39,6 +50,7 @@ export class UserService {
     readonly passwordValidator: PasswordValidator,
     readonly tokens: AuthTokenProvider | null,
     readonly avatarStorage: AvatarStorage | null = null,
+    readonly oauthProviders: OAuthProviders = { google: null, github: null },
     readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -80,6 +92,38 @@ export class UserService {
 
   async loginAdminUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
     return await this.login(request, ip, ActorType.AdminUser);
+  }
+
+  async loginHubUserWithGoogle(
+    request: GoogleOAuthRequest,
+    ip: string,
+  ): Promise<AuthenticationResult> {
+    const provider = this.oauthProviders.google;
+    if (!provider) {
+      throw userErrors.oauthProviderUnavailable(
+        new OAuthProviderNotConfiguredError(oauthProvider.google),
+      );
+    }
+    return await this.loginHubUserWithOAuth(
+      await this.authenticateOAuth(() => provider.authenticate(request.credential)),
+      ip,
+    );
+  }
+
+  async loginHubUserWithGitHub(
+    request: GitHubOAuthRequest,
+    ip: string,
+  ): Promise<AuthenticationResult> {
+    const provider = this.oauthProviders.github;
+    if (!provider) {
+      throw userErrors.oauthProviderUnavailable(
+        new OAuthProviderNotConfiguredError(oauthProvider.github),
+      );
+    }
+    return await this.loginHubUserWithOAuth(
+      await this.authenticateOAuth(() => provider.authenticate(request.code, request.codeVerifier)),
+      ip,
+    );
   }
 
   async refreshHubUserToken(request: RefreshTokenRequest): Promise<RefreshAuthenticationResult> {
@@ -204,6 +248,62 @@ export class UserService {
     return await this.completeLogin(user, actorType, ip);
   }
 
+  private async loginHubUserWithOAuth(
+    identity: OAuthIdentity,
+    ip: string,
+  ): Promise<AuthenticationResult> {
+    const email = normalizeEmail(identity.email);
+    const subject = identity.subject.trim();
+    if (
+      !email ||
+      !identity.emailVerified ||
+      !subject ||
+      subject.length > 255 ||
+      (identity.provider !== oauthProvider.google && identity.provider !== oauthProvider.github)
+    ) {
+      throw userErrors.invalidOAuthCredential;
+    }
+
+    const now = this.now();
+    const username = normalizeOAuthUsername(identity.username, email);
+    const newUser: User = {
+      id: crypto.randomUUID(),
+      username,
+      email,
+      avatarUri: null,
+      passwordHash: null,
+      status: "active",
+      isDeleted: false,
+      lastLoginAt: null,
+      lastLoginIp: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const user = await this.repository.resolveHubUserByOAuthIdentity(
+      { ...identity, subject, email, username },
+      newUser,
+    );
+    if (user.status !== "active") throw userErrors.userDisabled;
+    return await this.completeLogin(user, ActorType.HubUser, ip);
+  }
+
+  private async authenticateOAuth(operation: () => Promise<OAuthIdentity>): Promise<OAuthIdentity> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof OAuthCredentialRejectedError) {
+        throw userErrors.invalidOAuthCredential;
+      }
+      if (error instanceof OAuthVerifiedEmailRequiredError) {
+        throw userErrors.oauthVerifiedEmailRequired;
+      }
+      if (error instanceof OAuthProviderRequestError) {
+        throw userErrors.oauthProviderUnavailable(error);
+      }
+      throw userErrors.oauthProviderUnavailable(error);
+    }
+  }
+
   private async completeLogin(
     user: User,
     actorType: ActorType,
@@ -254,4 +354,9 @@ export class UserService {
 function normalizeEmail(input: string): string | null {
   const email = input.trim().toLowerCase();
   return email.length <= 320 && emailPattern.test(email) ? email : null;
+}
+
+function normalizeOAuthUsername(input: string, email: string): string {
+  const candidate = input.trim() || email.slice(0, email.lastIndexOf("@"));
+  return candidate.slice(0, 64) || "user";
 }

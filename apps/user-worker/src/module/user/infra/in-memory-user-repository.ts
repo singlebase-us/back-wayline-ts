@@ -1,4 +1,5 @@
 import { ActorType } from "@wayline/common/identity";
+import type { OAuthIdentity } from "../domain/oauth";
 import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
 import type { User } from "../domain/user";
@@ -6,6 +7,7 @@ import type { User } from "../domain/user";
 export class InMemoryUserRepository implements UserRepository {
   readonly hubUsers = new Map<string, User>();
   readonly adminUsers = new Map<string, User>();
+  readonly hubUserIdentities = new Map<string, string>();
 
   async createHubUser(user: User): Promise<void> {
     this.create(this.hubUsers, user);
@@ -31,6 +33,20 @@ export class InMemoryUserRepository implements UserRepository {
   async findAdminUserByEmail(email: string): Promise<User | null> {
     const user = this.adminUsers.get(email.toLowerCase());
     return user && !user.isDeleted ? user : null;
+  }
+
+  async resolveHubUserByOAuthIdentity(identity: OAuthIdentity, newUser: User): Promise<User> {
+    const identityKey = `${identity.provider}:${identity.subject}`;
+    const linkedUserId = this.hubUserIdentities.get(identityKey);
+    if (linkedUserId) {
+      const linkedUser = await this.findHubUserById(linkedUserId);
+      if (linkedUser) return linkedUser;
+    }
+
+    const user = (await this.findHubUserByEmail(identity.email)) ?? newUser;
+    if (!this.hubUsers.has(user.email.toLowerCase())) this.create(this.hubUsers, user);
+    this.hubUserIdentities.set(identityKey, user.id);
+    return user;
   }
 
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {

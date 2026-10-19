@@ -23,6 +23,10 @@ export const userErrors = {
   avatarStorageUnavailable: (cause: unknown) =>
     new UserError(410008, 503, "avatar storage unavailable", { cause }),
   invalidRefreshToken: new UserError(410009, 401, "invalid refresh token"),
+  invalidOAuthCredential: new UserError(410010, 401, "invalid OAuth credential"),
+  oauthProviderUnavailable: (cause: unknown) =>
+    new UserError(410011, 503, "OAuth provider unavailable", { cause }),
+  oauthVerifiedEmailRequired: new UserError(410012, 403, "verified email required"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {

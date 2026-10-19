@@ -2,6 +2,7 @@ import { ActorType } from "@wayline/common/identity";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/error";
+import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
 import { createUserTables, type User } from "../domain/user";
 
@@ -38,6 +39,70 @@ export class PostgresUserRepository implements UserRepository {
 
   async findAdminUserByEmail(email: string): Promise<User | null> {
     return await this.find(this.tables.adminUser, (table) => sql`lower(${table.email}) = ${email}`);
+  }
+
+  async resolveHubUserByOAuthIdentity(identity: OAuthIdentity, newUser: User): Promise<User> {
+    try {
+      return await this.database.withDatabase(
+        async (database) =>
+          await database.transaction(async (transaction) => {
+            const lockKeys = [
+              `oauth-identity:${identity.provider}:${identity.subject}`,
+              `oauth-email:${identity.email}`,
+            ].sort();
+            for (const lockKey of lockKeys) {
+              await transaction.execute(
+                sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+              );
+            }
+
+            const linked = await transaction
+              .select({ user: this.tables.hubUser })
+              .from(this.tables.hubUserIdentity)
+              .innerJoin(
+                this.tables.hubUser,
+                eq(this.tables.hubUser.id, this.tables.hubUserIdentity.hubUserId),
+              )
+              .where(
+                and(
+                  eq(this.tables.hubUserIdentity.provider, identity.provider),
+                  eq(this.tables.hubUserIdentity.providerSubject, identity.subject),
+                  eq(this.tables.hubUserIdentity.isDeleted, false),
+                  eq(this.tables.hubUser.isDeleted, false),
+                ),
+              )
+              .limit(1);
+            if (linked[0]) return linked[0].user;
+
+            const matchingUsers = await transaction
+              .select()
+              .from(this.tables.hubUser)
+              .where(
+                and(
+                  sql`lower(${this.tables.hubUser.email}) = ${identity.email}`,
+                  eq(this.tables.hubUser.isDeleted, false),
+                ),
+              )
+              .limit(1);
+            const user = matchingUsers[0] ?? newUser;
+            if (!matchingUsers[0]) await transaction.insert(this.tables.hubUser).values(newUser);
+
+            await transaction.insert(this.tables.hubUserIdentity).values({
+              id: crypto.randomUUID(),
+              hubUserId: user.id,
+              provider: identity.provider,
+              providerSubject: identity.subject,
+              isDeleted: false,
+              createdAt: newUser.createdAt,
+              updatedAt: newUser.updatedAt,
+            });
+            return user;
+          }),
+      );
+    } catch (error) {
+      if (isPostgresError(error, "23505")) throw userErrors.emailAlreadyExists;
+      throw error;
+    }
   }
 
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {

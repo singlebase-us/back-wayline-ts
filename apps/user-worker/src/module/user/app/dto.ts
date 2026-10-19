@@ -30,6 +30,18 @@ export const loginRequestSchema = z
   })
   .meta({ id: "LoginRequest" });
 
+export const googleOAuthRequestSchema = z
+  .object({ credential: z.string().trim().min(1).max(8192) })
+  .meta({ id: "GoogleOAuthRequest" });
+
+export const githubOAuthRequestSchema = z
+  .object({
+    code: z.string().trim().min(1).max(1024),
+    code_verifier: z.string().min(43).max(128),
+  })
+  .transform(({ code, code_verifier: codeVerifier }) => ({ code, codeVerifier }))
+  .meta({ id: "GitHubOAuthRequest" });
+
 export const refreshTokenRequestSchema = z
   .object({ refresh_token: z.string().trim().min(1).max(8192) })
   .transform(({ refresh_token: refreshToken }) => ({ refreshToken }))
@@ -103,6 +115,8 @@ export const jwksResponseSchema = z
 export type RegisterHubUserRequest = z.output<typeof registerHubUserRequestSchema>;
 export type CreateAdminUserRequest = z.output<typeof createAdminUserRequestSchema>;
 export type LoginRequest = z.output<typeof loginRequestSchema>;
+export type GoogleOAuthRequest = z.output<typeof googleOAuthRequestSchema>;
+export type GitHubOAuthRequest = z.output<typeof githubOAuthRequestSchema>;
 export type RefreshTokenRequest = z.output<typeof refreshTokenRequestSchema>;
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;

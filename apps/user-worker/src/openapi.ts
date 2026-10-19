@@ -17,6 +17,7 @@ const repository: UserRepository = {
   findHubUserByEmail: unavailable,
   findAdminUserById: unavailable,
   findAdminUserByEmail: unavailable,
+  resolveHubUserByOAuthIdentity: unavailable,
   updateHubUserAvatar: unavailable,
   recordLogin: unavailable,
 };

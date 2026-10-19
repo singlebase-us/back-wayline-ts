@@ -3,6 +3,7 @@ import type { AvatarStorage, UploadAvatarInput } from "../domain/avatar-storage"
 import { AvatarObjectNotFoundError } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
+import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
 import type { User } from "../domain/user";
 import { UserService } from "./user-service";
@@ -48,6 +49,10 @@ class TestUserRepository implements UserRepository {
   async findAdminUserByEmail(): Promise<User | null> {
     return null;
   }
+  async resolveHubUserByOAuthIdentity(_identity: OAuthIdentity, newUser: User): Promise<User> {
+    this.user = newUser;
+    return newUser;
+  }
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
     if (this.user.id !== id) return null;
     this.user = { ...this.user, avatarUri, updatedAt: at };
@@ -76,7 +81,15 @@ async function fixture() {
   return {
     repository,
     storage,
-    service: new UserService(repository, hasher, passwordValidator, null, storage, () => now),
+    service: new UserService(
+      repository,
+      hasher,
+      passwordValidator,
+      null,
+      storage,
+      undefined,
+      () => now,
+    ),
   };
 }
 
