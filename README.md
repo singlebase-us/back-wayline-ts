@@ -52,7 +52,8 @@ controller 使用 `@hono/zod-openapi` 声明请求、响应与运行时校验。
 make api
 ```
 
-命令会为每个服务生成 `openapi/<service>/swagger.json` 和 `swagger.yaml`。详细约定见
+命令会在本地为每个服务生成 `openapi/<service>/swagger.json` 和 `swagger.yaml`。`openapi/`
+是可随时重建的产物目录，已被 Git 忽略且不纳入版本控制。详细约定见
 [OpenAPI 生成](./docs/features/OPENAPI.md)。
 
 ## Docker Compose

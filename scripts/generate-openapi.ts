@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createAiOpenApiDocument } from "../apps/ai-worker/src/openapi";
 import { createGatewayOpenApiDocument } from "../apps/gateway-worker/src/openapi";
@@ -19,7 +19,6 @@ type Service = keyof typeof generators;
 
 const check = process.argv.includes("--check");
 const selected = selectedServices(process.argv);
-const stale: string[] = [];
 
 for (const service of selected) {
   const document = generators[service]();
@@ -29,18 +28,15 @@ for (const service of selected) {
   };
 
   for (const [path, content] of Object.entries(outputs)) {
-    if (check) {
-      if ((await existingContent(path)) !== content) stale.push(path);
-      continue;
-    }
+    if (check) continue;
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content, "utf8");
     console.log(`generated ${path}`);
   }
 }
 
-if (stale.length > 0) {
-  throw new Error(`OpenAPI files are missing or stale:\n${stale.join("\n")}`);
+if (check) {
+  console.log(`validated OpenAPI generation for: ${selected.join(", ")}`);
 }
 
 function selectedServices(argv: string[]): Service[] {
@@ -51,17 +47,4 @@ function selectedServices(argv: string[]): Service[] {
     throw new Error(`--service must be one of: ${Object.keys(generators).join(", ")}`);
   }
   return [service as Service];
-}
-
-async function existingContent(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return null;
-    throw error;
-  }
-}
-
-function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

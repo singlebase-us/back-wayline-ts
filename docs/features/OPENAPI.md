@@ -37,10 +37,13 @@ openapi/
 ├── hub/swagger.json
 ├── hub/swagger.yaml
 ├── ai/swagger.json
-└── ai/swagger.yaml
+├── ai/swagger.yaml
+├── oss/swagger.json
+└── oss/swagger.yaml
 ```
 
-文档使用 OpenAPI 3.1。生成过程不会启动服务、连接数据库或访问 Cloudflare。
+文档使用 OpenAPI 3.1。`openapi/` 是本地生成目录，整体由 `.gitignore` 排除，不提交到 Git。
+生成过程不会启动服务、连接数据库或访问 Cloudflare。
 
 ## 一致性检查
 
@@ -48,7 +51,8 @@ openapi/
 make api-check
 ```
 
-该命令在生成结果缺失或过期时失败，但不会修改文件。`make qa` 已包含此检查。
+该命令在内存中构建并序列化所有 OpenAPI 文档，用于检查 Schema、route 和生成器是否可以正常
+执行，不读取或修改本地生成文件。`make qa` 已包含此检查。
 
 新增或修改接口时，应在同一个功能变更中完成：
 
@@ -57,7 +61,7 @@ make api-check
 3. `router.openapi` handler；
 4. HTTP 字段与 Service 输入不同时，由请求 Schema transform 完成边界转换；
 5. 对应契约和接口测试；
-6. 运行 `make api` 更新静态产物。
+6. 按需运行 `make api` 生成本地文档用于预览或交付，不提交生成产物。
 
 数据库模型不能直接作为公开响应。响应是数据库模型子集、字段命名不同或需要序列化时，
 controller 保留显式 Presenter，并用响应 Schema 的 `z.output` 类型约束其返回值。
