@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:postgres-contract": "vitest run --config vitest.postgres.config.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && pnpm -r --if-present typecheck"
   },

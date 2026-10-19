@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["node", "@cloudflare/workers-types"]
   },
-  "include": ["vitest.config.ts", "scripts/**/*.ts"]
+  "include": ["vitest.config.ts", "vitest.postgres.config.ts", "scripts/**/*.ts"]
 }

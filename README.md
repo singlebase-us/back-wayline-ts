@@ -22,6 +22,17 @@ pnpm check
 `build` 只执行 Wrangler dry-run，不会部署。测试默认使用内存实现和模拟
 Service Bindings，不连接真实 Cloudflare 或 Supabase。
 
+Hub 的内存与 PostgreSQL Adapter 共享同一套 `HubTransaction` 契约测试。默认
+`pnpm test` 运行内存 Adapter；真实 PostgreSQL 契约必须使用独立测试库执行：
+
+```bash
+HUB_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_hub_test \
+  pnpm test:postgres-contract
+```
+
+数据库名必须以 `_test` 结尾。该命令会删除并重建测试库中的 `hub` schema，缺少连接配置时
+会直接失败，不会静默跳过。
+
 产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
 [User Worker 软件设计说明](./docs/sdd/sdd-user.md)。
 
