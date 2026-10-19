@@ -1,4 +1,4 @@
-.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-hyperdrive-user cloud-hyperdrive-hub cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-gateway cloud-deploy
+.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-gateway cloud-deploy
 
 PNPM ?= pnpm
 DOCKER ?= docker
@@ -48,8 +48,6 @@ help:
 		'make cf-config                                      Sync .env.dev/.env.prod to Wrangler' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
-		'make cloud-hyperdrive-user WAYLINE_CLOUD_ENV=dev  Create the User Hyperdrive config' \
-		'make cloud-hyperdrive-hub WAYLINE_CLOUD_ENV=dev   Create the Hub Hyperdrive config' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
 		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload the User Worker JWT secret'
 
@@ -158,12 +156,6 @@ migrate-install:
 # Positional environment arguments for `make deploy` and `make db-migrate`.
 dev prod docker:
 	@:
-
-cloud-hyperdrive-user:
-	node --import tsx scripts/create-hyperdrive.ts $(WAYLINE_CLOUD_ENV) user
-
-cloud-hyperdrive-hub:
-	node --import tsx scripts/create-hyperdrive.ts $(WAYLINE_CLOUD_ENV) hub
 
 cloud-key:
 	@if [ ! -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" ]; then \

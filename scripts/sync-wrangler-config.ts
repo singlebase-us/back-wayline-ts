@@ -39,8 +39,6 @@ const sensitiveNames = [
   "CLOUDFLARE_ACCOUNT_ID",
   "CLOUDFLARE_API_TOKEN",
   "SUPABASE_MIGRATION_DATABASE_URL",
-  "USER_SUPABASE_DATABASE_URL",
-  "HUB_SUPABASE_DATABASE_URL",
   "POSTGRES_PASSWORD",
 ] as const;
 const values: Record<Environment, EnvValues> = {

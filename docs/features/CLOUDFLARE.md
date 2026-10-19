@@ -6,7 +6,7 @@
 
 ## 配置边界
 
-- `.env.dev`、`.env.prod`：本机部署凭证、Supabase URL 和分环境配置的输入源，不提交；
+- `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和分环境配置的输入源，不提交；
 - `wrangler.jsonc`：由 `make cf-config` 同步非敏感配置并提交；
 - Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`，不写入 `.env` 或 `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
@@ -48,7 +48,7 @@ make cf-config
 - Gateway 超时、版本号、Service Binding 目标；
 - User Worker 的 bcrypt cost。
 
-`CLOUDFLARE_API_TOKEN`、Supabase URL 等敏感值不会写入 Wrangler。JWT 私钥通过
+`CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
 Cloudflare Secret 单独上传。`cloud-deploy` 不会自动执行同步；没有显式运行
 `make cf-config` 的修改不会进入 Wrangler 配置。同步脚本采用公开字段白名单，并在写入
 前检测敏感字段名及其实际值；检测到泄露风险时会直接失败且不改写任何 Wrangler 文件。
@@ -57,21 +57,16 @@ Cloudflare Secret 单独上传。`cloud-deploy` 不会自动执行同步；没�
 
 ### 1. 填写本机环境
 
-在 Supabase Dashboard 的 Connect 面板分别复制连接串：migration 使用 IPv4 可达、端口为
-5432 的 **Session pooler**；Cloudflare Hyperdrive 使用 **Direct connection**，不要叠加
-Supavisor。将当前 Supabase Project 作为 DEV：
+在 Supabase Dashboard 的 Connect 面板复制 migration 连接串，使用 IPv4 可达、端口为
+5432 的 **Session pooler**。将当前 Supabase Project 作为 DEV：
 
 ```dotenv
 CLOUDFLARE_ACCOUNT_ID="Cloudflare account ID"
-CLOUDFLARE_API_TOKEN="具备 Workers 与 Hyperdrive 编辑权限的 token"
+CLOUDFLARE_API_TOKEN="具备 Workers 部署权限的 token"
 SUPABASE_MIGRATION_DATABASE_URL="postgresql://postgres.<project-ref>:...@<pooler-host>:5432/postgres?sslmode=require"
-USER_SUPABASE_DATABASE_URL="postgresql://...@db.<project-ref>.supabase.co:5432/postgres?sslmode=require"
-HUB_SUPABASE_DATABASE_URL="postgresql://...@db.<project-ref>.supabase.co:5432/postgres?sslmode=require"
 ```
 
-DEV 初次联通时，三个 URL 可以暂时使用同一个数据库所有者连接。正式部署前，应为
-User 和 Hub 创建只访问各自 schema 的登录角色，并将后两个 URL 改为对应角色的 Direct
-connection URL。Prod 不允许复用 DEV Project、密码或 Cloudflare token。
+Prod 不允许复用 DEV Project、密码或 Cloudflare token。
 
 ### 2. 执行数据库 migration
 
@@ -86,29 +81,32 @@ make db-migrate hub dev
 `public.schema_migrations_<folder>` 记录版本和 dirty 状态，因此 User 与 Hub 可以拥有独立
 版本序列。
 
-### 3. 创建 Hyperdrive
+### 3. 人工创建 Hyperdrive
 
-User 和 Hub 使用独立 Hyperdrive 配置。创建命令默认关闭 SQL 查询缓存，因为身份、权限
-和写后读必须看到最新数据：
+Hyperdrive 只能由操作者在 Cloudflare Dashboard 中人工创建，仓库不提供创建命令。进入
+**Hyperdrive → Create configuration**，分别创建：
 
-```bash
-make cloud-hyperdrive-user WAYLINE_CLOUD_ENV=dev
-make cloud-hyperdrive-hub WAYLINE_CLOUD_ENV=dev
-```
+- `back-wayline-user-db-dev`：连接 User 数据库；
+- `back-wayline-hub-db-dev`：连接 Hub 数据库。
 
-将两个命令输出的 `id` 分别写入 `.env.dev`：
+两项配置都必须使用 Supabase **Direct connection** URL，不要使用 Session/Transaction
+pooler，也不要在 Hyperdrive 前再叠加 Supavisor。关闭 Query caching，因为身份、权限和
+写后读必须看到最新数据。DEV 初次联通可以暂时使用数据库所有者；正式部署前，应为 User
+和 Hub 创建只访问各自 schema 的登录角色。
+
+创建完成后，将 Cloudflare Dashboard 显示的两个 `id` 分别写入 `.env.dev`：
 
 - `USER_HYPERDRIVE_ID`；
 - `HUB_HYPERDRIVE_ID`。
+
+Prod 按相同方式人工创建 `back-wayline-user-db-prod` 和 `back-wayline-hub-db-prod`，并将 ID
+写入 `.env.prod`。DEV 和 PROD 不得共用 Hyperdrive 配置或数据库凭证。
 
 随后同步 Wrangler 配置：
 
 ```bash
 make cf-config
 ```
-
-Hyperdrive 连接 Supabase 时使用 Direct connection URL；不要在 Hyperdrive 前面再叠加
-Supavisor。
 
 ### 4. 创建并上传 JWT 私钥
 
