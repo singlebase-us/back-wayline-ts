@@ -1,17 +1,18 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
+  jsonResponse,
+  pageBody,
+  pageSchema,
+  successBody,
+  successSchema,
+} from "@wayline/platform/http/contract";
+import {
   deletedOrganizationSchema,
   listAdminOrganizationsQuerySchema,
   organizationAdminSchema,
   organizationPathSchema,
 } from "../app/dto";
-import {
-  actorFromRequest,
-  errorResponseSchema,
-  jsonResponse,
-  pageSchema,
-  successSchema,
-} from "../../shared/controller/http";
+import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import { organizationErrors } from "../domain/error";
 import type { OrganizationService } from "../service/organization-service";
 import { presentOrganization } from "./organization-http";
@@ -47,14 +48,10 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
     async (c) => {
       const page = await service.list(actorFromRequest(c.req.raw, "admin"), c.req.valid("query"));
       return c.json(
-        {
-          code: 0 as const,
-          message: "ok" as const,
-          data: {
-            items: page.items.map((item) => presentOrganization(item.organization)),
-            next_cursor: page.nextCursor,
-          },
-        },
+        pageBody(
+          page.items.map((item) => presentOrganization(item.organization)),
+          page.nextCursor,
+        ),
         200,
       );
     },
@@ -80,14 +77,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
         actorFromRequest(c.req.raw, "admin"),
         c.req.valid("param").id,
       );
-      return c.json(
-        {
-          code: 0 as const,
-          message: "ok" as const,
-          data: presentOrganization(result.organization),
-        },
-        200,
-      );
+      return c.json(successBody(presentOrganization(result.organization)), 200);
     },
   );
   router.openapi(
@@ -112,7 +102,7 @@ export function createAdminOrganizationRouter(service: OrganizationService): Ope
         c.req.valid("param").id,
         c.get("requestId"),
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data: result }, 200);
+      return c.json(successBody(result), 200);
     },
   );
   return router;

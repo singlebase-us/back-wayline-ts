@@ -1,13 +1,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { pageQuerySchema } from "../../shared/app/pagination";
 import {
-  actorFromRequest,
-  errorResponseSchema,
   jsonBody,
   jsonResponse,
+  pageBody,
   pageSchema,
+  successBody,
   successSchema,
-} from "../../shared/controller/http";
+} from "@wayline/platform/http/contract";
+import { pageQuerySchema } from "../../shared/app/pagination";
+import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
   createDeveloperProfileRequestSchema,
   developerProfileSchema,
@@ -48,10 +49,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
         c.req.valid("json"),
         c.get("requestId"),
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-        201,
-      );
+      return c.json(successBody(presentDeveloperProfile(profile)), 201);
     },
   );
   router.openapi(
@@ -71,17 +69,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
     }),
     async (c) => {
       const page = await service.list(actorFromRequest(c.req.raw, "admin"), c.req.valid("query"));
-      return c.json(
-        {
-          code: 0 as const,
-          message: "ok" as const,
-          data: {
-            items: page.items.map(presentDeveloperProfile),
-            next_cursor: page.nextCursor,
-          },
-        },
-        200,
-      );
+      return c.json(pageBody(page.items.map(presentDeveloperProfile), page.nextCursor), 200);
     },
   );
   router.openapi(
@@ -105,10 +93,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
         actorFromRequest(c.req.raw, "admin"),
         c.req.valid("param").id,
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-        200,
-      );
+      return c.json(successBody(presentDeveloperProfile(profile)), 200);
     },
   );
   router.openapi(
@@ -137,10 +122,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
         c.req.valid("json"),
         c.get("requestId"),
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-        200,
-      );
+      return c.json(successBody(presentDeveloperProfile(profile)), 200);
     },
   );
   return router;

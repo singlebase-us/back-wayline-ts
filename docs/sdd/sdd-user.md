@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U8 已完成
+> 状态：MVP U9 已完成
 >
-> 版本：0.8
+> 版本：0.9
 >
 > 最后更新：2026-10-19
 >
@@ -382,3 +382,11 @@ apps/user-worker/
 - User OpenAPI JSON/YAML 保持不变，domain 和 service 未引入 Hono/OpenAPI 依赖；
 - 全仓 `pnpm check` 通过，包括 16 个测试文件共 48 项测试、OpenAPI 一致性、四个 Worker 构建和 Docker 构建；
 - 文档版本更新为 0.8。
+
+### 2026-10-19 / U9
+
+- User 与 Health Router 改用 `@wayline/platform/http/contract` 的共享 Schema 和 envelope factory；
+- User 的资源 Schema、业务错误和 Router 仍由 User Worker 独立拥有，不共享业务 handler；
+- 删除 User Router 内重复的 success、JSON body 和 JSON response helper；
+- Zod 统一升级到 4.6.7，OpenAPI 与 HTTP 行为保持不变；
+- 文档版本更新为 0.9。

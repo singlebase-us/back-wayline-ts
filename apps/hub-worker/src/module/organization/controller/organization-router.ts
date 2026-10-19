@@ -1,5 +1,13 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
+  jsonBody,
+  jsonResponse,
+  pageBody,
+  pageSchema,
+  successBody,
+  successSchema,
+} from "@wayline/platform/http/contract";
+import {
   createOrganizationRequestSchema,
   listOrganizationsQuerySchema,
   organizationPathSchema,
@@ -7,14 +15,7 @@ import {
   updateOrganizationRequestSchema,
 } from "../app/dto";
 import { organizationErrors } from "../domain/error";
-import {
-  actorFromRequest,
-  errorResponseSchema,
-  jsonBody,
-  jsonResponse,
-  pageSchema,
-  successSchema,
-} from "../../shared/controller/http";
+import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import type { OrganizationService } from "../service/organization-service";
 import { presentUserOrganization } from "./organization-http";
 
@@ -48,10 +49,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
         c.req.valid("json"),
         c.get("requestId"),
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentUserOrganization(result) },
-        201,
-      );
+      return c.json(successBody(presentUserOrganization(result)), 201);
     },
   );
   router.openapi(
@@ -71,17 +69,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
-      return c.json(
-        {
-          code: 0 as const,
-          message: "ok" as const,
-          data: {
-            items: page.items.map(presentUserOrganization),
-            next_cursor: page.nextCursor,
-          },
-        },
-        200,
-      );
+      return c.json(pageBody(page.items.map(presentUserOrganization), page.nextCursor), 200);
     },
   );
   router.openapi(
@@ -105,10 +93,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
         actorFromRequest(c.req.raw, "user"),
         c.req.valid("param").id,
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentUserOrganization(result) },
-        200,
-      );
+      return c.json(successBody(presentUserOrganization(result)), 200);
     },
   );
   router.openapi(
@@ -138,10 +123,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
         c.req.valid("json"),
         c.get("requestId"),
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentUserOrganization(result) },
-        200,
-      );
+      return c.json(successBody(presentUserOrganization(result)), 200);
     },
   );
   return router;

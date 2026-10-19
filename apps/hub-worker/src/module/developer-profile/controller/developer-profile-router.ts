@@ -1,12 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { pageQuerySchema } from "../../shared/app/pagination";
 import {
-  actorFromRequest,
-  errorResponseSchema,
   jsonResponse,
+  pageBody,
   pageSchema,
+  successBody,
   successSchema,
-} from "../../shared/controller/http";
+} from "@wayline/platform/http/contract";
+import { pageQuerySchema } from "../../shared/app/pagination";
+import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import { developerProfileSchema } from "../app/dto";
 import { developerProfileErrors } from "../domain/error";
 import type { DeveloperProfileService } from "../service/developer-profile-service";
@@ -39,17 +40,7 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
     }),
     async (c) => {
       const page = await service.list(actorFromRequest(c.req.raw, "user"), c.req.valid("query"));
-      return c.json(
-        {
-          code: 0 as const,
-          message: "ok" as const,
-          data: {
-            items: page.items.map(presentDeveloperProfile),
-            next_cursor: page.nextCursor,
-          },
-        },
-        200,
-      );
+      return c.json(pageBody(page.items.map(presentDeveloperProfile), page.nextCursor), 200);
     },
   );
   router.openapi(
@@ -73,10 +64,7 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
         actorFromRequest(c.req.raw, "user"),
         c.req.valid("param").id,
       );
-      return c.json(
-        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-        200,
-      );
+      return c.json(successBody(presentDeveloperProfile(profile)), 200);
     },
   );
   return router;

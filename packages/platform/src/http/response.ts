@@ -1,15 +1,7 @@
 import type { Context } from "hono";
+import { successBody, type ErrorBody } from "./contract";
 
-export interface SuccessBody<T> {
-  code: 0;
-  message: "ok";
-  data?: T;
-}
-
-export interface ErrorBody {
-  code: number;
-  message: string;
-}
+export type { ErrorBody, SuccessBody } from "./contract";
 
 export interface CodedError extends Error {
   readonly code: number;
@@ -18,8 +10,7 @@ export interface CodedError extends Error {
 }
 
 export function success<T>(c: Context, data: T, status: 200 | 201 = 200): Response {
-  const body: SuccessBody<T> = { code: 0, message: "ok", data };
-  return c.json(body, status);
+  return c.json(successBody(data), status);
 }
 
 export function errorResponse(c: Context, error: unknown): Response {

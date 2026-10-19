@@ -5,6 +5,10 @@
 `z.input` / `z.output` 从 Schema 推导，不再平行维护字段相同的 interface。domain 和 service
 不引入 Hono 或 OpenAPI 依赖。
 
+跨 Worker 一致的成功/错误 envelope、分页 envelope 和 JSON content factory 由
+`@wayline/platform/http/contract` 统一提供。业务资源 Schema 和 route 仍由所属 Worker 维护，
+共享 module 不注册路由，也不处理 Actor 或业务错误。
+
 ## 生成文档
 
 生成全部服务：

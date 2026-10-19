@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./http/contract": "./src/http/contract.ts",
     "./http/middleware": "./src/http/middleware.ts",
     "./http/response": "./src/http/response.ts"
   },
@@ -11,7 +12,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@hono/zod-openapi": "latest",
     "@wayline/contracts": "workspace:*",
-    "hono": "latest"
+    "hono": "latest",
+    "zod": "latest"
   }
 }

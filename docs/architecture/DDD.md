@@ -57,6 +57,10 @@ service 文件内声明错误类型，也不使用复数 `errors.ts` 分散维�
 Controller 中只使用一次的 `createRoute(...)` 必须直接内联到对应的 `router.openapi(...)`；
 可复用的请求、响应 Schema 和 Route Factory 可以保留独立声明。
 
+跨 Worker 完全一致的 HTTP 传输机制由 `@wayline/platform/http/contract` 提供，包括成功/错误
+Schema factory、JSON body/response 描述和运行时成功 envelope。资源 Schema、Actor 提取、业务错误
+与对外/后台 Router 仍归所属 Worker 和 module，不得移入共享 platform。
+
 HTTP DTO 使用 Zod Schema 作为单一来源，并通过 `z.input` / `z.output` 推导 TypeScript 类型；
 不得为同一请求或响应再平行维护字段相同的 `interface`。HTTP 字段名与 Service 输入不一致时，
 由请求 Schema 的 transform 完成边界转换。数据库模型与公开响应不同或公开响应只包含其子集时，

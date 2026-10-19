@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.10
+> 版本：0.11
 >
 > 最后更新：2026-10-19
 >
@@ -635,3 +635,11 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - Developer Profile Router 直接传递已验证的 query，不再进行相同字段的浅层搬运；
 - OpenAPI 与对外分页行为保持不变，并新增分页 interface 回归测试；
 - 文档版本更新为 0.10，任务图系统仍未开始开发。
+
+### 2026-10-19 / 共享 HTTP contract module
+
+- 成功/错误 Schema、JSON body/response 描述和运行时成功/分页 envelope 移入共享 platform module；
+- Hub 的资源 Schema、Actor 提取、业务错误以及对外/后台 Router 继续由 Hub Worker 独立拥有；
+- 清除 Organization、Developer Profile 与 Health Router 中重复的传输机制实现；
+- Zod 统一升级到 4.6.7，解决跨 package Schema 类型不一致，OpenAPI 与 HTTP 行为保持不变；
+- 文档版本更新为 0.11，任务图系统仍未开始开发。

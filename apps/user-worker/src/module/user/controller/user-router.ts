@@ -1,6 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { internalHeaders } from "@wayline/contracts";
 import {
+  createErrorResponseSchema,
+  jsonBody,
+  jsonResponse,
+  successBody,
+  successSchema,
+} from "@wayline/platform/http/contract";
+import {
   authResponseSchema,
   createAdminUserRequestSchema,
   jwksResponseSchema,
@@ -14,9 +21,7 @@ import type { UserService } from "../service/user-service";
 
 const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
-const errorSchema = z
-  .object({ code: z.number().int(), message: z.string() })
-  .openapi("ErrorResponse");
+const errorSchema = createErrorResponseSchema("ErrorResponse");
 
 export function createUserRouter(dependencies: {
   service: UserService;
@@ -55,7 +60,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data }, 201);
+      return c.json(successBody(data), 201);
     },
   );
   router.openapi(
@@ -72,7 +77,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data }, 200);
+      return c.json(successBody(data), 200);
     },
   );
   router.openapi(
@@ -90,7 +95,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data }, 200);
+      return c.json(successBody(data), 200);
     },
   );
   router.openapi(
@@ -114,7 +119,7 @@ export function createUserRouter(dependencies: {
         c.req.header(internalHeaders.adminId) ?? "",
         c.req.valid("json"),
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data }, 201);
+      return c.json(successBody(data), 201);
     },
   );
   router.openapi(
@@ -135,26 +140,10 @@ export function createUserRouter(dependencies: {
       const data = await dependencies.service.getHubUser(
         c.req.header(internalHeaders.userId) ?? "",
       );
-      return c.json({ code: 0 as const, message: "ok" as const, data }, 200);
+      return c.json(successBody(data), 200);
     },
   );
   return router;
-}
-
-function successSchema<T extends z.ZodType>(name: string, data: T) {
-  return z.object({ code: z.literal(0), message: z.literal("ok"), data }).openapi(name);
-}
-
-function jsonBody<T extends z.ZodType>(schema: T, description: string) {
-  return {
-    required: true,
-    description,
-    content: { "application/json": { schema } },
-  };
-}
-
-function jsonResponse<T extends z.ZodType>(description: string, schema: T) {
-  return { description, content: { "application/json": { schema } } };
 }
 
 function loginResponses() {
