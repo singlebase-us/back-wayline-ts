@@ -29,138 +29,146 @@ const updateSchema = z
 const profileSuccessSchema = successSchema("AdminDeveloperProfileSuccess", developerProfileSchema);
 const profilePageSchema = pageSchema("AdminDeveloperProfilePageSuccess", developerProfileSchema);
 
-const createProfileRoute = createRoute({
-  method: "post",
-  path: "/api/v1/admin/developer-profiles",
-  summary: "后台创建开发者资料",
-  tags: ["后台开发者资料"],
-  security: [{ BearerAuth: [] }],
-  request: { body: jsonBody(createSchema, "开发者资料") },
-  responses: {
-    201: jsonResponse("创建成功", profileSuccessSchema),
-    400: jsonResponse("请求不合法", errorResponseSchema),
-    401: jsonResponse("未认证", errorResponseSchema),
-    403: jsonResponse("身份类型无权访问", errorResponseSchema),
-  },
-});
-
-const listProfilesRoute = createRoute({
-  method: "get",
-  path: "/api/v1/admin/developer-profiles",
-  summary: "后台列出开发者资料",
-  tags: ["后台开发者资料"],
-  security: [{ BearerAuth: [] }],
-  request: { query: pageQuerySchema },
-  responses: {
-    200: jsonResponse("开发者资料列表", profilePageSchema),
-    400: jsonResponse("请求不合法", errorResponseSchema),
-    401: jsonResponse("未认证", errorResponseSchema),
-    403: jsonResponse("身份类型无权访问", errorResponseSchema),
-  },
-});
-
-const getProfileRoute = createRoute({
-  method: "get",
-  path: "/api/v1/admin/developer-profiles/{id}",
-  summary: "后台获取开发者资料",
-  tags: ["后台开发者资料"],
-  security: [{ BearerAuth: [] }],
-  request: { params: pathSchema },
-  responses: {
-    200: jsonResponse("开发者资料", profileSuccessSchema),
-    400: jsonResponse("请求不合法", errorResponseSchema),
-    401: jsonResponse("未认证", errorResponseSchema),
-    403: jsonResponse("身份类型无权访问", errorResponseSchema),
-    404: jsonResponse("资料不存在", errorResponseSchema),
-  },
-});
-
-const updateProfileRoute = createRoute({
-  method: "patch",
-  path: "/api/v1/admin/developer-profiles/{id}",
-  summary: "后台修改开发者资料",
-  tags: ["后台开发者资料"],
-  security: [{ BearerAuth: [] }],
-  request: { params: pathSchema, body: jsonBody(updateSchema, "资料变更") },
-  responses: {
-    200: jsonResponse("修改成功", profileSuccessSchema),
-    400: jsonResponse("请求不合法", errorResponseSchema),
-    401: jsonResponse("未认证", errorResponseSchema),
-    403: jsonResponse("身份类型无权访问", errorResponseSchema),
-    404: jsonResponse("资料不存在", errorResponseSchema),
-  },
-});
-
 export function createAdminDeveloperProfileRouter(service: DeveloperProfileService): OpenAPIHono {
   const router = new OpenAPIHono({
     defaultHook(result) {
       if (!result.success) throw developerProfileErrors.invalidInput;
     },
   });
-  router.openapi(createProfileRoute, async (c) => {
-    const body = c.req.valid("json");
-    const profile = await service.create(
-      actorFromRequest(c.req.raw, "admin"),
-      {
-        name: body.name,
-        ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
-        ...(body.bio !== undefined ? { bio: body.bio } : {}),
-        ...(body.technology_stack !== undefined ? { technologyStack: body.technology_stack } : {}),
-        ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/developer-profiles",
+      summary: "后台创建开发者资料",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(createSchema, "开发者资料") },
+      responses: {
+        201: jsonResponse("创建成功", profileSuccessSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
       },
-      c.get("requestId"),
-    );
-    return c.json(
-      { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-      201,
-    );
-  });
-  router.openapi(listProfilesRoute, async (c) => {
-    const query = c.req.valid("query");
-    const page = await service.list(actorFromRequest(c.req.raw, "admin"), {
-      limit: query.limit,
-      ...(query.cursor ? { cursor: query.cursor } : {}),
-    });
-    return c.json(
-      {
-        code: 0 as const,
-        message: "ok" as const,
-        data: {
-          items: page.items.map(presentDeveloperProfile),
-          next_cursor: page.nextCursor,
+    }),
+    async (c) => {
+      const body = c.req.valid("json");
+      const profile = await service.create(
+        actorFromRequest(c.req.raw, "admin"),
+        {
+          name: body.name,
+          ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
+          ...(body.bio !== undefined ? { bio: body.bio } : {}),
+          ...(body.technology_stack !== undefined
+            ? { technologyStack: body.technology_stack }
+            : {}),
+          ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
         },
+        c.get("requestId"),
+      );
+      return c.json(
+        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
+        201,
+      );
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/admin/developer-profiles",
+      summary: "后台列出开发者资料",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: { query: pageQuerySchema },
+      responses: {
+        200: jsonResponse("开发者资料列表", profilePageSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
       },
-      200,
-    );
-  });
-  router.openapi(getProfileRoute, async (c) => {
-    const profile = await service.get(
-      actorFromRequest(c.req.raw, "admin"),
-      c.req.valid("param").id,
-    );
-    return c.json(
-      { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-      200,
-    );
-  });
-  router.openapi(updateProfileRoute, async (c) => {
-    const body = c.req.valid("json");
-    const profile = await service.update(
-      actorFromRequest(c.req.raw, "admin"),
-      c.req.valid("param").id,
-      {
-        ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
-        ...(body.bio !== undefined ? { bio: body.bio } : {}),
-        ...(body.technology_stack !== undefined ? { technologyStack: body.technology_stack } : {}),
-        ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
+    }),
+    async (c) => {
+      const query = c.req.valid("query");
+      const page = await service.list(actorFromRequest(c.req.raw, "admin"), {
+        limit: query.limit,
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+      });
+      return c.json(
+        {
+          code: 0 as const,
+          message: "ok" as const,
+          data: {
+            items: page.items.map(presentDeveloperProfile),
+            next_cursor: page.nextCursor,
+          },
+        },
+        200,
+      );
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/admin/developer-profiles/{id}",
+      summary: "后台获取开发者资料",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: { params: pathSchema },
+      responses: {
+        200: jsonResponse("开发者资料", profileSuccessSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        404: jsonResponse("资料不存在", errorResponseSchema),
       },
-      c.get("requestId"),
-    );
-    return c.json(
-      { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
-      200,
-    );
-  });
+    }),
+    async (c) => {
+      const profile = await service.get(
+        actorFromRequest(c.req.raw, "admin"),
+        c.req.valid("param").id,
+      );
+      return c.json(
+        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
+        200,
+      );
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/admin/developer-profiles/{id}",
+      summary: "后台修改开发者资料",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: { params: pathSchema, body: jsonBody(updateSchema, "资料变更") },
+      responses: {
+        200: jsonResponse("修改成功", profileSuccessSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        404: jsonResponse("资料不存在", errorResponseSchema),
+      },
+    }),
+    async (c) => {
+      const body = c.req.valid("json");
+      const profile = await service.update(
+        actorFromRequest(c.req.raw, "admin"),
+        c.req.valid("param").id,
+        {
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.avatar_url !== undefined ? { avatarUrl: body.avatar_url } : {}),
+          ...(body.bio !== undefined ? { bio: body.bio } : {}),
+          ...(body.technology_stack !== undefined
+            ? { technologyStack: body.technology_stack }
+            : {}),
+          ...(body.strengths !== undefined ? { strengths: body.strengths } : {}),
+        },
+        c.get("requestId"),
+      );
+      return c.json(
+        { code: 0 as const, message: "ok" as const, data: presentDeveloperProfile(profile) },
+        200,
+      );
+    },
+  );
   return router;
 }

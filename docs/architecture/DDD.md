@@ -53,6 +53,9 @@ index
 Service 使用的业务错误和具名内部错误必须统一定义在所属 module 的 `domain/error.ts`；不得在
 service 文件内声明错误类型，也不使用复数 `errors.ts` 分散维护。
 
+Controller 中只使用一次的 `createRoute(...)` 必须直接内联到对应的 `router.openapi(...)`；
+可复用的请求、响应 Schema 和 Route Factory 可以保留独立声明。
+
 业务错误必须按 module 归属。`shared/domain/error.ts` 只允许保存跨模块错误协议、错误基类，
 或确实发生在共享边界的错误；不得把 Organization、Developer Profile 等具体业务错误集中为
 一组通用 `sharedErrors`。对外错误码可以稳定复用，但内部错误类型和语义名称仍应体现所属领域。

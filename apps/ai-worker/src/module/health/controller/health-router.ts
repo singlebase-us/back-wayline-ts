@@ -9,19 +9,15 @@ const healthResponseSchema = z
   })
   .openapi("HealthSuccess");
 
-const healthzRoute = createHealthRoute("/healthz", "服务存活检查");
-const readyzRoute = createHealthRoute("/readyz", "服务就绪检查");
-const apiHealthRoute = createHealthRoute("/api/v1/health", "服务状态检查");
-
 export function createHealthRouter(service: HealthService): OpenAPIHono {
   const router = new OpenAPIHono();
-  router.openapi(healthzRoute, (c) =>
+  router.openapi(createHealthRoute("/healthz", "服务存活检查"), (c) =>
     c.json({ code: 0 as const, message: "ok" as const, data: service.status() }, 200),
   );
-  router.openapi(readyzRoute, (c) =>
+  router.openapi(createHealthRoute("/readyz", "服务就绪检查"), (c) =>
     c.json({ code: 0 as const, message: "ok" as const, data: service.status() }, 200),
   );
-  router.openapi(apiHealthRoute, (c) =>
+  router.openapi(createHealthRoute("/api/v1/health", "服务状态检查"), (c) =>
     c.json({ code: 0 as const, message: "ok" as const, data: service.status() }, 200),
   );
   return router;

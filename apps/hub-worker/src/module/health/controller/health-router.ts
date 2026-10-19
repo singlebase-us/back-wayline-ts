@@ -13,35 +13,33 @@ const errorResponseSchema = z
   .object({ code: z.number().int(), message: z.string() })
   .openapi("ErrorResponse");
 
-const healthzRoute = createHealthRoute("/healthz", "服务存活检查");
-const apiHealthRoute = createHealthRoute("/api/v1/health", "服务状态检查");
-const readyzRoute = createRoute({
-  method: "get",
-  path: "/readyz",
-  summary: "服务就绪检查",
-  tags: ["健康检查"],
-  responses: {
-    200: {
-      description: "服务就绪",
-      content: { "application/json": { schema: healthResponseSchema } },
-    },
-    503: {
-      description: "数据库不可用",
-      content: { "application/json": { schema: errorResponseSchema } },
-    },
-  },
-});
-
 export function createHealthRouter(service: HealthService): OpenAPIHono {
   const router = new OpenAPIHono();
-  router.openapi(healthzRoute, (c) =>
+  router.openapi(createHealthRoute("/healthz", "服务存活检查"), (c) =>
     c.json({ code: 0 as const, message: "ok" as const, data: service.live() }, 200),
   );
-  router.openapi(apiHealthRoute, (c) =>
+  router.openapi(createHealthRoute("/api/v1/health", "服务状态检查"), (c) =>
     c.json({ code: 0 as const, message: "ok" as const, data: service.live() }, 200),
   );
-  router.openapi(readyzRoute, async (c) =>
-    c.json({ code: 0 as const, message: "ok" as const, data: await service.ready() }, 200),
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/readyz",
+      summary: "服务就绪检查",
+      tags: ["健康检查"],
+      responses: {
+        200: {
+          description: "服务就绪",
+          content: { "application/json": { schema: healthResponseSchema } },
+        },
+        503: {
+          description: "数据库不可用",
+          content: { "application/json": { schema: errorResponseSchema } },
+        },
+      },
+    }),
+    async (c) =>
+      c.json({ code: 0 as const, message: "ok" as const, data: await service.ready() }, 200),
   );
   return router;
 }

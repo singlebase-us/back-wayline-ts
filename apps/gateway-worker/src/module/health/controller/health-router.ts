@@ -24,25 +24,21 @@ const requestHeadersSchema = z.object({
     }),
 });
 
-const healthzRoute = createHealthRoute("/healthz", "服务存活检查");
-const readyzRoute = createHealthRoute("/readyz", "服务就绪检查");
-const apiHealthRoute = createHealthRoute("/api/v1/health", "网关版本与状态");
-
 export function createHealthRouter(service: HealthService): OpenAPIHono<GatewayEnvironment> {
   const router = new OpenAPIHono<GatewayEnvironment>();
-  router.openapi(healthzRoute, (c) =>
+  router.openapi(createHealthRoute("/healthz", "服务存活检查"), (c) =>
     c.json(
       { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
       200,
     ),
   );
-  router.openapi(readyzRoute, (c) =>
+  router.openapi(createHealthRoute("/readyz", "服务就绪检查"), (c) =>
     c.json(
       { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
       200,
     ),
   );
-  router.openapi(apiHealthRoute, (c) =>
+  router.openapi(createHealthRoute("/api/v1/health", "网关版本与状态"), (c) =>
     c.json(
       { code: 0 as const, message: "ok" as const, data: service.status(c.env.GATEWAY_VERSION) },
       200,

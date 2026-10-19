@@ -112,6 +112,14 @@ export default tseslint.config(
           ],
         },
       ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "VariableDeclarator[init.type='CallExpression'][init.callee.name='createRoute']",
+          message: "Inline one-off createRoute calls in router.openapi registrations.",
+        },
+      ],
     },
   },
 );
