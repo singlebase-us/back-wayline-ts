@@ -65,6 +65,8 @@ TOKEN="$(node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFil
 
 request 'hub me without token' 401 GET '/user/api/v1/user/me'
 request 'hub me with token' 200 GET '/user/api/v1/user/me' '' "${TOKEN}"
+request 'avatar upload without token' 401 POST '/user/api/v1/user/avatar/upload-url' '{"filename":"avatar.png"}'
+request 'foreign avatar uri' 400 PATCH '/user/api/v1/user/avatar' '{"avatar_uri":"avatar-11111111-1111-4111-8111-111111111111/Other-deadbeef"}' "${TOKEN}"
 request 'admin login invalid credentials' 401 POST '/user/api/v1/admin/login' '{"email":"missing@example.com","password":"wrong-password"}'
 request 'invalid register payload' 400 POST '/user/api/v1/user/register' '{}'
 request 'gateway unknown route' 404 GET '/missing'

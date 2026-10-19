@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U14 已完成
+> 状态：MVP U15 已完成
 >
-> 版本：0.14
+> 版本：0.15
 >
 > 最后更新：2026-10-19
 >
@@ -304,6 +304,7 @@ apps/user-worker/
 - 只有 active Admin User 可以创建新的 Admin User；
 - `X-Admin-ID` 不能代替 `X-User-ID` 访问 Hub User 本人接口；
 - 同时存在 `X-User-ID` 与 `X-Admin-ID` 时拒绝请求；
+- 头像上传接口拒绝匿名调用，设置接口拒绝其他 Hub User 的 OSS path；
 - 重复邮箱、错误密码、禁用身份和非法输入；
 - JWT 可由自身 JWKS 验证，且 issuer/audience/actor type 正确；
 - Drizzle Schema 与 migration 的表和关键列一致；
@@ -327,6 +328,7 @@ apps/user-worker/
 | U7   | 将 Service 错误类型统一归入 domain/error.ts         | 已完成 |
 | U8   | 将 HTTP DTO 与 Zod/OpenAPI Schema 合并为单一来源    | 已完成 |
 | U14  | 接入头像 OSS 上传与设置 API                         | 已完成 |
+| U15  | 增加头像 API 的 Docker 冒烟边界检查                 | 已完成 |
 
 ## 12. 当前实现审计
 
@@ -461,3 +463,9 @@ apps/user-worker/
 - Cloudflare 通过私有 OSS Service Binding 调用，Docker 通过内部 HTTP 地址调用；
 - User Worker 只返回临时上传 URL，并只持久化 OSS 返回的 object path；
 - 更新运行时配置、集成测试、OpenAPI 和头像上传流程说明。
+
+### 2026-10-19 / U15
+
+- Docker 冒烟测试新增头像上传未认证检查；
+- Docker 冒烟测试新增跨用户 OSS path 拒绝检查；
+- 测试不依赖真实 Supabase Storage，可在本地隔离 Compose 环境稳定执行。
