@@ -14,6 +14,7 @@ MIGRATE_VERSION ?= v4.20.1
 TOOLS_DIR ?= $(CURDIR)/.tools
 MIGRATE ?= $(TOOLS_DIR)/migrate
 WRANGLER_TEMPLATE := wrangler.template.jsonc
+WRANGLER_ENV_FILES := $(wildcard .env.*)
 AI_WRANGLER_CONFIG := apps/ai-worker/wrangler.jsonc
 GATEWAY_WRANGLER_CONFIG := apps/gateway-worker/wrangler.jsonc
 HUB_WRANGLER_CONFIG := apps/hub-worker/wrangler.jsonc
@@ -141,7 +142,7 @@ clean: env
 cf-config:
 	node --import tsx scripts/sync-wrangler-config.ts
 
-$(WRANGLER_CONFIGS): $(WRANGLER_TEMPLATE) scripts/sync-wrangler-config.ts .env.dev .env.prod
+$(WRANGLER_CONFIGS): $(WRANGLER_TEMPLATE) scripts/sync-wrangler-config.ts $(WRANGLER_ENV_FILES)
 	node --import tsx scripts/sync-wrangler-config.ts
 
 deploy: cf-config

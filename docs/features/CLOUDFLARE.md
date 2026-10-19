@@ -22,8 +22,20 @@
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
 
 同一 JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
-`GATEWAY_JWT_ISSUER`，同步脚本会校验两者一致。Cloudflare CLI、Supabase migration、
-PostgreSQL 和 Compose 等平台或工具级变量不属于单个业务微服务，保持平台前缀。
+`GATEWAY_JWT_ISSUER`。Cloudflare CLI、Supabase migration、PostgreSQL 和 Compose 等平台或
+工具级变量不属于单个业务微服务，保持平台前缀。
+
+生成器从 `wrangler.template.jsonc` 自动发现服务，并从包含 `CLOUDFLARE_ACCOUNT_ID` 的
+`.env.<environment>` 文件自动发现环境（`.env.example` 除外）。`.env` 中以 `<SERVICE>_`
+开头的非敏感变量会自动写入该 Worker 的 `vars`，所以新增环境或普通 Worker 变量不需要再
+修改生成脚本。
+`<SERVICE>_PORT` 专用于本地 Node 进程，不会写入 Wrangler。以下通用后缀声明 Cloudflare
+资源，不会作为普通变量输出：
+
+- `_HYPERDRIVE_ID`：生成 `<SERVICE>_DATABASE` Hyperdrive Binding；
+- `_SERVICE_BINDINGS`：逗号分隔目标服务，`*` 表示模板中的所有其他服务；
+- `_REQUIRED_SECRETS`：逗号分隔只声明名称、不包含值的必需 Secret；
+- `_WORKERS_DEV`、`_CUSTOM_DOMAIN`：控制公开入口。
 
 从模板初始化本机文件：
 
@@ -48,12 +60,13 @@ make cf-config
 - Gateway 是否开放 `workers.dev` 及可选 Custom Domain；
 - JWT issuer、audience、key ID、TTL；
 - Gateway 超时、版本号、Service Binding 目标；
-- User Worker 的 bcrypt cost。
+- User Worker 的数据库 schema 与 bcrypt cost。
 
 `CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
-Cloudflare Secret 单独上传。生成脚本采用公开字段白名单，并在写入前检测敏感字段名及其
-实际值；检测到泄露风险时会直接失败且不改写任何 Wrangler 文件。禁止直接编辑生成后的
-`wrangler.jsonc`，所有环境变更都必须回写对应 `.env` 后重新生成。
+Cloudflare Secret 单独上传。生成脚本拒绝把名称包含 `PASSWORD`、`TOKEN`、`SECRET`、
+`PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的变量写入 `vars`；检测到泄露风险时会直接失败且
+不改写任何 Wrangler 文件。禁止直接编辑生成后的 `wrangler.jsonc`，所有环境变更都必须
+回写对应 `.env` 后重新生成。
 
 ## 首次连接 DEV Supabase
 

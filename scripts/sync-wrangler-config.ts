@@ -1,152 +1,182 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import ts from "typescript";
 
-type Environment = "dev" | "prod";
-type Service = "ai" | "gateway" | "hub" | "user";
+type JsonObject = Record<string, unknown>;
 type EnvValues = Record<string, string | undefined>;
 
-interface ServiceBinding {
-  binding: string;
-  service: string;
-}
-
-interface HyperdriveBinding {
-  binding: "USER_DATABASE" | "HUB_DATABASE";
-  id: string;
-}
-
-interface WorkerEnvironment {
-  workers_dev?: boolean;
-  vars?: Record<string, string>;
-  services?: ServiceBinding[];
-  routes?: Array<{ pattern: string; custom_domain: true }>;
-  hyperdrive?: HyperdriveBinding[];
-  secrets?: { required: string[] };
-}
-
-interface WorkerConfig {
-  env?: Partial<Record<Environment, WorkerEnvironment>>;
-  [key: string]: unknown;
-}
-
 interface WranglerTemplate {
-  shared: WorkerConfig;
-  services: Record<Service, WorkerConfig>;
+  shared: JsonObject;
+  services: Record<string, JsonObject>;
 }
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const environments: Environment[] = ["dev", "prod"];
-const sensitiveNames = [
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_API_TOKEN",
-  "SUPABASE_MIGRATION_DATABASE_URL",
-  "POSTGRES_PASSWORD",
-] as const;
-const values: Record<Environment, EnvValues> = {
-  dev: readEnvironment("dev"),
-  prod: readEnvironment("prod"),
-};
-
-const services: Service[] = ["ai", "gateway", "hub", "user"];
 const templatePath = "wrangler.template.jsonc";
-const outputPaths: Record<Service, string> = {
-  ai: "apps/ai-worker/wrangler.jsonc",
-  gateway: "apps/gateway-worker/wrangler.jsonc",
-  hub: "apps/hub-worker/wrangler.jsonc",
-  user: "apps/user-worker/wrangler.jsonc",
-};
 const template = readJsonc<WranglerTemplate>(templatePath);
-const configs = Object.fromEntries(
-  services.map((service) => {
-    if (!template.services[service]) fail(`${templatePath}: missing ${service} service template`);
-    if (template.shared.env || template.services[service].env) {
-      fail(`${templatePath}: environment configuration must come from .env files`);
-    }
-    return [
-      service,
-      structuredClone({ ...template.shared, ...template.services[service], env: {} }),
-    ];
-  }),
-) as Record<Service, WorkerConfig>;
+const services = Object.entries(template.services);
+const environments = readEnvironments();
 
-for (const environment of environments) {
-  const env = values[environment];
-  matching(env, environment, "USER_JWT_ISSUER", "GATEWAY_JWT_ISSUER");
-  matching(env, environment, "USER_JWT_AUDIENCE", "GATEWAY_JWT_AUDIENCE");
-  const suffix = `-${environment}`;
-  const domain = optional(env, "GATEWAY_CUSTOM_DOMAIN");
-  const gateway: WorkerEnvironment = {
-    workers_dev: boolean(env, "GATEWAY_WORKERS_DEV"),
-    vars: {
-      GATEWAY_VERSION: required(env, "GATEWAY_VERSION"),
-      GATEWAY_JWT_ISSUER: required(env, "GATEWAY_JWT_ISSUER"),
-      GATEWAY_JWT_AUDIENCE: required(env, "GATEWAY_JWT_AUDIENCE"),
-      GATEWAY_JWKS_FETCH_TIMEOUT_MS: positiveInteger(env, "GATEWAY_JWKS_FETCH_TIMEOUT_MS"),
-      GATEWAY_UPSTREAM_TIMEOUT_MS: positiveInteger(env, "GATEWAY_UPSTREAM_TIMEOUT_MS"),
-    },
-    services: [
-      serviceBinding("GATEWAY_USER_SERVICE", `back-wayline-user${suffix}`),
-      serviceBinding("GATEWAY_HUB_SERVICE", `back-wayline-hub${suffix}`),
-      serviceBinding("GATEWAY_AI_SERVICE", `back-wayline-ai${suffix}`),
-    ],
-  };
+if (services.length === 0) fail(`${templatePath}: at least one service is required`);
+const generatedConfigs = new Map<string, string>();
 
-  if (domain) {
-    if (domain.includes("://") || domain.includes("/")) {
-      fail(`${environment}: GATEWAY_CUSTOM_DOMAIN must be a hostname without scheme or path`);
-    }
-    gateway.routes = [{ pattern: domain, custom_domain: true }];
+for (const [service, serviceTemplate] of services) {
+  if (!/^[a-z][a-z0-9-]*$/.test(service)) {
+    fail(`${templatePath}: invalid service name ${service}`);
+  }
+  if ("env" in template.shared || "env" in serviceTemplate) {
+    fail(`${templatePath}: environment configuration must come from .env files`);
   }
 
-  configs.gateway.env ??= {};
-  configs.gateway.env[environment] = gateway;
-
-  configs.user.env ??= {};
-  configs.user.env[environment] = {
-    vars: {
-      USER_DATABASE_SCHEMA: "user",
-      USER_JWT_KEY_ID: required(env, "USER_JWT_KEY_ID"),
-      USER_JWT_ISSUER: required(env, "USER_JWT_ISSUER"),
-      USER_JWT_AUDIENCE: required(env, "USER_JWT_AUDIENCE"),
-      USER_JWT_ACCESS_TTL_SECONDS: positiveInteger(env, "USER_JWT_ACCESS_TTL_SECONDS"),
-      USER_BCRYPT_COST: positiveInteger(env, "USER_BCRYPT_COST"),
-    },
-    hyperdrive: [hyperdrive("USER_DATABASE", requiredId(env, "USER_HYPERDRIVE_ID"))],
-    secrets: { required: ["USER_JWT_PRIVATE_KEY_PEM"] },
+  const config = structuredClone({
+    ...template.shared,
+    ...serviceTemplate,
+    env: {},
+  }) as JsonObject & {
+    env: Record<string, JsonObject>;
   };
 
-  configs.hub.env ??= {};
-  configs.hub.env[environment] = {
-    hyperdrive: [hyperdrive("HUB_DATABASE", requiredId(env, "HUB_HYPERDRIVE_ID"))],
-  };
-
-  configs.ai.env ??= {};
-  configs.ai.env[environment] = {};
-}
-
-const output = Object.fromEntries(
-  services.map((service) => [service, `${JSON.stringify(configs[service], null, 2)}\n`]),
-) as Record<Service, string>;
-
-assertNoSensitiveValues(output);
-
-for (const service of services) {
-  writeFileSync(resolve(root, outputPaths[service]), output[service]);
-}
-
-process.stdout.write("generated ignored Wrangler configs from .env.dev and .env.prod\n");
-
-function readEnvironment(environment: Environment): EnvValues {
-  const path = resolve(root, `.env.${environment}`);
-  try {
-    return parseEnv(readFileSync(path, "utf8"));
-  } catch (error: unknown) {
-    fail(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  for (const [environment, values] of environments) {
+    config.env[environment] = createEnvironment(service, environment, values);
   }
+
+  generatedConfigs.set(service, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+for (const [service, config] of generatedConfigs) {
+  writeFileSync(outputPath(service), config);
+}
+
+process.stdout.write(
+  `generated ${services.length} ignored Wrangler configs from ${[...environments.keys()]
+    .map((environment) => `.env.${environment}`)
+    .join(" and ")}\n`,
+);
+
+function createEnvironment(service: string, environment: string, values: EnvValues): JsonObject {
+  const prefix = `${constantCase(service)}_`;
+  const directives = {
+    customDomain: `${prefix}CUSTOM_DOMAIN`,
+    hyperdriveId: `${prefix}HYPERDRIVE_ID`,
+    requiredSecrets: `${prefix}REQUIRED_SECRETS`,
+    serviceBindings: `${prefix}SERVICE_BINDINGS`,
+    workersDev: `${prefix}WORKERS_DEV`,
+  };
+  const directiveNames = new Set(Object.values(directives));
+  const result: JsonObject = {};
+  const variables = Object.fromEntries(
+    Object.entries(values)
+      .filter(
+        ([name]) =>
+          name.startsWith(prefix) && name !== `${prefix}PORT` && !directiveNames.has(name),
+      )
+      .map(([name, value]) => {
+        if (isSensitive(name)) {
+          fail(`${environment}: refusing to expose sensitive variable ${name} through Wrangler`);
+        }
+        const normalized = requiredValue(value, `${environment}: ${name}`);
+        if (/(?:_COST|_MS|_SECONDS)$/.test(name) && !/^[1-9]\d*$/.test(normalized)) {
+          fail(`${environment}: ${name} must be a positive integer`);
+        }
+        return [name, normalized];
+      }),
+  );
+
+  if (Object.keys(variables).length > 0) result.vars = variables;
+
+  if (directives.workersDev in values) {
+    result.workers_dev = booleanValue(
+      values[directives.workersDev],
+      environment,
+      directives.workersDev,
+    );
+  }
+
+  const customDomain = values[directives.customDomain]?.trim();
+  if (customDomain) {
+    if (customDomain.includes("://") || customDomain.includes("/")) {
+      fail(`${environment}: ${directives.customDomain} must be a hostname without scheme or path`);
+    }
+    result.routes = [{ pattern: customDomain, custom_domain: true }];
+  }
+
+  if (directives.hyperdriveId in values) {
+    const id = requiredValue(
+      values[directives.hyperdriveId],
+      `${environment}: ${directives.hyperdriveId}`,
+    );
+    if (!/^[a-f\d]{32}$/i.test(id)) {
+      fail(`${environment}: ${directives.hyperdriveId} must be a 32-character Hyperdrive ID`);
+    }
+    result.hyperdrive = [{ binding: `${prefix}DATABASE`, id }];
+  }
+
+  if (directives.serviceBindings in values) {
+    const targets = commaSeparated(
+      values[directives.serviceBindings],
+      environment,
+      directives.serviceBindings,
+    );
+    const targetServices = targets.includes("*")
+      ? services.map(([name]) => name).filter((name) => name !== service)
+      : targets;
+
+    result.services = targetServices.map((target) => {
+      const targetTemplate = template.services[target];
+      if (!targetTemplate) {
+        fail(`${environment}: ${directives.serviceBindings} references unknown service ${target}`);
+      }
+      const targetName = targetTemplate.name;
+      if (typeof targetName !== "string" || !targetName) {
+        fail(`${templatePath}: service ${target} must define a name`);
+      }
+      return {
+        binding: `${prefix}${constantCase(target)}_SERVICE`,
+        service: `${targetName}-${environment}`,
+      };
+    });
+  }
+
+  if (directives.requiredSecrets in values) {
+    const required = commaSeparated(
+      values[directives.requiredSecrets],
+      environment,
+      directives.requiredSecrets,
+    );
+    for (const name of required) {
+      if (!/^[A-Z][A-Z\d_]*$/.test(name)) {
+        fail(`${environment}: ${directives.requiredSecrets} contains invalid name ${name}`);
+      }
+    }
+    result.secrets = {
+      required,
+    };
+  }
+
+  return result;
+}
+
+function readEnvironments(): Map<string, EnvValues> {
+  const result = new Map<string, EnvValues>();
+
+  for (const file of readdirSync(root).sort()) {
+    const match = /^\.env\.([a-z][a-z\d-]*)$/.exec(file);
+    if (!match || match[1] === "example") continue;
+
+    const environment = match[1]!;
+    const path = resolve(root, file);
+    try {
+      const values = parseEnv(readFileSync(path, "utf8"));
+      if ("CLOUDFLARE_ACCOUNT_ID" in values) result.set(environment, values);
+    } catch (error: unknown) {
+      fail(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  if (result.size === 0) fail("no Cloudflare environment files found; create .env.<environment>");
+  return result;
 }
 
 function readJsonc<T>(path: string): T {
@@ -156,66 +186,42 @@ function readJsonc<T>(path: string): T {
   return result.config as T;
 }
 
-function assertNoSensitiveValues(output: Record<Service, string>): void {
-  const generated = Object.values(output).join("\n");
+function outputPath(service: string): string {
+  return resolve(root, "apps", `${service}-worker`, "wrangler.jsonc");
+}
 
-  for (const name of sensitiveNames) {
-    if (generated.includes(name)) fail(`refusing to write sensitive key ${name} to Wrangler`);
+function constantCase(value: string): string {
+  return value.replaceAll("-", "_").toUpperCase();
+}
 
-    for (const environment of environments) {
-      const value = values[environment][name]?.trim();
-      if (value && generated.includes(value)) {
-        fail(`refusing to write the value of ${name} from .env.${environment} to Wrangler`);
-      }
-    }
+function isSensitive(name: string): boolean {
+  return /(?:^|_)(?:API_KEY|DATABASE_URL|PASSWORD|PRIVATE_KEY|SECRET|TOKEN)(?:_|$)/.test(name);
+}
+
+function requiredValue(value: string | undefined, label: string): string {
+  const normalized = value?.trim();
+  if (!normalized) fail(`${label} is required`);
+  return normalized;
+}
+
+function booleanValue(value: string | undefined, environment: string, name: string): boolean {
+  const normalized = requiredValue(value, `${environment}: ${name}`);
+  if (normalized !== "true" && normalized !== "false") {
+    fail(`${environment}: ${name} must be true or false`);
   }
+  return normalized === "true";
 }
 
-function required(env: EnvValues, name: string): string {
-  const value = env[name]?.trim();
-  if (!value) fail(`${name} is required in both .env.dev and .env.prod`);
-  return value;
-}
-
-function optional(env: EnvValues, name: string): string {
-  return env[name]?.trim() ?? "";
-}
-
-function requiredId(env: EnvValues, name: string): string {
-  const value = required(env, name);
-  if (!/^[a-f0-9]{32}$/i.test(value)) fail(`${name} must be a 32-character Hyperdrive ID`);
-  return value;
-}
-
-function matching(
-  env: EnvValues,
-  environment: Environment,
-  leftName: string,
-  rightName: string,
-): void {
-  if (required(env, leftName) !== required(env, rightName)) {
-    fail(`${environment}: ${leftName} and ${rightName} must match`);
+function commaSeparated(value: string | undefined, environment: string, name: string): string[] {
+  const items = requiredValue(value, `${environment}: ${name}`)
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (new Set(items).size !== items.length) fail(`${environment}: ${name} contains duplicates`);
+  if (items.includes("*") && items.length > 1) {
+    fail(`${environment}: ${name} cannot combine * with explicit values`);
   }
-}
-
-function positiveInteger(env: EnvValues, name: string): string {
-  const value = required(env, name);
-  if (!/^[1-9]\d*$/.test(value)) fail(`${name} must be a positive integer`);
-  return value;
-}
-
-function boolean(env: EnvValues, name: string): boolean {
-  const value = required(env, name);
-  if (value !== "true" && value !== "false") fail(`${name} must be true or false`);
-  return value === "true";
-}
-
-function serviceBinding(binding: string, service: string): ServiceBinding {
-  return { binding, service };
-}
-
-function hyperdrive(binding: HyperdriveBinding["binding"], id: string): HyperdriveBinding {
-  return { binding, id };
+  return items;
 }
 
 function fail(message: string): never {
