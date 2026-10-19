@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U19 已完成
+> 状态：MVP U20 已完成
 >
-> 版本：0.19
+> 版本：0.20
 >
 > 最后更新：2026-10-19
 >
@@ -14,6 +14,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
 - Hub User 使用 Google Identity Services 或 GitHub OAuth 登录；
+- Hub User 维护 WhatsApp、Telegram、国际电话号码等可扩展联系方式；
 - Hub User 通过 User Worker 上传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
@@ -71,6 +72,7 @@ User Worker 不拥有 Developer Profile 或组织角色。
 - `username: string`
 - `email: string`
 - `avatarUri: string | null`（OSS object path，不是 URL）
+- `contactInfo: Record<string, string>`（JSONB 联系方式）
 - `passwordHash: string | null`
 - `status: active | disabled`
 - `isDeleted: boolean`
@@ -81,8 +83,8 @@ User Worker 不拥有 Developer Profile 或组织角色。
 
 `User` 类型直接从 domain 内 Drizzle table 的 `$inferSelect` 推导，避免领域模型与持久化数据契约重复声明。邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 对 OAuth-only 账号为空；通过邮箱密码注册的账号必须写入密码哈希。
 
-API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`email` 和
-`avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
+API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`email`、
+`avatar_uri` 和 `contact_info`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
 `avatar_uri` 只保存并返回 OSS object path，不保存 Supabase URL、签名 URL 或 Gateway URL。
 
 所有头像对象共用 `avatar` OSS business code，对象路径固定为
@@ -141,6 +143,7 @@ Actor Type 是身份种类，不是 Organization Role。
 | `POST`  | `/api/v1/user/oauth/github`   | 匿名       | GitHub 授权码与 PKCE 登录          |
 | `POST`  | `/api/v1/user/token/refresh`  | 匿名       | 使用 Hub Refresh JWT 换取 Access   |
 | `GET`   | `/api/v1/user/me`             | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
+| `POST`  | `/api/v1/user/contact`        | Hub User   | 完整替换本人的联系方式 JSON        |
 | `POST`  | `/api/v1/user/avatar`         | Hub User   | 上传头像图片，返回 OSS object path |
 | `PATCH` | `/api/v1/user/avatar`         | Hub User   | 验证并保存头像 OSS object path     |
 | `POST`  | `/api/v1/admin/login`         | 匿名       | Admin User 登录并返回两种 JWT      |
@@ -285,6 +288,15 @@ Access JWT 仍然有效至到期。密钥泄漏或 Refresh JWT 泄漏时，只�
 6. User Worker 验证 path 属于当前 Hub User，并向 OSS 查询对象存在性；
 7. 验证通过后只把 OSS object path 写入 `avatar_uri`，所有 URL 和 token 均不持久化。
 
+### 6.7 联系方式
+
+- `POST /api/v1/user/contact` 使用完整替换语义，不执行字段级合并；
+- 请求体为 `{ "contact_info": { ... } }`，提交空对象表示清空全部联系方式；
+- 渠道名使用小写字母开头的 slug，最多 20 个渠道，每个值最多 256 字符；
+- `phone` 必须使用以 `+` 开头的 E.164 国际号码；WhatsApp、Telegram、WeChat 等其他渠道按字符串保存；
+- PostgreSQL 使用 JSONB 保存复合结构，并通过数据库约束保证顶层始终为 JSON object；
+- 只有 active Hub User 可以更新本人联系方式，Admin User 没有代替客户更新的接口。
+
 ## 7. 持久化设计
 
 SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责运行时类型映射。
@@ -308,6 +320,7 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - 邮箱和外部身份唯一约束只作用于未删除记录，允许软删除后重新注册或绑定；
 - User Schema 不与 Hub Schema 建立外键。
 - `avatar_uri` 只持久化 OSS object path，最大 1024 字符；临时上传 URL 不进入数据库。
+- `contact_info` 使用非空 JSONB，默认 `{}`，数据库拒绝数组、字符串等非 object 顶层值。
 
 ## 8. 代码结构
 
@@ -379,6 +392,7 @@ apps/user-worker/
 - `X-Admin-ID` 不能代替 `X-User-ID` 访问 Hub User 本人接口；
 - 同时存在 `X-User-ID` 与 `X-Admin-ID` 时拒绝请求；
 - 头像上传接口拒绝匿名调用，设置接口拒绝其他 Hub User 的 OSS path；
+- 联系方式接口执行完整替换、允许空对象清空，并拒绝无国际区号的 `phone`；
 - 重复邮箱、错误密码、禁用身份和非法输入；
 - Google ID Token 签名、issuer、audience、有效期和 verified email 校验；
 - GitHub code + PKCE 交换、稳定数字 ID 和 primary verified email 选择；
@@ -412,12 +426,14 @@ apps/user-worker/
 | U17  | 改为头像二进制上传并接入 OSS 图片压缩               | 已完成 |
 | U18  | 增加无服务端 Session 的长期 Refresh JWT             | 已完成 |
 | U19  | 接入 Google Identity Services 与 GitHub OAuth 登录  | 已完成 |
+| U20  | 增加 Hub User 可扩展联系方式 JSONB 与更新接口       | 已完成 |
 
 ## 12. 当前实现审计
 
 截至 2026-10-19：
 
 - 注册、密码/OAuth 登录、两类 Token 刷新、Hub User `me`、JWKS、健康检查均已实现；
+- Hub User 可通过受保护接口完整替换可扩展联系方式；
 - 首个 Admin User 通过受保护的 CLI 创建，后续 Admin User 可由 active Admin User 通过 API 创建；
 - PostgreSQL Repository、内存测试 Repository、bcrypt 和 RS256 adapter 已实现；
 - domain 同时导出 Drizzle table 数据契约及其推导的完整 `User` 类型，Repository 不再二次映射数据库行；
@@ -595,3 +611,11 @@ apps/user-worker/
 - 启用 `hub_user_identity` 运行时模型，首次登录创建无密码 Hub User，同邮箱账号自动绑定；
 - PostgreSQL 使用事务和 advisory lock 原子解析/创建用户与身份，避免并发重复记录；
 - 增加 OAuth API、错误码、Cloudflare/Docker 配置、提供商 adapter 和回归测试。
+
+### 2026-10-19 / U20
+
+- Hub User 与共享用户数据契约新增非空 `contact_info` JSONB，已有记录自动回填空对象；
+- 新增 `POST /api/v1/user/contact`，仅允许 active Hub User 完整替换本人联系方式；
+- 联系方式渠道键可扩展，限制数量和单值长度，并要求 `phone` 使用 E.164 国际号码；
+- User API 响应统一返回 `contact_info`，注册、Admin 创建和 OAuth 首次登录显式初始化为空对象；
+- 增加可回滚 migration、DTO 验证、Service、Repository、Presenter 和 HTTP 回归测试。

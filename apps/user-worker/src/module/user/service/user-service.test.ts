@@ -5,7 +5,7 @@ import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
-import type { User } from "../domain/user";
+import type { ContactInfo, User } from "../domain/user";
 import { UserService } from "./user-service";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
@@ -58,6 +58,15 @@ class TestUserRepository implements UserRepository {
     this.user = { ...this.user, avatarUri, updatedAt: at };
     return this.user;
   }
+  async updateHubUserContactInfo(
+    id: string,
+    contactInfo: ContactInfo,
+    at: Date,
+  ): Promise<User | null> {
+    if (this.user.id !== id) return null;
+    this.user = { ...this.user, contactInfo, updatedAt: at };
+    return this.user;
+  }
   async recordLogin(): Promise<void> {}
 }
 
@@ -69,6 +78,7 @@ async function fixture() {
     username: "Alice",
     email: "alice@example.com",
     avatarUri: null,
+    contactInfo: {},
     passwordHash: "hash",
     status: "active",
     isDeleted: false,
@@ -143,5 +153,25 @@ describe("UserService avatar use cases", () => {
     await expect(
       service.setAvatar(userId, { avatarUri: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" }),
     ).rejects.toMatchObject({ code: 410007 });
+  });
+});
+
+describe("UserService contact info use cases", () => {
+  it("replaces the complete contact info object", async () => {
+    const { repository, service } = await fixture();
+
+    await expect(
+      service.setContactInfo(userId, {
+        contactInfo: { whatsapp: "+8613800138000", telegram: "@alice" },
+      }),
+    ).resolves.toMatchObject({
+      contactInfo: { whatsapp: "+8613800138000", telegram: "@alice" },
+    });
+    await expect(
+      service.setContactInfo(userId, { contactInfo: { phone: "+14155552671" } }),
+    ).resolves.toMatchObject({ contactInfo: { phone: "+14155552671" } });
+    await expect(repository.findHubUserById(userId)).resolves.toMatchObject({
+      contactInfo: { phone: "+14155552671" },
+    });
   });
 });

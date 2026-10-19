@@ -459,8 +459,61 @@ describe("user worker", () => {
         username: "Alice",
         email: "alice@example.com",
         avatar_uri: null,
+        contact_info: {},
       },
     });
+  });
+
+  it("replaces the current Hub user's extensible contact info", async () => {
+    const { app, repository } = fixture();
+    await repository.createHubUser({
+      ...user(knownId, "alice@example.com", "password123"),
+      contactInfo: { telegram: "@old-name" },
+    });
+
+    const response = await app.request("http://user/api/v1/user/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-ID": knownId },
+      body: JSON.stringify({
+        contact_info: {
+          whatsapp: "+8613800138000",
+          telegram: " @alice ",
+          phone: "+14155552671",
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: {
+        contact_info: {
+          whatsapp: "+8613800138000",
+          telegram: "@alice",
+          phone: "+14155552671",
+        },
+      },
+    });
+    await expect(repository.findHubUserById(knownId)).resolves.toMatchObject({
+      contactInfo: {
+        whatsapp: "+8613800138000",
+        telegram: "@alice",
+        phone: "+14155552671",
+      },
+    });
+  });
+
+  it("rejects a contact phone without an international calling code", async () => {
+    const { app, repository } = fixture();
+    await repository.createHubUser(user(knownId, "alice@example.com", "password123"));
+
+    const response = await app.request("http://user/api/v1/user/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-ID": knownId },
+      body: JSON.stringify({ contact_info: { phone: "13800138000" } }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: 410001, message: "invalid request" });
   });
 
   it("uploads an avatar binary without changing the current avatar", async () => {
@@ -617,6 +670,7 @@ function user(id: string, email: string, password: string): User {
     username: "User",
     email,
     avatarUri: null,
+    contactInfo: {},
     passwordHash: `hashed:${password}`,
     status: "active",
     isDeleted: false,

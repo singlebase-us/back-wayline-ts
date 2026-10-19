@@ -24,6 +24,7 @@ import {
   refreshTokenResponseSchema,
   registerHubUserRequestSchema,
   setAvatarRequestSchema,
+  setContactInfoRequestSchema,
   uploadAvatarFormSchema,
   userResponseSchema,
   type JwksProvider,
@@ -226,6 +227,31 @@ export function createUserRouter(dependencies: {
     async (c) => {
       const data = await dependencies.service.getHubUser(
         actorFromRequest(c.req.raw, ActorType.HubUser).id,
+      );
+      return c.json(successBody(presentUser(data)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/user/contact",
+      summary: "更新当前用户联系方式",
+      description:
+        "完整替换 Hub User 的联系方式 JSON；键可扩展，phone 必须使用 E.164 国际号码，空对象表示清空。",
+      tags: ["Hub 用户"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(setContactInfoRequestSchema, "新的联系方式") },
+      responses: {
+        200: jsonResponse("联系方式更新成功", userSuccessSchema),
+        400: jsonResponse("联系方式格式不合法", errorSchema),
+        401: jsonResponse("未认证", errorSchema),
+        403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
+      },
+    }),
+    async (c) => {
+      const data = await dependencies.service.setContactInfo(
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
+        c.req.valid("json"),
       );
       return c.json(successBody(presentUser(data)), 200);
     },

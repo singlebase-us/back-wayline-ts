@@ -65,6 +65,36 @@ export const setAvatarRequestSchema = z
   .transform(({ avatar_uri: avatarUri }) => ({ avatarUri }))
   .meta({ id: "SetAvatarRequest" });
 
+const contactChannelSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u);
+const contactValueSchema = z.string().trim().min(1).max(256);
+const internationalPhonePattern = /^\+[1-9]\d{6,14}$/u;
+
+export const contactInfoSchema = z
+  .record(contactChannelSchema, contactValueSchema)
+  .refine((contactInfo) => Object.keys(contactInfo).length <= 20)
+  .superRefine((contactInfo, context) => {
+    if (contactInfo.phone && !internationalPhonePattern.test(contactInfo.phone)) {
+      context.addIssue({
+        code: "custom",
+        message: "phone must use E.164 international format",
+        path: ["phone"],
+      });
+    }
+  })
+  .meta({
+    id: "ContactInfo",
+    example: {
+      whatsapp: "+8613800138000",
+      telegram: "@alice",
+      phone: "+8613800138000",
+    },
+  });
+
+export const setContactInfoRequestSchema = z
+  .object({ contact_info: contactInfoSchema })
+  .transform(({ contact_info: contactInfo }) => ({ contactInfo }))
+  .meta({ id: "SetContactInfoRequest" });
+
 export const avatarUploadResponseSchema = z
   .object({
     avatar_uri: z.string().max(1024),
@@ -77,6 +107,7 @@ export const userResponseSchema = z
     username: z.string(),
     email: z.string(),
     avatar_uri: z.string().max(1024).nullable(),
+    contact_info: contactInfoSchema,
   })
   .meta({ id: "UserResponse" });
 
@@ -120,6 +151,7 @@ export type GitHubOAuthRequest = z.output<typeof githubOAuthRequestSchema>;
 export type RefreshTokenRequest = z.output<typeof refreshTokenRequestSchema>;
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
+export type SetContactInfoRequest = z.output<typeof setContactInfoRequestSchema>;
 export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;

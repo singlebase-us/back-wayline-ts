@@ -12,6 +12,7 @@ const user: User = {
   username: "Alice",
   email: "alice@example.com",
   avatarUri: "avatar-user/Alice-d41d8cd98f00b204e9800998ecf8427e",
+  contactInfo: { telegram: "@alice" },
   passwordHash: "secret",
   status: "active",
   isDeleted: false,
@@ -28,6 +29,7 @@ describe("User HTTP presenters", () => {
       username: user.username,
       email: user.email,
       avatar_uri: user.avatarUri,
+      contact_info: user.contactInfo,
     });
   });
 
@@ -51,6 +53,7 @@ describe("User HTTP presenters", () => {
         username: user.username,
         email: user.email,
         avatar_uri: user.avatarUri,
+        contact_info: user.contactInfo,
       },
     });
   });

@@ -2,7 +2,7 @@ import { ActorType } from "@wayline/common/identity";
 import type { OAuthIdentity } from "../domain/oauth";
 import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
-import type { User } from "../domain/user";
+import type { ContactInfo, User } from "../domain/user";
 
 export class InMemoryUserRepository implements UserRepository {
   readonly hubUsers = new Map<string, User>();
@@ -53,6 +53,18 @@ export class InMemoryUserRepository implements UserRepository {
     const user = await this.findHubUserById(id);
     if (!user) return null;
     user.avatarUri = avatarUri;
+    user.updatedAt = at;
+    return user;
+  }
+
+  async updateHubUserContactInfo(
+    id: string,
+    contactInfo: ContactInfo,
+    at: Date,
+  ): Promise<User | null> {
+    const user = await this.findHubUserById(id);
+    if (!user) return null;
+    user.contactInfo = { ...contactInfo };
     user.updatedAt = at;
     return user;
   }

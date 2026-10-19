@@ -14,6 +14,7 @@ export function presentUser(user: User): UserResponse {
     username: user.username,
     email: user.email,
     avatar_uri: user.avatarUri,
+    contact_info: user.contactInfo,
   };
 }
 

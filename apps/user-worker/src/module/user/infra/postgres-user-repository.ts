@@ -4,7 +4,7 @@ import type { PostgresClient } from "../../../platform/database/postgres-client"
 import { userErrors } from "../domain/error";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
-import { createUserTables, type User } from "../domain/user";
+import { createUserTables, type ContactInfo, type User } from "../domain/user";
 
 type UserTable = ReturnType<typeof createUserTables>["hubUser"];
 export class PostgresUserRepository implements UserRepository {
@@ -110,6 +110,21 @@ export class PostgresUserRepository implements UserRepository {
       const rows = await database
         .update(this.tables.hubUser)
         .set({ avatarUri, updatedAt: at })
+        .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
+        .returning();
+      return rows[0] ?? null;
+    });
+  }
+
+  async updateHubUserContactInfo(
+    id: string,
+    contactInfo: ContactInfo,
+    at: Date,
+  ): Promise<User | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(this.tables.hubUser)
+        .set({ contactInfo, updatedAt: at })
         .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
         .returning();
       return rows[0] ?? null;

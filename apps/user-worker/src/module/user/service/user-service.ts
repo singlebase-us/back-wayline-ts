@@ -7,6 +7,7 @@ import type {
   RefreshTokenRequest,
   RegisterHubUserRequest,
   SetAvatarRequest,
+  SetContactInfoRequest,
 } from "../app/dto";
 import { maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
@@ -74,6 +75,7 @@ export class UserService {
       username,
       email,
       avatarUri: null,
+      contactInfo: {},
       passwordHash: await this.hasher.hash(request.password),
       status: "active",
       isDeleted: false,
@@ -188,6 +190,17 @@ export class UserService {
     return updated;
   }
 
+  async setContactInfo(id: string, request: SetContactInfoRequest): Promise<User> {
+    const user = await this.getHubUser(id);
+    const updated = await this.repository.updateHubUserContactInfo(
+      user.id,
+      request.contactInfo,
+      this.now(),
+    );
+    if (!updated) throw userErrors.unauthorized;
+    return updated;
+  }
+
   async createAdminUserByAdmin(
     actorAdminId: string,
     request: CreateAdminUserRequest,
@@ -216,6 +229,7 @@ export class UserService {
       username: normalizedUsername,
       email,
       avatarUri: null,
+      contactInfo: {},
       passwordHash: await this.hasher.hash(password),
       status: "active",
       isDeleted: false,
@@ -271,6 +285,7 @@ export class UserService {
       username,
       email,
       avatarUri: null,
+      contactInfo: {},
       passwordHash: null,
       status: "active",
       isDeleted: false,

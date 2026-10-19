@@ -1,6 +1,16 @@
-import { boolean, inet, pgSchema, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  inet,
+  jsonb,
+  pgSchema,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 export type UserStatus = "active" | "disabled";
+export type ContactInfo = Record<string, string>;
 
 export function createUserTables(schemaName = "user") {
   assertPostgresIdentifier(schemaName);
@@ -12,6 +22,7 @@ export function createUserTables(schemaName = "user") {
       username: varchar("username", { length: 64 }).notNull(),
       email: varchar("email", { length: 320 }).notNull(),
       avatarUri: varchar("avatar_uri", { length: 1024 }),
+      contactInfo: jsonb("contact_info").$type<ContactInfo>().notNull().default({}),
       passwordHash: text("password_hash"),
       status: varchar("status", { length: 32 }).$type<UserStatus>().notNull(),
       isDeleted: boolean("is_deleted").notNull().default(false),
