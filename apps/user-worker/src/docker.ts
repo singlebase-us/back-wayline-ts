@@ -5,8 +5,10 @@ import {
   requiredEnvironment,
   startNodeServer,
 } from "@wayline/node-runtime";
+import { OssClient } from "@wayline/common/oss-client";
 import { PostgresDatabasePinger } from "./module/health/infra/postgres-database-pinger";
 import { BcryptPasswordHasher } from "./module/user/infra/bcrypt-password-hasher";
+import { OssAvatarStorage } from "./module/user/infra/oss-avatar-storage";
 import { PostgresUserRepository } from "./module/user/infra/postgres-user-repository";
 import { RsaTokenIssuer } from "./module/user/infra/rsa-token-issuer";
 import { createUserApp } from "./platform/bootstrap/app";
@@ -25,6 +27,13 @@ const app = createUserApp({
   hasher: new BcryptPasswordHasher(integerEnvironment("USER_BCRYPT_COST", 12)),
   tokens,
   database: new PostgresDatabasePinger(database),
+  avatarStorage: new OssAvatarStorage(
+    new OssClient(
+      { fetch: async (request) => await fetch(request) },
+      requiredEnvironment("USER_OSS_API_KEY"),
+      requiredEnvironment("USER_OSS_SERVICE_URL"),
+    ),
+  ),
 });
 
 startNodeServer({

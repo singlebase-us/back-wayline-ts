@@ -1,4 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { OssClient, type OssTransport } from "@wayline/common/oss-client";
 import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import { errorResponse } from "@wayline/platform/http/response";
 import { createHealthRouter } from "../../module/health/controller/health-router";
@@ -8,9 +9,11 @@ import { HealthService } from "../../module/health/service/health-service";
 import type { JwksProvider } from "../../module/user/app/dto";
 import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
+import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
 import type { UserRepository } from "../../module/user/domain/repository";
 import type { TokenIssuer } from "../../module/user/domain/token-issuer";
 import { BcryptPasswordHasher } from "../../module/user/infra/bcrypt-password-hasher";
+import { OssAvatarStorage } from "../../module/user/infra/oss-avatar-storage";
 import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { PostgresUserRepository } from "../../module/user/infra/postgres-user-repository";
 import { RsaTokenIssuer } from "../../module/user/infra/rsa-token-issuer";
@@ -26,6 +29,8 @@ export interface UserBindings {
   USER_JWT_AUDIENCE: string;
   USER_JWT_ACCESS_TTL_SECONDS: string;
   USER_BCRYPT_COST: string;
+  USER_OSS_SERVICE: OssTransport;
+  USER_OSS_API_KEY: string;
 }
 
 export interface UserAppDependencies {
@@ -33,6 +38,7 @@ export interface UserAppDependencies {
   hasher: PasswordHasher;
   tokens: TokenIssuer & JwksProvider;
   database: DatabasePinger;
+  avatarStorage: AvatarStorage;
 }
 
 export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
@@ -48,6 +54,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
         dependencies.hasher,
         new PasswordValidator(),
         dependencies.tokens,
+        dependencies.avatarStorage,
       ),
       jwks: dependencies.tokens,
     }),
@@ -79,6 +86,9 @@ export async function fetchUserWorker(
         hasher: new BcryptPasswordHasher(positiveInteger(env.USER_BCRYPT_COST, "USER_BCRYPT_COST")),
         tokens,
         database: new PostgresDatabasePinger(database),
+        avatarStorage: new OssAvatarStorage(
+          new OssClient(env.USER_OSS_SERVICE, env.USER_OSS_API_KEY),
+        ),
       }),
     };
   }
@@ -95,6 +105,7 @@ function environmentKey(env: UserBindings): string {
     env.USER_JWT_AUDIENCE,
     env.USER_JWT_ACCESS_TTL_SECONDS,
     env.USER_BCRYPT_COST,
+    env.USER_OSS_API_KEY,
   ].join("\0");
 }
 

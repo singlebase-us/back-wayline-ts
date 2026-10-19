@@ -41,8 +41,12 @@ services:
       USER_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       USER_DATABASE_SCHEMA: user
       USER_JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key.pem
+      USER_OSS_SERVICE_URL: http://oss:8080
+      USER_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
     depends_on:
       postgres:
+        condition: service_healthy
+      oss:
         condition: service_healthy
     healthcheck:
       <<: *healthcheck

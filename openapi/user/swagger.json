@@ -273,6 +273,86 @@
           "email",
           "password"
         ]
+      },
+      "AvatarUploadSuccess": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "number",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/AvatarUploadResponse"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "AvatarUploadResponse": {
+        "type": "object",
+        "properties": {
+          "avatar_uri": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "upload_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "token": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          }
+        },
+        "required": [
+          "avatar_uri",
+          "upload_url",
+          "token",
+          "method"
+        ]
+      },
+      "CreateAvatarUploadRequest": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "example": "avatar.png"
+          }
+        },
+        "required": [
+          "filename"
+        ]
+      },
+      "SetAvatarRequest": {
+        "type": "object",
+        "properties": {
+          "avatar_uri": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "avatar_uri"
+        ]
       }
     },
     "parameters": {}
@@ -614,6 +694,160 @@
           },
           "403": {
             "description": "身份类型无权访问或用户已禁用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/avatar/upload-url": {
+      "post": {
+        "summary": "创建头像文件上传 URL",
+        "description": "User Worker 生成用户隔离的 OSS path 和一次性上传 URL；文件内容由客户端直接 PUT 到 OSS。",
+        "tags": [
+          "Hub 用户"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "头像原始文件名",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAvatarUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "上传 URL 创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarUploadSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "文件名不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份类型无权访问或用户已禁用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "头像存储不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user/avatar": {
+      "patch": {
+        "summary": "设置当前用户头像",
+        "description": "验证头像对象属于当前 Hub User 且已存在后，只保存 OSS object path。",
+        "tags": [
+          "Hub 用户"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "待设置的头像 OSS path",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAvatarRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "头像设置成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "URI 不合法或头像对象不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "身份类型无权访问或用户已禁用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "头像存储不可用",
             "content": {
               "application/json": {
                 "schema": {

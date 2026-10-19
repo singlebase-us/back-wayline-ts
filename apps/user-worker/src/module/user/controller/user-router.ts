@@ -13,20 +13,24 @@ import {
   successSchema,
 } from "@wayline/platform/http/contract";
 import {
+  avatarUploadResponseSchema,
   authResponseSchema,
   createAdminUserRequestSchema,
+  createAvatarUploadRequestSchema,
   jwksResponseSchema,
   loginRequestSchema,
   registerHubUserRequestSchema,
+  setAvatarRequestSchema,
   userResponseSchema,
   type JwksProvider,
 } from "../app/dto";
 import { userErrors } from "../domain/error";
 import type { UserService } from "../service/user-service";
-import { presentAuthentication, presentUser } from "./user-http";
+import { presentAuthentication, presentAvatarUpload, presentUser } from "./user-http";
 
 const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
+const avatarUploadSuccessSchema = successSchema("AvatarUploadSuccess", avatarUploadResponseSchema);
 const errorSchema = createErrorResponseSchema("ErrorResponse");
 
 export function createUserRouter(dependencies: {
@@ -145,6 +149,57 @@ export function createUserRouter(dependencies: {
     async (c) => {
       const data = await dependencies.service.getHubUser(
         actorFromRequest(c.req.raw, ActorType.HubUser).id,
+      );
+      return c.json(successBody(presentUser(data)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/user/avatar/upload-url",
+      summary: "创建头像文件上传 URL",
+      description:
+        "User Worker 生成用户隔离的 OSS path 和一次性上传 URL；文件内容由客户端直接 PUT 到 OSS。",
+      tags: ["Hub 用户"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(createAvatarUploadRequestSchema, "头像原始文件名") },
+      responses: {
+        201: jsonResponse("上传 URL 创建成功", avatarUploadSuccessSchema),
+        400: jsonResponse("文件名不合法", errorSchema),
+        401: jsonResponse("未认证", errorSchema),
+        403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
+        503: jsonResponse("头像存储不可用", errorSchema),
+      },
+    }),
+    async (c) => {
+      const data = await dependencies.service.createAvatarUpload(
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
+        c.req.valid("json"),
+      );
+      return c.json(successBody(presentAvatarUpload(data)), 201);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/user/avatar",
+      summary: "设置当前用户头像",
+      description: "验证头像对象属于当前 Hub User 且已存在后，只保存 OSS object path。",
+      tags: ["Hub 用户"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(setAvatarRequestSchema, "待设置的头像 OSS path") },
+      responses: {
+        200: jsonResponse("头像设置成功", userSuccessSchema),
+        400: jsonResponse("URI 不合法或头像对象不存在", errorSchema),
+        401: jsonResponse("未认证", errorSchema),
+        403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
+        503: jsonResponse("头像存储不可用", errorSchema),
+      },
+    }),
+    async (c) => {
+      const data = await dependencies.service.setAvatar(
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
+        c.req.valid("json"),
       );
       return c.json(successBody(presentUser(data)), 200);
     },

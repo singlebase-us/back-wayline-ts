@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { User } from "../domain/user";
-import { presentAuthentication, presentUser } from "./user-http";
+import { presentAuthentication, presentAvatarUpload, presentUser } from "./user-http";
 
 const user: User = {
   id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
@@ -37,6 +37,22 @@ describe("User HTTP presenters", () => {
         email: user.email,
         avatar_uri: user.avatarUri,
       },
+    });
+  });
+
+  it("maps a transport-neutral avatar upload to the wire contract", () => {
+    expect(
+      presentAvatarUpload({
+        uri: "avatar-user/Alice-hash",
+        uploadUrl: "https://storage.example/upload",
+        token: "token",
+        method: "PUT",
+      }),
+    ).toEqual({
+      avatar_uri: "avatar-user/Alice-hash",
+      upload_url: "https://storage.example/upload",
+      token: "token",
+      method: "PUT",
     });
   });
 });

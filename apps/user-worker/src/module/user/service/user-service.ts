@@ -1,6 +1,5 @@
 import { ActorType } from "@wayline/common/identity";
 import type {
-  AvatarUploadResponse,
   CreateAdminUserRequest,
   CreateAvatarUploadRequest,
   LoginRequest,
@@ -14,7 +13,7 @@ import {
   avatarUri,
   isAvatarUriForUser,
 } from "../domain/avatar";
-import type { AvatarStorage } from "../domain/avatar-storage";
+import type { AvatarStorage, AvatarUpload } from "../domain/avatar-storage";
 import {
   AvatarObjectNotFoundError,
   AvatarStorageNotConfiguredError,
@@ -89,10 +88,7 @@ export class UserService {
     return user;
   }
 
-  async createAvatarUpload(
-    id: string,
-    request: CreateAvatarUploadRequest,
-  ): Promise<AvatarUploadResponse> {
+  async createAvatarUpload(id: string, request: CreateAvatarUploadRequest): Promise<AvatarUpload> {
     const user = await this.getHubUser(id);
     const storage = this.requireAvatarStorage();
     const objectName = avatarObjectName(user.username, request.filename);
@@ -105,8 +101,8 @@ export class UserService {
       });
       if (upload.uri !== expectedUri) throw new UnexpectedAvatarUriError();
       return {
-        avatar_uri: upload.uri,
-        upload_url: upload.uploadUrl,
+        uri: upload.uri,
+        uploadUrl: upload.uploadUrl,
         token: upload.token,
         method: upload.method,
       };

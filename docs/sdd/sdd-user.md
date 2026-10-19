@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U13 已完成
+> 状态：MVP U14 已完成
 >
-> 版本：0.13
+> 版本：0.14
 >
 > 最后更新：2026-10-19
 >
@@ -13,6 +13,7 @@
 User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他后端服务所需的最小身份基础设施：
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
+- Hub User 通过 OSS 直传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
 - Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
@@ -30,7 +31,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Organization、Membership 或任何 Hub 业务数据；
 - 管理后台或其他前端页面；
 - 刷新令牌、会话列表、主动令牌撤销和密码找回；
-- 用户资料编辑、密码修改和邮箱验证；
+- 除头像之外的用户资料编辑、密码修改和邮箱验证；
 - 对外直接暴露 User Worker。
 
 Developer Profile 属于 Hub 上下文，与 Admin User、Hub User 均不关联。
@@ -47,6 +48,7 @@ User Worker 拥有：
 - Admin User 身份、凭据和状态；
 - 外部身份绑定的预留模型；
 - 最近登录时间和 IP；
+- 头像 OSS object path；
 - JWT 私钥使用和 JWKS 发布。
 
 User Worker 不拥有 Developer Profile 或组织角色。
@@ -131,14 +133,16 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 5.1 业务 API
 
-| 方法   | 路径                     | 调用方     | 说明                              |
-| ------ | ------------------------ | ---------- | --------------------------------- |
-| `POST` | `/api/v1/user/register`  | 匿名       | 注册 Hub User 并返回访问令牌      |
-| `POST` | `/api/v1/user/login`     | 匿名       | Hub User 登录                     |
-| `GET`  | `/api/v1/user/me`        | Hub User   | 根据可信 `X-User-ID` 返回本人资料 |
-| `POST` | `/api/v1/admin/login`    | 匿名       | Admin User 登录                   |
-| `POST` | `/api/v1/admin/users`    | Admin User | 创建新的 Admin User               |
-| `GET`  | `/.well-known/jwks.json` | Gateway    | 发布 JWT 验签公钥                 |
+| 方法    | 路径                             | 调用方     | 说明                              |
+| ------- | -------------------------------- | ---------- | --------------------------------- |
+| `POST`  | `/api/v1/user/register`          | 匿名       | 注册 Hub User 并返回访问令牌      |
+| `POST`  | `/api/v1/user/login`             | 匿名       | Hub User 登录                     |
+| `GET`   | `/api/v1/user/me`                | Hub User   | 根据可信 `X-User-ID` 返回本人资料 |
+| `POST`  | `/api/v1/user/avatar/upload-url` | Hub User   | 创建头像文件的一次性 OSS 上传 URL |
+| `PATCH` | `/api/v1/user/avatar`            | Hub User   | 验证并保存头像 OSS object path    |
+| `POST`  | `/api/v1/admin/login`            | 匿名       | Admin User 登录                   |
+| `POST`  | `/api/v1/admin/users`            | Admin User | 创建新的 Admin User               |
+| `GET`   | `/.well-known/jwks.json`         | Gateway    | 发布 JWT 验签公钥                 |
 
 明确不提供 `/api/v1/admin/register`。
 
@@ -162,6 +166,8 @@ Actor Type 是身份种类，不是 Organization Role。
 | `410004` | 403     | 用户已禁用                 |
 | `410005` | 401     | 缺少或无法识别可信身份     |
 | `410006` | 403     | 身份类型错误或身份头冲突   |
+| `410007` | 400     | 头像对象不存在             |
+| `410008` | 503     | 头像存储暂时不可用         |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
@@ -205,6 +211,16 @@ Actor Type 是身份种类，不是 Organization Role。
 - JWKS 只发布 RSA 公钥参数，不返回私钥信息。
 
 第一版不实现 refresh token 或服务端 session。账号禁用不会立即撤销已经签发的短期访问令牌，依赖访问令牌过期；这是后续安全能力而非本轮范围。
+
+### 6.5 头像上传与设置
+
+1. Hub User 调用 `POST /api/v1/user/avatar/upload-url`，提交浏览器提供的原始文件名；
+2. User Worker 将原始文件名计算为 MD5，并生成用户隔离的 business code 与对象名；
+3. User Worker 通过 `@wayline/common/oss-client` 和私有 Service Binding 调用 OSS Worker；
+4. 客户端使用返回的 `upload_url`、`token` 和 `PUT` 方法直接上传文件，文件内容不经过 User Worker；
+5. 客户端调用 `PATCH /api/v1/user/avatar`，提交第一步返回的 `avatar_uri`；
+6. User Worker 验证 path 属于当前 Hub User，并向 OSS 查询对象存在性；
+7. 验证通过后只把 OSS object path 写入 `avatar_uri`，所有 URL 和 token 均不持久化。
 
 ## 7. 持久化设计
 
@@ -269,6 +285,8 @@ apps/user-worker/
 | `USER_JWT_AUDIENCE`                                      | string           | JWT audience                               |
 | `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                             |
 | `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                |
+| `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址      |
+| `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥      |
 
 管理员初始化命令额外使用 `USER_ALLOW_DATABASE_WRITE`、`USER_BOOTSTRAP_ADMIN_USERNAME`、
 `USER_BOOTSTRAP_ADMIN_EMAIL` 和 `USER_BOOTSTRAP_ADMIN_PASSWORD`，避免误连接真实数据库后
@@ -308,6 +326,7 @@ apps/user-worker/
 | U6   | 从 table 推导 User 模型，并保持独立 API DTO         | 已完成 |
 | U7   | 将 Service 错误类型统一归入 domain/error.ts         | 已完成 |
 | U8   | 将 HTTP DTO 与 Zod/OpenAPI Schema 合并为单一来源    | 已完成 |
+| U14  | 接入头像 OSS 上传与设置 API                         | 已完成 |
 
 ## 12. 当前实现审计
 
@@ -434,3 +453,11 @@ apps/user-worker/
 - 设置头像前验证 OSS path 归属和对象存在性，Repository 只更新 `avatar_uri` 与 `updated_at`；
 - 新增 `410007` 头像对象不存在和 `410008` 头像存储不可用错误；
 - 使用跨 Cloudflare Worker 与 Docker 运行时的纯 ESM MD5 实现，并为命名与用例补充单元测试。
+
+### 2026-10-19 / U14
+
+- 新增 `POST /api/v1/user/avatar/upload-url` 与 `PATCH /api/v1/user/avatar`；
+- 新增 User→OSS infra adapter，统一使用 common `OssClient` 并把 OSS 404 映射为 User 领域错误；
+- Cloudflare 通过私有 OSS Service Binding 调用，Docker 通过内部 HTTP 地址调用；
+- User Worker 只返回临时上传 URL，并只持久化 OSS 返回的 object path；
+- 更新运行时配置、集成测试、OpenAPI 和头像上传流程说明。

@@ -1,5 +1,6 @@
-import type { AuthResponse, UserResponse } from "../app/dto";
+import type { AuthResponse, AvatarUploadResponse, UserResponse } from "../app/dto";
 import type { AuthenticationResult } from "../app/result";
+import type { AvatarUpload } from "../domain/avatar-storage";
 import type { User } from "../domain/user";
 
 export function presentUser(user: User): UserResponse {
@@ -17,5 +18,14 @@ export function presentAuthentication(result: AuthenticationResult): AuthRespons
     token_type: "Bearer",
     expires_in: result.expiresIn,
     user: presentUser(result.user),
+  };
+}
+
+export function presentAvatarUpload(upload: AvatarUpload): AvatarUploadResponse {
+  return {
+    avatar_uri: upload.uri,
+    upload_url: upload.uploadUrl,
+    token: upload.token,
+    method: upload.method,
   };
 }

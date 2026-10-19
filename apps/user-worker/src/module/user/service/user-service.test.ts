@@ -90,8 +90,8 @@ describe("UserService avatar use cases", () => {
     const { service, storage } = await fixture();
 
     await expect(service.createAvatarUpload(userId, { filename: "hello.txt" })).resolves.toEqual({
-      avatar_uri: `avatar-${userId}/Alice-2e54144ba487ae25d03a3caba233da71`,
-      upload_url: "https://storage.example/upload",
+      uri: `avatar-${userId}/Alice-2e54144ba487ae25d03a3caba233da71`,
+      uploadUrl: "https://storage.example/upload",
       token: "signed-token",
       method: "PUT",
     });
