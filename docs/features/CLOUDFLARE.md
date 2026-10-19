@@ -9,8 +9,8 @@
 - `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和所有分环境配置的唯一输入源，不提交；
 - `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
 - `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
-- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`OSS_SUPABASE_SECRET_KEY` 与
-  `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
+- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`USER_OSS_API_KEY`、`HUB_OSS_API_KEY`、
+  `OSS_SUPABASE_SECRET_KEY` 与 `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
 ## 命名规则
@@ -19,7 +19,7 @@
 微服务，`E` 是配置语义。例如：
 
 - User：`USER_JWT_ISSUER`、`USER_DATABASE`、`USER_JWT_PRIVATE_KEY_PEM`；
-- Hub：`HUB_DATABASE`；
+- Hub：`HUB_DATABASE`、`HUB_OSS_SERVICE`、`HUB_OSS_API_KEY`；
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
 - OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_INTERNAL_API_KEY`、`OSS_BUCKET`。
 
@@ -154,6 +154,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { parseEnv } from "node:util";
 
 const environment = process.env.WAYLINE_CLOUD_ENV;
 if (environment !== "dev" && environment !== "prod") {
@@ -162,6 +163,9 @@ if (environment !== "dev" && environment !== "prod") {
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "wayline-secrets-"));
 const secretsFile = join(temporaryDirectory, "secrets.json");
+const environmentValues = parseEnv(readFileSync(`.env.${environment}`, "utf8"));
+const ossInternalApiKey = environmentValues.OSS_INTERNAL_API_KEY?.trim();
+if (!ossInternalApiKey) throw new Error(`.env.${environment}: OSS_INTERNAL_API_KEY is required`);
 let status = 1;
 
 try {
@@ -172,6 +176,7 @@ try {
         `secrets/jwt_private_key.${environment}.pem`,
         "utf8",
       ),
+      USER_OSS_API_KEY: ossInternalApiKey,
     }),
     { mode: 0o600 },
   );
@@ -206,6 +211,16 @@ NODE
 ```bash
 make cloud-secret WAYLINE_CLOUD_ENV=dev
 ```
+
+Hub Worker 首次部署同样需要随代码上传 OSS 内部密钥：
+
+```bash
+node --import tsx scripts/deploy-worker-with-env-secrets.ts \
+  hub dev HUB_OSS_API_KEY=OSS_INTERNAL_API_KEY
+```
+
+脚本的 `目标名称=来源名称` 语法允许 Hub 以自身前缀消费 `.env.dev` 中唯一的
+`OSS_INTERNAL_API_KEY` 来源值。
 
 Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code)。
 

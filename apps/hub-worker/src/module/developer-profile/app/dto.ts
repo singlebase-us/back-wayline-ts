@@ -1,10 +1,18 @@
 import { z } from "zod";
 import type { Page, PageRequest } from "../../shared/app/pagination";
+import { isAvatarUri } from "../domain/avatar";
 import { developerProfileLimits, type DeveloperProfile } from "../domain/developer-profile";
+
+const avatarUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(developerProfileLimits.avatarUrl)
+  .refine(isHttpUrl);
 
 const profileRequestFields = {
   name: z.string().min(1).max(developerProfileLimits.name),
-  avatar_url: z.union([z.url().max(developerProfileLimits.avatarUrl), z.null()]).optional(),
+  avatar_url: z.union([avatarUrlSchema, z.null()]).optional(),
   bio: z.string().max(developerProfileLimits.description).optional(),
   technology_stack: z.string().max(developerProfileLimits.description).optional(),
   strengths: z.string().max(developerProfileLimits.description).optional(),
@@ -14,7 +22,7 @@ export const developerProfileSchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
-    avatar_url: z.url().nullable(),
+    avatar_url: z.string().max(developerProfileLimits.avatarUrl).nullable(),
     bio: z.string(),
     technology_stack: z.string(),
     strengths: z.string(),
@@ -39,11 +47,34 @@ export const updateDeveloperProfileRequestSchema = z
   .transform(toOptionalDeveloperProfileRequest)
   .meta({ id: "UpdateDeveloperProfileRequest" });
 
+export const maxAvatarUploadBytes = 10 * 1024 * 1024;
+
+export const uploadDeveloperAvatarFormSchema = z
+  .object({
+    file: z
+      .instanceof(File)
+      .refine((file) => file.size > 0 && file.size <= maxAvatarUploadBytes)
+      .meta({ type: "string", format: "binary" }),
+  })
+  .meta({ id: "UploadDeveloperAvatarForm" });
+
+export const setDeveloperAvatarRequestSchema = z
+  .object({
+    avatar_uri: z.string().trim().min(1).max(developerProfileLimits.avatarUrl).refine(isAvatarUri),
+  })
+  .transform(({ avatar_uri: avatarUri }) => ({ avatarUri }))
+  .meta({ id: "SetDeveloperAvatarRequest" });
+
+export const developerAvatarUploadResponseSchema = z
+  .object({ avatar_uri: z.string().max(developerProfileLimits.avatarUrl) })
+  .meta({ id: "DeveloperAvatarUploadResponse" });
+
 export type CreateDeveloperProfileRequest = z.output<typeof createDeveloperProfileRequestSchema>;
 export type UpdateDeveloperProfileRequest = z.output<typeof updateDeveloperProfileRequestSchema>;
 export type ListDeveloperProfilesRequest = PageRequest;
 export type DeveloperProfilePage = Page<DeveloperProfile>;
 export type DeveloperProfileView = z.output<typeof developerProfileSchema>;
+export type SetDeveloperAvatarRequest = z.output<typeof setDeveloperAvatarRequestSchema>;
 
 function toOptionalDeveloperProfileRequest(input: {
   name?: string | undefined;
@@ -59,4 +90,13 @@ function toOptionalDeveloperProfileRequest(input: {
     ...(input.technology_stack !== undefined ? { technologyStack: input.technology_stack } : {}),
     ...(input.strengths !== undefined ? { strengths: input.strengths } : {}),
   };
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }

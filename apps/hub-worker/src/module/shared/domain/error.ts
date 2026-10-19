@@ -1,4 +1,4 @@
-export type HubErrorStatus = 400 | 401 | 403 | 404 | 409;
+export type HubErrorStatus = 400 | 401 | 403 | 404 | 409 | 503;
 
 export class HubError extends Error {
   constructor(

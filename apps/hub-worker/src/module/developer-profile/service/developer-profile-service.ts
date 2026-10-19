@@ -7,21 +7,87 @@ import type {
   CreateDeveloperProfileRequest,
   DeveloperProfilePage,
   ListDeveloperProfilesRequest,
+  SetDeveloperAvatarRequest,
   UpdateDeveloperProfileRequest,
 } from "../app/dto";
+import { maxAvatarUploadBytes } from "../app/dto";
+import {
+  avatarBusinessCode,
+  avatarObjectName,
+  isAvatarUri,
+  isSupportedAvatarImage,
+} from "../domain/avatar";
+import type { AvatarStorage, AvatarUpload } from "../domain/avatar-storage";
 import {
   buildDeveloperProfile,
   normalizeDeveloperProfileUpdate,
   planDeveloperProfileUpdate,
   type DeveloperProfile,
 } from "../domain/developer-profile";
-import { developerProfileErrors } from "../domain/error";
+import {
+  AvatarObjectNotFoundError,
+  AvatarStorageNotConfiguredError,
+  InvalidAvatarImageError,
+  UnexpectedAvatarUriError,
+  developerProfileErrors,
+} from "../domain/error";
 
 export class DeveloperProfileService {
   constructor(
     private readonly transaction: DeveloperProfileTransaction,
+    private readonly avatarStorage: AvatarStorage | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  async uploadAvatar(
+    actor: ActorContext | null,
+    request: { filename: string; contentType: string; bytes: Uint8Array },
+  ): Promise<AvatarUpload> {
+    requireActor(actor, ActorType.AdminUser);
+    if (
+      !request.filename.trim() ||
+      request.filename.length > 255 ||
+      request.bytes.byteLength === 0 ||
+      request.bytes.byteLength > maxAvatarUploadBytes ||
+      !isSupportedAvatarImage(request.contentType, request.bytes)
+    ) {
+      throw developerProfileErrors.invalidInput;
+    }
+    try {
+      const upload = await this.requireAvatarStorage().upload({
+        businessCode: avatarBusinessCode,
+        objectName: avatarObjectName(request.bytes),
+        filename: request.filename,
+        contentType: request.contentType,
+        bytes: request.bytes,
+      });
+      if (!isAvatarUri(upload.uri)) throw new UnexpectedAvatarUriError();
+      return upload;
+    } catch (error) {
+      if (error instanceof InvalidAvatarImageError) throw developerProfileErrors.invalidInput;
+      throw developerProfileErrors.avatarStorageUnavailable(error);
+    }
+  }
+
+  async setAvatar(
+    actor: ActorContext | null,
+    id: string,
+    request: SetDeveloperAvatarRequest,
+    requestId: string,
+  ): Promise<DeveloperProfile> {
+    const admin = requireActor(actor, ActorType.AdminUser);
+    if (!isUuid(id) || !isAvatarUri(request.avatarUri)) {
+      throw developerProfileErrors.invalidInput;
+    }
+    await this.get(admin, id);
+    try {
+      await this.requireAvatarStorage().verifyObject(request.avatarUri);
+    } catch (error) {
+      if (error instanceof AvatarObjectNotFoundError) throw developerProfileErrors.avatarNotFound;
+      throw developerProfileErrors.avatarStorageUnavailable(error);
+    }
+    return await this.update(admin, id, { avatarUrl: request.avatarUri }, requestId);
+  }
 
   async create(
     actor: ActorContext | null,
@@ -95,6 +161,13 @@ export class DeveloperProfileService {
       );
       return updated;
     });
+  }
+
+  private requireAvatarStorage(): AvatarStorage {
+    if (!this.avatarStorage) {
+      throw developerProfileErrors.avatarStorageUnavailable(new AvatarStorageNotConfiguredError());
+    }
+    return this.avatarStorage;
   }
 }
 

@@ -61,4 +61,12 @@ describe("developer profile data contract", () => {
     ).toThrow(developerProfileErrors.invalidInput);
     expect(() => normalizeDeveloperProfileUpdate({})).toThrow(developerProfileErrors.invalidInput);
   });
+
+  it("accepts a shared OSS avatar path", () => {
+    expect(
+      normalizeDeveloperProfileUpdate({
+        avatarUrl: "avatar/5d41402abc4b2a76b9719d911017c592.jpg",
+      }),
+    ).toEqual({ avatarUrl: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" });
+  });
 });

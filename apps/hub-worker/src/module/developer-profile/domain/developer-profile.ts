@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, pgSchema, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { isAvatarUri } from "./avatar";
 import { developerProfileErrors } from "./error";
 
 const hubSchema = pgSchema("hub");
@@ -127,6 +128,7 @@ function normalizeAvatarUrl(value: string | null): string | null {
   if (!candidate || candidate.length > developerProfileLimits.avatarUrl) {
     throw developerProfileErrors.invalidInput;
   }
+  if (isAvatarUri(candidate)) return candidate;
   try {
     const url = new URL(candidate);
     if (url.protocol !== "http:" && url.protocol !== "https:") {

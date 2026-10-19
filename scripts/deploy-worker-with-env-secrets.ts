@@ -5,19 +5,22 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { parseEnv } from "node:util";
 
-const [service, environment, ...secretNames] = process.argv.slice(2);
+const [service, environment, ...secretSpecs] = process.argv.slice(2);
 if (!service || !/^[a-z][a-z0-9-]*$/.test(service)) fail("service name is required");
 if (!environment || !/^[a-z][a-z\d-]*$/.test(environment)) fail("environment is required");
-if (secretNames.length === 0) fail("at least one secret name is required");
-if (secretNames.some((name) => !/^[A-Z][A-Z\d_]*$/.test(name))) fail("invalid secret name");
+if (secretSpecs.length === 0) fail("at least one secret name is required");
 
 const root = resolve(import.meta.dirname, "..");
 const envPath = resolve(root, `.env.${environment}`);
 const environmentValues = parseEnv(readFileSync(envPath, "utf8"));
 const secrets = Object.fromEntries(
-  secretNames.map((name) => {
-    const value = environmentValues[name]?.trim();
-    if (!value) fail(`${envPath}: ${name} is required`);
+  secretSpecs.map((spec) => {
+    const match = /^([A-Z][A-Z\d_]*)(?:=([A-Z][A-Z\d_]*))?$/.exec(spec);
+    if (!match) fail(`invalid secret mapping: ${spec}`);
+    const name = match[1]!;
+    const sourceName = match[2] ?? name;
+    const value = environmentValues[sourceName]?.trim();
+    if (!value) fail(`${envPath}: ${sourceName} is required`);
     return [name, value];
   }),
 );

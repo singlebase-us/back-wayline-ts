@@ -12,16 +12,23 @@ import { pageQuerySchema } from "../../shared/app/pagination";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
   createDeveloperProfileRequestSchema,
+  developerAvatarUploadResponseSchema,
   developerProfileSchema,
+  setDeveloperAvatarRequestSchema,
   updateDeveloperProfileRequestSchema,
+  uploadDeveloperAvatarFormSchema,
 } from "../app/dto";
 import { developerProfileErrors } from "../domain/error";
 import type { DeveloperProfileService } from "../service/developer-profile-service";
-import { presentDeveloperProfile } from "./developer-profile-http";
+import { presentDeveloperAvatarUpload, presentDeveloperProfile } from "./developer-profile-http";
 
 const pathSchema = z.object({ id: z.uuid() });
 const profileSuccessSchema = successSchema("AdminDeveloperProfileSuccess", developerProfileSchema);
 const profilePageSchema = pageSchema("AdminDeveloperProfilePageSuccess", developerProfileSchema);
+const avatarUploadSuccessSchema = successSchema(
+  "AdminDeveloperAvatarUploadSuccess",
+  developerAvatarUploadResponseSchema,
+);
 
 export function createAdminDeveloperProfileRouter(service: DeveloperProfileService): OpenAPIHono {
   const router = new OpenAPIHono({
@@ -51,6 +58,70 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
         c.get("requestId"),
       );
       return c.json(successBody(presentDeveloperProfile(profile)), 201);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/developer-profiles/avatar",
+      summary: "后台上传开发者头像",
+      description: "上传、压缩并存储头像图片；本接口不修改任何开发者资料。",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        body: {
+          required: true,
+          description: "头像图片，支持 JPEG、PNG 和 WebP，最大 10 MiB",
+          content: { "multipart/form-data": { schema: uploadDeveloperAvatarFormSchema } },
+        },
+      },
+      responses: {
+        201: jsonResponse("头像上传成功", avatarUploadSuccessSchema),
+        400: jsonResponse("图片格式或大小不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        503: jsonResponse("头像存储不可用", errorResponseSchema),
+      },
+    }),
+    async (c) => {
+      const { file } = c.req.valid("form");
+      const upload = await service.uploadAvatar(actorFromRequest(c.req.raw, ActorType.AdminUser), {
+        filename: file.name,
+        contentType: file.type,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      });
+      return c.json(successBody(presentDeveloperAvatarUpload(upload)), 201);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/admin/developer-profiles/{id}/avatar",
+      summary: "后台设置开发者头像",
+      description: "验证 OSS object path 存在后，将其保存到开发者资料。",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        params: pathSchema,
+        body: jsonBody(setDeveloperAvatarRequestSchema, "待设置的头像 OSS path"),
+      },
+      responses: {
+        200: jsonResponse("头像设置成功", profileSuccessSchema),
+        400: jsonResponse("URI 不合法或头像对象不存在", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        404: jsonResponse("资料不存在", errorResponseSchema),
+        503: jsonResponse("头像存储不可用", errorResponseSchema),
+      },
+    }),
+    async (c) => {
+      const profile = await service.setAvatar(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+        c.get("requestId"),
+      );
+      return c.json(successBody(presentDeveloperProfile(profile)), 200);
     },
   );
   router.openapi(

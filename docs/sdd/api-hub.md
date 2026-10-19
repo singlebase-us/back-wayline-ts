@@ -87,15 +87,17 @@ Gateway 验证 JWT 后：
 }
 ```
 
-| 错误码   | HTTP | message                   | 含义                                               |
-| -------- | ---- | ------------------------- | -------------------------------------------------- |
-| `420001` | 400  | `invalid request`         | JSON、字段、路径参数、筛选或 cursor 不合法         |
-| `420002` | 401  | `authentication required` | 未认证或缺少当前 API 要求的可信身份                |
-| `420003` | 403  | `forbidden`               | Actor Type 或 Organization Role 无权执行操作       |
-| `420004` | 404  | `resource not found`      | 资源不存在、已软删除，或 Hub User 不具有组织访问权 |
-| `420005` | 409  | `resource conflict`       | 非法状态转换或其他领域/唯一约束冲突                |
-| `500000` | 500  | `service error`           | 未处理服务错误                                     |
-| `500000` | 503  | `service unavailable`     | 数据库等依赖不可用                                 |
+| 错误码   | HTTP | message                      | 含义                                               |
+| -------- | ---- | ---------------------------- | -------------------------------------------------- |
+| `420001` | 400  | `invalid request`            | JSON、字段、路径参数、筛选或 cursor 不合法         |
+| `420002` | 401  | `authentication required`    | 未认证或缺少当前 API 要求的可信身份                |
+| `420003` | 403  | `forbidden`                  | Actor Type 或 Organization Role 无权执行操作       |
+| `420004` | 404  | `resource not found`         | 资源不存在、已软删除，或 Hub User 不具有组织访问权 |
+| `420005` | 409  | `resource conflict`          | 非法状态转换或其他领域/唯一约束冲突                |
+| `420006` | 400  | `avatar object not found`    | 头像 OSS object path 不存在                        |
+| `420007` | 503  | `avatar storage unavailable` | OSS 服务暂时不可用                                 |
+| `500000` | 500  | `service error`              | 未处理服务错误                                     |
+| `500000` | 503  | `service unavailable`        | 数据库等依赖不可用                                 |
 
 对于 Organization 对外详情，资源不存在、已软删除和非成员统一返回 `420004`，避免枚举其他客户组织。
 
@@ -212,15 +214,17 @@ Developer Profile 是展示实体，不代表登录身份、Admin 权限、Organ
 
 ### 4.2 后台 API
 
-| 方法     | 客户端路径                                  | Admin User | 说明                   |
-| -------- | ------------------------------------------- | ---------- | ---------------------- |
-| `GET`    | `/hub/api/v1/admin/organizations`           | 是         | 列出所有未软删除组织   |
-| `GET`    | `/hub/api/v1/admin/organizations/{id}`      | 是         | 获取组织详情           |
-| `DELETE` | `/hub/api/v1/admin/organizations/{id}`      | 是         | 软删除组织             |
-| `POST`   | `/hub/api/v1/admin/developer-profiles`      | 是         | 创建 Developer Profile |
-| `GET`    | `/hub/api/v1/admin/developer-profiles`      | 是         | 列出 Developer Profile |
-| `GET`    | `/hub/api/v1/admin/developer-profiles/{id}` | 是         | 获取 Developer Profile |
-| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}` | 是         | 修改 Developer Profile |
+| 方法     | 客户端路径                                         | Admin User | 说明                   |
+| -------- | -------------------------------------------------- | ---------- | ---------------------- |
+| `GET`    | `/hub/api/v1/admin/organizations`                  | 是         | 列出所有未软删除组织   |
+| `GET`    | `/hub/api/v1/admin/organizations/{id}`             | 是         | 获取组织详情           |
+| `DELETE` | `/hub/api/v1/admin/organizations/{id}`             | 是         | 软删除组织             |
+| `POST`   | `/hub/api/v1/admin/developer-profiles`             | 是         | 创建 Developer Profile |
+| `GET`    | `/hub/api/v1/admin/developer-profiles`             | 是         | 列出 Developer Profile |
+| `GET`    | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 获取 Developer Profile |
+| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 修改 Developer Profile |
+| `POST`   | `/hub/api/v1/admin/developer-profiles/avatar`      | 是         | 上传开发者头像         |
+| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}/avatar` | 是         | 设置开发者头像         |
 
 Admin 后台可以列出、查看和软删除 Organization，当前没有创建、重命名、暂停、恢复或归档 Organization 的 API。
 
@@ -516,7 +520,42 @@ Authorization: Bearer <admin-token>
 
 可能状态：`200`, `400`, `401`, `403`, `404`, `500`, `503`。
 
-### 8.4 修改 Developer Profile
+### 8.4 上传 Developer Profile 头像
+
+```http
+POST /hub/api/v1/admin/developer-profiles/avatar
+Authorization: Bearer <admin-token>
+Content-Type: multipart/form-data
+
+file=<JPEG|PNG|WebP binary>
+```
+
+文件最大 10 MiB。Hub 校验 MIME 与文件魔数，通过内部 OSS Worker 压缩为 JPEG，并返回：
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": { "avatar_uri": "avatar/5d41402abc4b2a76b9719d911017c592.jpg" }
+}
+```
+
+上传不会修改任何 Developer Profile。
+
+### 8.5 设置 Developer Profile 头像
+
+```http
+PATCH /hub/api/v1/admin/developer-profiles/{id}/avatar
+Authorization: Bearer <admin-token>
+Content-Type: application/json
+
+{ "avatar_uri": "avatar/5d41402abc4b2a76b9719d911017c592.jpg" }
+```
+
+Hub 验证对象存在后更新 `avatar_url` 并记录 `developer_profile.updated` Audit Event。对象不存在
+返回 `420006`，OSS 不可用返回 `420007`。
+
+### 8.6 修改 Developer Profile
 
 ```http
 PATCH /hub/api/v1/admin/developer-profiles/{id}

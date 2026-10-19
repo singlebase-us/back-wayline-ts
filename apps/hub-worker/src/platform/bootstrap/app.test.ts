@@ -1,16 +1,44 @@
 import { describe, expect, it } from "vitest";
+import type {
+  AvatarStorage,
+  UploadAvatarInput,
+} from "../../module/developer-profile/domain/avatar-storage";
 import { InMemoryHubTransaction } from "../../module/shared/infra/in-memory-hub-transaction";
 import { createHubApp } from "./app";
 
+class TestAvatarStorage implements AvatarStorage {
+  uploadInput?: UploadAvatarInput;
+  verifiedUri?: string;
+
+  async upload(input: UploadAvatarInput) {
+    this.uploadInput = input;
+    return { uri: `${input.businessCode}/${input.objectName}` };
+  }
+
+  async verifyObject(uri: string): Promise<void> {
+    this.verifiedUri = uri;
+  }
+}
+
 function testApp(database: { ping(): Promise<void> }) {
-  return createHubApp({ database, transaction: new InMemoryHubTransaction() });
+  return createHubApp({
+    database,
+    transaction: new InMemoryHubTransaction(),
+    avatarStorage: new TestAvatarStorage(),
+  });
 }
 
 function businessTestApp() {
   const transaction = new InMemoryHubTransaction();
+  const avatarStorage = new TestAvatarStorage();
   return {
-    app: createHubApp({ database: { ping: async () => undefined }, transaction }),
+    app: createHubApp({
+      database: { ping: async () => undefined },
+      transaction,
+      avatarStorage,
+    }),
     transaction,
+    avatarStorage,
   };
 }
 
@@ -147,7 +175,7 @@ describe("hub worker", () => {
   });
 
   it("shares developer profile reads while keeping admin writes on the admin router", async () => {
-    const { app } = businessTestApp();
+    const { app, avatarStorage } = businessTestApp();
     const userHeader = { "X-User-ID": ownerId };
     const adminHeader = { "X-Admin-ID": adminId };
 
@@ -190,5 +218,42 @@ describe("hub worker", () => {
     expect(await updated.json()).toMatchObject({
       data: { name: "Alex", bio: "Backend engineer", technology_stack: "TypeScript" },
     });
+
+    const userUpload = await app.request(
+      "http://hub/api/v1/admin/developer-profiles/avatar",
+      avatarUploadRequest(userHeader),
+    );
+    expect(userUpload.status).toBe(403);
+
+    const upload = await app.request(
+      "http://hub/api/v1/admin/developer-profiles/avatar",
+      avatarUploadRequest(adminHeader),
+    );
+    expect(upload.status).toBe(201);
+    const avatarUri = "avatar/e9dd2797018cad79186e03e8c5aec8dc.jpg";
+    expect(await upload.json()).toMatchObject({ data: { avatar_uri: avatarUri } });
+    expect(avatarStorage.uploadInput).toMatchObject({
+      businessCode: "avatar",
+      objectName: "e9dd2797018cad79186e03e8c5aec8dc.jpg",
+    });
+
+    const avatarUpdated = await app.request(
+      `http://hub/api/v1/admin/developer-profiles/${createdBody.data.id}/avatar`,
+      jsonRequest("PATCH", adminHeader, { avatar_uri: avatarUri }),
+    );
+    expect(avatarUpdated.status).toBe(200);
+    expect(await avatarUpdated.json()).toMatchObject({ data: { avatar_url: avatarUri } });
+    expect(avatarStorage.verifiedUri).toBe(avatarUri);
   });
 });
+
+function avatarUploadRequest(actorHeader: Record<string, string>): RequestInit {
+  const form = new FormData();
+  form.set(
+    "file",
+    new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)], "avatar.png", {
+      type: "image/png",
+    }),
+  );
+  return { method: "POST", headers: actorHeader, body: form };
+}

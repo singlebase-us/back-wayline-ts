@@ -1,4 +1,6 @@
 import { requiredEnvironment, startNodeServer } from "@wayline/node-runtime";
+import { OssClient } from "@wayline/common/oss-client";
+import { OssAvatarStorage } from "./module/developer-profile/infra/oss-avatar-storage";
 import { PostgresDatabasePinger } from "./module/health/infra/postgres-database-pinger";
 import { createHubApp } from "./platform/bootstrap/app";
 import { PostgresClient } from "./platform/database/postgres-client";
@@ -8,6 +10,13 @@ const database = new PostgresClient(requiredEnvironment("HUB_DATABASE_URL"));
 const app = createHubApp({
   database: new PostgresDatabasePinger(database),
   transaction: new PostgresHubTransaction(database),
+  avatarStorage: new OssAvatarStorage(
+    new OssClient(
+      { fetch: async (request) => await fetch(request) },
+      requiredEnvironment("HUB_OSS_API_KEY"),
+      requiredEnvironment("HUB_OSS_SERVICE_URL"),
+    ),
+  ),
 });
 
 startNodeServer({

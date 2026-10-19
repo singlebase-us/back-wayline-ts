@@ -195,7 +195,7 @@ OrganizationMembership
 DeveloperProfile
 ├── id: UUID
 ├── name: string（trim 后 1..128）
-├── avatarUrl: string | null（HTTP/HTTPS，最大 2048）
+├── avatarUrl: string | null（HTTP/HTTPS 或 avatar/<MD5>.jpg，最大 2048）
 ├── bio: string（trim 后最大 4000）
 ├── technologyStack: string（trim 后最大 4000）
 ├── strengths: string（trim 后最大 4000）
@@ -204,7 +204,8 @@ DeveloperProfile
 └── updatedAt: timestamptz
 ```
 
-姓名必填，其余展示字段允许为空字符串或 `null`。本阶段不加入可用状态、身份关联、组织关联或任务关联。
+姓名必填，其余展示字段允许为空字符串或 `null`。新上传头像只持久化 OSS object path；历史
+HTTP/HTTPS 头像地址继续兼容。本阶段不加入可用状态、身份关联、组织关联或任务关联。
 
 ### 5.4 Audit Event
 
@@ -303,12 +304,14 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 
 ### 6.4 Admin Developer Profile API
 
-| 方法    | 内部路径                                | 说明                       |
-| ------- | --------------------------------------- | -------------------------- |
-| `POST`  | `/api/v1/admin/developer-profiles`      | 创建 Developer Profile     |
-| `GET`   | `/api/v1/admin/developer-profiles`      | 分页列出 Developer Profile |
-| `GET`   | `/api/v1/admin/developer-profiles/{id}` | 按 ID 读取                 |
-| `PATCH` | `/api/v1/admin/developer-profiles/{id}` | 修改一个或多个展示字段     |
+| 方法    | 内部路径                                       | 说明                       |
+| ------- | ---------------------------------------------- | -------------------------- |
+| `POST`  | `/api/v1/admin/developer-profiles`             | 创建 Developer Profile     |
+| `GET`   | `/api/v1/admin/developer-profiles`             | 分页列出 Developer Profile |
+| `GET`   | `/api/v1/admin/developer-profiles/{id}`        | 按 ID 读取                 |
+| `PATCH` | `/api/v1/admin/developer-profiles/{id}`        | 修改一个或多个展示字段     |
+| `POST`  | `/api/v1/admin/developer-profiles/avatar`      | 上传头像图片，不修改资料   |
+| `PATCH` | `/api/v1/admin/developer-profiles/{id}/avatar` | 验证并设置头像 path        |
 
 ### 6.5 软删除 API 约定
 
@@ -337,6 +340,8 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `420003` | 403  | 已认证身份类型或 Organization 角色无权执行该操作  |
 | `420004` | 404  | 资源不存在，或 Hub User 不具有目标组织 Membership |
 | `420005` | 409  | 状态转换非法或唯一约束冲突                        |
+| `420006` | 400  | 头像对象不存在                                    |
+| `420007` | 503  | 头像存储暂时不可用                                |
 | `500000` | 500  | 未处理的服务错误                                  |
 | `500000` | 503  | 数据库等依赖不可用                                |
 

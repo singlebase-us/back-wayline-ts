@@ -78,8 +78,8 @@ make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 ```
 
 前两个脚本分别更新 OSS Worker 的内部密钥与 Supabase Secret；`cloud-secret` 会把同一内部密钥
-来源值以 `USER_OSS_API_KEY` 名称写入 User Worker。两个 Worker 必须持有相同的内部密钥，但运行
-时配置名称保持各自服务前缀。
+来源值以 `USER_OSS_API_KEY` 和 `HUB_OSS_API_KEY` 名称分别写入 User、Hub Worker。三个 Worker
+必须持有相同的内部密钥值，但运行时配置名称保持各自服务前缀。
 
 随后运行 `make deploy dev` 会按照 User、Hub、AI、OSS、Gateway 的顺序部署全套服务。
 
@@ -155,6 +155,12 @@ await fetch(data.upload_url, {
 上传图片。User 校验登录身份、文件大小、声明 MIME 与文件魔数后，通过 Service Binding 把图片
 交给 OSS 压缩并上传，但不修改用户资料。客户端取得 `avatar_uri` 后，再调用
 `PATCH /user/api/v1/user/avatar` 选择该头像。User 验证 path 归属和对象存在性后保存 path。
+
+Developer Profile 采用相同的两步流程。Admin 先调用
+`POST /hub/api/v1/admin/developer-profiles/avatar` 上传图片，再调用
+`PATCH /hub/api/v1/admin/developer-profiles/{id}/avatar` 设置头像。Hub 通过独立的
+`HUB_OSS_SERVICE` Binding 和 `HUB_OSS_API_KEY` 调用 OSS；User 与 Hub 的头像都使用
+`avatar/<原图内容 MD5>.jpg`。
 
 Supabase Storage 不支持对象版本控制，删除对象不可恢复。业务表中保存的头像、任务附件等引用
 仍须遵循项目的软删除规则；只有在业务确认对象不再被引用后才能调用对象删除接口。

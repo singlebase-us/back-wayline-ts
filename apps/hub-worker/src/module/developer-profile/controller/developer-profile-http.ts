@@ -1,4 +1,5 @@
 import type { DeveloperProfileView } from "../app/dto";
+import type { AvatarUpload } from "../domain/avatar-storage";
 import type { DeveloperProfile } from "../domain/developer-profile";
 
 export function presentDeveloperProfile(profile: DeveloperProfile): DeveloperProfileView {
@@ -12,4 +13,8 @@ export function presentDeveloperProfile(profile: DeveloperProfile): DeveloperPro
     created_at: profile.createdAt.toISOString(),
     updated_at: profile.updatedAt.toISOString(),
   };
+}
+
+export function presentDeveloperAvatarUpload(upload: AvatarUpload): { avatar_uri: string } {
+  return { avatar_uri: upload.uri };
 }
