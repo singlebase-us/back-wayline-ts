@@ -141,8 +141,7 @@ await fetch(data.upload_url, {
 });
 ```
 
-同一路径默认不允许覆盖；更新图片时应创建一个新路径，再更新业务表中的引用。User 头像使用
-用户隔离的业务目录和 `<用户名>-<原始文件名 MD5>` 对象名。
+同一路径默认不允许覆盖；更新图片时应创建一个新路径，再更新业务表中的引用。
 
 ### 其他接口
 
@@ -151,9 +150,10 @@ await fetch(data.upload_url, {
 - `GET /oss/api/v1/objects/metadata?path=...`：读取对象大小、MIME、ETag 和时间；
 - `DELETE /api/v1/objects`：内部写接口，必须携带 `X-Internal-API-Key`。
 
-例如修改头像时，客户端先向 User 服务申请上传。User 完成用户权限和业务参数校验后，通过
-Service Binding 调用 OSS 创建上传地址；客户端直接上传到 Supabase，最后把 OSS path 提交给
-User。User 验证对象元数据后保存 path，文件内容不经过 User 或 OSS Worker 转发。
+例如修改头像时，客户端先调用 `POST /user/api/v1/user/avatar`，以 multipart 的 `file` 字段
+上传图片。User 校验登录身份、文件大小、声明 MIME 与文件魔数后，通过 Service Binding 把图片
+交给 OSS 压缩并上传，但不修改用户资料。客户端取得 `avatar_uri` 后，再调用
+`PATCH /user/api/v1/user/avatar` 选择该头像。User 验证 path 归属和对象存在性后保存 path。
 
 Supabase Storage 不支持对象版本控制，删除对象不可恢复。业务表中保存的头像、任务附件等引用
 仍须遵循项目的软删除规则；只有在业务确认对象不再被引用后才能调用对象删除接口。

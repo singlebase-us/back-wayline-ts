@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U16 已完成
+> 状态：MVP U17 已完成
 >
-> 版本：0.16
+> 版本：0.17
 >
 > 最后更新：2026-10-19
 >
@@ -13,7 +13,7 @@
 User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他后端服务所需的最小身份基础设施：
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
-- Hub User 通过 OSS 直传头像，并将已上传对象的 path 设置为头像 URI；
+- Hub User 通过 User Worker 上传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
 - Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
@@ -85,10 +85,9 @@ API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`em
 `avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
 `avatar_uri` 只保存并返回 OSS object path，不保存 Supabase URL、签名 URL 或 Gateway URL。
 
-头像对象使用 `avatar-<Hub User ID>` 作为用户隔离的 OSS business code，对象名固定为
-`<安全用户名>-<原始文件名 MD5>`。MD5 只用于按需求生成确定性对象名，不承担密码哈希、内容
-完整性或安全校验职责。用户名中的路径分隔符和控制字符会替换为 `_`，非 ASCII 字符由 OSS
-path 进行 URI 编码。
+头像对象使用 `avatar-<Hub User ID>` 作为用户隔离的 OSS business code。OSS 为每次上传生成
+独立对象名，避免覆盖历史头像。头像上传仅接受 MIME 与文件魔数一致的 JPEG、PNG 或 WebP，
+最大 10 MiB；OSS 将图片压缩为最长边不超过 512px、质量 82 的白底 JPEG。
 
 ### 4.2 Admin User
 
@@ -133,16 +132,16 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 5.1 业务 API
 
-| 方法    | 路径                             | 调用方     | 说明                              |
-| ------- | -------------------------------- | ---------- | --------------------------------- |
-| `POST`  | `/api/v1/user/register`          | 匿名       | 注册 Hub User 并返回访问令牌      |
-| `POST`  | `/api/v1/user/login`             | 匿名       | Hub User 登录                     |
-| `GET`   | `/api/v1/user/me`                | Hub User   | 根据可信 `X-User-ID` 返回本人资料 |
-| `POST`  | `/api/v1/user/avatar/upload-url` | Hub User   | 创建头像文件的一次性 OSS 上传 URL |
-| `PATCH` | `/api/v1/user/avatar`            | Hub User   | 验证并保存头像 OSS object path    |
-| `POST`  | `/api/v1/admin/login`            | 匿名       | Admin User 登录                   |
-| `POST`  | `/api/v1/admin/users`            | Admin User | 创建新的 Admin User               |
-| `GET`   | `/.well-known/jwks.json`         | Gateway    | 发布 JWT 验签公钥                 |
+| 方法    | 路径                     | 调用方     | 说明                               |
+| ------- | ------------------------ | ---------- | ---------------------------------- |
+| `POST`  | `/api/v1/user/register`  | 匿名       | 注册 Hub User 并返回访问令牌       |
+| `POST`  | `/api/v1/user/login`     | 匿名       | Hub User 登录                      |
+| `GET`   | `/api/v1/user/me`        | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
+| `POST`  | `/api/v1/user/avatar`    | Hub User   | 上传头像图片，返回 OSS object path |
+| `PATCH` | `/api/v1/user/avatar`    | Hub User   | 验证并保存头像 OSS object path     |
+| `POST`  | `/api/v1/admin/login`    | 匿名       | Admin User 登录                    |
+| `POST`  | `/api/v1/admin/users`    | Admin User | 创建新的 Admin User                |
+| `GET`   | `/.well-known/jwks.json` | Gateway    | 发布 JWT 验签公钥                  |
 
 明确不提供 `/api/v1/admin/register`。
 
@@ -214,11 +213,11 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 6.5 头像上传与设置
 
-1. Hub User 调用 `POST /api/v1/user/avatar/upload-url`，提交浏览器提供的原始文件名；
-2. User Worker 将原始文件名计算为 MD5，并生成用户隔离的 business code 与对象名；
-3. User Worker 通过 `@wayline/common/oss-client` 和私有 Service Binding 调用 OSS Worker；
-4. 客户端使用返回的 `upload_url`、`token` 和 `PUT` 方法直接上传文件，文件内容不经过 User Worker；
-5. 客户端调用 `PATCH /api/v1/user/avatar`，提交第一步返回的 `avatar_uri`；
+1. Hub User 调用 `POST /api/v1/user/avatar`，以 multipart `file` 上传图片；
+2. User Worker 校验 10 MiB 大小上限、JPEG/PNG/WebP MIME 和文件魔数；
+3. User Worker 生成用户隔离的 business code，通过 `@wayline/common/oss-client` 和私有 Service Binding 调用 OSS Worker；
+4. OSS 把图片压缩成最长边不超过 512px、质量 82 的白底 JPEG，并上传至 Supabase Storage；
+5. 上传接口返回 `avatar_uri`，但不修改用户表；客户端再调用 `PATCH /api/v1/user/avatar` 提交该 URI；
 6. User Worker 验证 path 属于当前 Hub User，并向 OSS 查询对象存在性；
 7. 验证通过后只把 OSS object path 写入 `avatar_uri`，所有 URL 和 token 均不持久化。
 
@@ -334,6 +333,7 @@ apps/user-worker/
 | U14  | 接入头像 OSS 上传与设置 API                         | 已完成 |
 | U15  | 增加头像 API 的 Docker 冒烟边界检查                 | 已完成 |
 | U16  | 补齐 User Worker 的 OSS 内部密钥部署流程            | 已完成 |
+| U17  | 改为头像二进制上传并接入 OSS 图片压缩               | 已完成 |
 
 ## 12. 当前实现审计
 
@@ -480,3 +480,11 @@ apps/user-worker/
 - `make cloud-secret` 同时上传 User JWT 私钥和 `USER_OSS_API_KEY`；
 - User 的 OSS 密钥复用环境文件中的 `OSS_INTERNAL_API_KEY` 值，但以 User 前缀写入目标 Worker；
 - Secret 值继续通过标准输入交给 Wrangler，不进入命令行参数、日志或生成配置。
+
+### 2026-10-19 / U17
+
+- 以 `POST /api/v1/user/avatar` multipart 二进制上传替代申请签名上传 URL；
+- 上传与 `PATCH /api/v1/user/avatar` 选择头像保持两个独立用例，上传不会隐式修改用户资料；
+- User 校验图片 MIME、魔数和 10 MiB 上限，并通过 OSS Client 请求图片压缩；
+- OSS Worker 增加可选图片压缩能力，统一输出最长边 512px、质量 82 的白底 JPEG；
+- OSS Client 增加 `uploadObject()`，上游可通过 `compressImage` 按需启用压缩。

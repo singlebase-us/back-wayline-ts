@@ -1,27 +1,27 @@
-import { md5 } from "@noble/hashes/legacy.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-
 export function avatarBusinessCode(userId: string): string {
   return `avatar-${userId}`;
-}
-
-export function avatarObjectName(username: string, originalFilename: string): string {
-  const safeUsername = [...username.trim().normalize("NFC")]
-    .map((character) => (isPathCharacter(character) ? "_" : character))
-    .join("");
-  const filename = originalFilename.trim().normalize("NFC");
-  return `${safeUsername}-${bytesToHex(md5(utf8ToBytes(filename)))}`;
-}
-
-export function avatarUri(userId: string, objectName: string): string {
-  return [avatarBusinessCode(userId), objectName].map(encodeURIComponent).join("/");
 }
 
 export function isAvatarUriForUser(uri: string, userId: string): boolean {
   return uri.startsWith(`${encodeURIComponent(avatarBusinessCode(userId))}/`);
 }
 
-function isPathCharacter(character: string): boolean {
-  const codePoint = character.codePointAt(0) ?? 0;
-  return character === "/" || character === "\\" || codePoint <= 31 || codePoint === 127;
+export function isSupportedAvatarImage(contentType: string, bytes: Uint8Array): boolean {
+  if (contentType === "image/jpeg") {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (contentType === "image/png") {
+    const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    return signature.every((byte, index) => bytes[index] === byte);
+  }
+  if (contentType === "image/webp") {
+    return ascii(bytes, 0, "RIFF") && ascii(bytes, 8, "WEBP");
+  }
+  return false;
+}
+
+function ascii(bytes: Uint8Array, offset: number, expected: string): boolean {
+  return [...expected].every(
+    (character, index) => bytes[offset + index] === character.charCodeAt(0),
+  );
 }

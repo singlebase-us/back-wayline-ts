@@ -18,18 +18,16 @@ describe("OssAvatarStorage", () => {
         message: "ok",
         data: {
           object: { bucket: "wayline", path: "avatar-user/Alice-hash", filename: "avatar.png" },
-          upload_url: "https://storage.example/upload",
-          token: "token",
-          method: "PUT",
         },
       }),
     );
 
     await expect(
-      storage.createUpload({
+      storage.upload({
         businessCode: "avatar-user",
         filename: "avatar.png",
-        objectName: "Alice-hash",
+        contentType: "image/png",
+        bytes: Uint8Array.of(1, 2, 3),
       }),
     ).resolves.toMatchObject({ uri: "avatar-user/Alice-hash" });
   });
@@ -42,6 +40,21 @@ describe("OssAvatarStorage", () => {
     await expect(storage.verifyObject("avatar-user/missing")).rejects.toMatchObject({
       name: "AvatarObjectNotFoundError",
     });
+  });
+
+  it("maps an OSS 400 during upload to an invalid avatar image", async () => {
+    const storage = createStorage(() =>
+      Response.json({ code: 440001, message: "invalid request" }, { status: 400 }),
+    );
+
+    await expect(
+      storage.upload({
+        businessCode: "avatar-user",
+        filename: "broken.png",
+        contentType: "image/png",
+        bytes: Uint8Array.of(0x89, 0x50, 0x4e, 0x47),
+      }),
+    ).rejects.toMatchObject({ name: "InvalidAvatarImageError" });
   });
 });
 

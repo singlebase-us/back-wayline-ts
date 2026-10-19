@@ -16,11 +16,11 @@ import {
   avatarUploadResponseSchema,
   authResponseSchema,
   createAdminUserRequestSchema,
-  createAvatarUploadRequestSchema,
   jwksResponseSchema,
   loginRequestSchema,
   registerHubUserRequestSchema,
   setAvatarRequestSchema,
+  uploadAvatarFormSchema,
   userResponseSchema,
   type JwksProvider,
 } from "../app/dto";
@@ -156,25 +156,35 @@ export function createUserRouter(dependencies: {
   router.openapi(
     createRoute({
       method: "post",
-      path: "/api/v1/user/avatar/upload-url",
-      summary: "创建头像文件上传 URL",
-      description:
-        "User Worker 生成用户隔离的 OSS path 和一次性上传 URL；文件内容由客户端直接 PUT 到 OSS。",
+      path: "/api/v1/user/avatar",
+      summary: "上传头像文件",
+      description: "接收图片二进制并通过内部 OSS Worker 压缩、存储；本接口不修改当前头像。",
       tags: ["Hub 用户"],
       security: [{ BearerAuth: [] }],
-      request: { body: jsonBody(createAvatarUploadRequestSchema, "头像原始文件名") },
+      request: {
+        body: {
+          required: true,
+          description: "头像图片，支持 JPEG、PNG 和 WebP，最大 10 MiB",
+          content: { "multipart/form-data": { schema: uploadAvatarFormSchema } },
+        },
+      },
       responses: {
-        201: jsonResponse("上传 URL 创建成功", avatarUploadSuccessSchema),
-        400: jsonResponse("文件名不合法", errorSchema),
+        201: jsonResponse("头像上传成功", avatarUploadSuccessSchema),
+        400: jsonResponse("图片格式或大小不合法", errorSchema),
         401: jsonResponse("未认证", errorSchema),
         403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
         503: jsonResponse("头像存储不可用", errorSchema),
       },
     }),
     async (c) => {
-      const data = await dependencies.service.createAvatarUpload(
+      const { file } = c.req.valid("form");
+      const data = await dependencies.service.uploadAvatar(
         actorFromRequest(c.req.raw, ActorType.HubUser).id,
-        c.req.valid("json"),
+        {
+          filename: file.name,
+          contentType: file.type,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        },
       );
       return c.json(successBody(presentAvatarUpload(data)), 201);
     },

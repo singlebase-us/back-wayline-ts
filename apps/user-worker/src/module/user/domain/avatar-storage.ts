@@ -1,17 +1,15 @@
-export interface CreateAvatarUploadInput {
+export interface UploadAvatarInput {
   businessCode: string;
   filename: string;
-  objectName: string;
+  contentType: string;
+  bytes: Uint8Array;
 }
 
 export interface AvatarUpload {
   uri: string;
-  uploadUrl: string;
-  token: string;
-  method: "PUT";
 }
 
 export interface AvatarStorage {
-  createUpload(input: CreateAvatarUploadInput): Promise<AvatarUpload>;
+  upload(input: UploadAvatarInput): Promise<AvatarUpload>;
   verifyObject(uri: string): Promise<void>;
 }

@@ -31,6 +31,13 @@ export class AvatarObjectNotFoundError extends Error {
   }
 }
 
+export class InvalidAvatarImageError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("invalid avatar image", options);
+    this.name = "InvalidAvatarImageError";
+  }
+}
+
 export class UnexpectedAvatarUriError extends Error {
   constructor() {
     super("OSS returned an unexpected avatar URI");

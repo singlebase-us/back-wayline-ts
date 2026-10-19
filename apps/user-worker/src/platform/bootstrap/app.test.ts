@@ -1,10 +1,7 @@
 import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import type { JwksProvider } from "../../module/user/app/dto";
-import type {
-  AvatarStorage,
-  CreateAvatarUploadInput,
-} from "../../module/user/domain/avatar-storage";
+import type { AvatarStorage, UploadAvatarInput } from "../../module/user/domain/avatar-storage";
 import { AvatarObjectNotFoundError } from "../../module/user/domain/error";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { TokenIssuer } from "../../module/user/domain/token-issuer";
@@ -39,13 +36,8 @@ class TestTokens implements TokenIssuer, JwksProvider {
 class TestAvatarStorage implements AvatarStorage {
   missing = false;
 
-  async createUpload(input: CreateAvatarUploadInput) {
-    return {
-      uri: `${input.businessCode}/${input.objectName}`,
-      uploadUrl: "https://storage.example/upload",
-      token: "signed-token",
-      method: "PUT" as const,
-    };
+  async upload(input: UploadAvatarInput) {
+    return { uri: `${input.businessCode}/object-id-avatar_preview.jpg` };
   }
 
   async verifyObject(): Promise<void> {
@@ -284,17 +276,24 @@ describe("user worker", () => {
     });
   });
 
-  it("creates an avatar upload URL with a deterministic OSS path", async () => {
+  it("uploads an avatar binary without changing the current avatar", async () => {
     const { app, repository } = fixture();
     await repository.createHubUser({
       ...user(knownId, "alice@example.com", "password123"),
       username: "Alice",
     });
 
-    const response = await app.request("http://user/api/v1/user/avatar/upload-url", {
+    const form = new FormData();
+    form.set(
+      "file",
+      new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)], "avatar.png", {
+        type: "image/png",
+      }),
+    );
+    const response = await app.request("http://user/api/v1/user/avatar", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-User-ID": knownId },
-      body: JSON.stringify({ filename: "hello.txt" }),
+      headers: { "X-User-ID": knownId },
+      body: form,
     });
 
     expect(response.status).toBe(201);
@@ -302,12 +301,10 @@ describe("user worker", () => {
       code: 0,
       message: "ok",
       data: {
-        avatar_uri: `avatar-${knownId}/Alice-2e54144ba487ae25d03a3caba233da71`,
-        upload_url: "https://storage.example/upload",
-        token: "signed-token",
-        method: "PUT",
+        avatar_uri: `avatar-${knownId}/object-id-avatar_preview.jpg`,
       },
     });
+    await expect(repository.findHubUserById(knownId)).resolves.toMatchObject({ avatarUri: null });
   });
 
   it("sets a verified OSS path as the current user's avatar URI", async () => {

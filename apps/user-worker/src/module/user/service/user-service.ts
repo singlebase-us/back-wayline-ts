@@ -1,22 +1,18 @@
 import { ActorType } from "@wayline/common/identity";
 import type {
   CreateAdminUserRequest,
-  CreateAvatarUploadRequest,
   LoginRequest,
   RegisterHubUserRequest,
   SetAvatarRequest,
 } from "../app/dto";
+import { maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult } from "../app/result";
-import {
-  avatarBusinessCode,
-  avatarObjectName,
-  avatarUri,
-  isAvatarUriForUser,
-} from "../domain/avatar";
+import { avatarBusinessCode, isAvatarUriForUser, isSupportedAvatarImage } from "../domain/avatar";
 import type { AvatarStorage, AvatarUpload } from "../domain/avatar-storage";
 import {
   AvatarObjectNotFoundError,
   AvatarStorageNotConfiguredError,
+  InvalidAvatarImageError,
   TokenIssuerNotConfiguredError,
   UnexpectedAvatarUriError,
   userErrors,
@@ -88,25 +84,32 @@ export class UserService {
     return user;
   }
 
-  async createAvatarUpload(id: string, request: CreateAvatarUploadRequest): Promise<AvatarUpload> {
+  async uploadAvatar(
+    id: string,
+    request: { filename: string; contentType: string; bytes: Uint8Array },
+  ): Promise<AvatarUpload> {
     const user = await this.getHubUser(id);
     const storage = this.requireAvatarStorage();
-    const objectName = avatarObjectName(user.username, request.filename);
-    const expectedUri = avatarUri(user.id, objectName);
+    if (
+      !request.filename.trim() ||
+      request.filename.length > 255 ||
+      request.bytes.byteLength === 0 ||
+      request.bytes.byteLength > maxAvatarUploadBytes ||
+      !isSupportedAvatarImage(request.contentType, request.bytes)
+    ) {
+      throw userErrors.invalidInput;
+    }
     try {
-      const upload = await storage.createUpload({
+      const upload = await storage.upload({
         businessCode: avatarBusinessCode(user.id),
         filename: request.filename,
-        objectName,
+        contentType: request.contentType,
+        bytes: request.bytes,
       });
-      if (upload.uri !== expectedUri) throw new UnexpectedAvatarUriError();
-      return {
-        uri: upload.uri,
-        uploadUrl: upload.uploadUrl,
-        token: upload.token,
-        method: upload.method,
-      };
+      if (!isAvatarUriForUser(upload.uri, user.id)) throw new UnexpectedAvatarUriError();
+      return upload;
     } catch (error) {
+      if (error instanceof InvalidAvatarImageError) throw userErrors.invalidInput;
       throw userErrors.avatarStorageUnavailable(error);
     }
   }

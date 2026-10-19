@@ -6,7 +6,9 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:${GATEWAY_PORT:-8080}}"
 BASE_URL="${BASE_URL%/}"
 SMOKE_DIR="$(mktemp -d)"
 BODY_FILE="${SMOKE_DIR}/body.json"
+AVATAR_FILE="${SMOKE_DIR}/avatar.png"
 trap 'rm -rf "${SMOKE_DIR}"' EXIT
+printf '\x89PNG\r\n\x1a\n' > "${AVATAR_FILE}"
 
 REQUEST_COUNT=0
 
@@ -22,6 +24,32 @@ request() {
   if [[ -n "${body}" ]]; then
     curl_args+=(--header 'Content-Type: application/json' --data "${body}")
   fi
+  if [[ -n "${token}" ]]; then
+    curl_args+=(--header "Authorization: Bearer ${token}")
+  fi
+
+  local actual_status
+  actual_status="$(curl "${curl_args[@]}" "${BASE_URL}${path}")"
+  if [[ "${actual_status}" != "${expected_status}" ]]; then
+    printf 'FAIL %-34s expected=%s actual=%s\n' "${label}" "${expected_status}" "${actual_status}" >&2
+    printf 'response: ' >&2
+    cat "${BODY_FILE}" >&2
+    printf '\n' >&2
+    exit 1
+  fi
+
+  REQUEST_COUNT=$((REQUEST_COUNT + 1))
+  printf 'PASS %-34s %s\n' "${label}" "${actual_status}"
+}
+
+request_file() {
+  local label="$1"
+  local expected_status="$2"
+  local path="$3"
+  local file="$4"
+  local token="${5:-}"
+  local curl_args=(--silent --show-error --output "${BODY_FILE}" --write-out '%{http_code}' --request POST --header 'Accept: application/json' --form "file=@${file};type=image/png")
+
   if [[ -n "${token}" ]]; then
     curl_args+=(--header "Authorization: Bearer ${token}")
   fi
@@ -65,7 +93,7 @@ TOKEN="$(node -e 'const fs=require("node:fs"); const value=JSON.parse(fs.readFil
 
 request 'hub me without token' 401 GET '/user/api/v1/user/me'
 request 'hub me with token' 200 GET '/user/api/v1/user/me' '' "${TOKEN}"
-request 'avatar upload without token' 401 POST '/user/api/v1/user/avatar/upload-url' '{"filename":"avatar.png"}'
+request_file 'avatar upload without token' 401 '/user/api/v1/user/avatar' "${AVATAR_FILE}"
 request 'foreign avatar uri' 400 PATCH '/user/api/v1/user/avatar' '{"avatar_uri":"avatar-11111111-1111-4111-8111-111111111111/Other-deadbeef"}' "${TOKEN}"
 request 'admin login invalid credentials' 401 POST '/user/api/v1/admin/login' '{"email":"missing@example.com","password":"wrong-password"}'
 request 'invalid register payload' 400 POST '/user/api/v1/user/register' '{}'

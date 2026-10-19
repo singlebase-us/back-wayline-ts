@@ -25,7 +25,7 @@ const hasher: PasswordHasher = { hash: unavailable, compare: unavailable };
 const tokens: TokenIssuer & JwksProvider = { issue: unavailable, jwks: unavailable };
 const database: DatabasePinger = { ping: unavailable };
 const avatarStorage: AvatarStorage = {
-  createUpload: unavailable,
+  upload: unavailable,
   verifyObject: unavailable,
 };
 

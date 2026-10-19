@@ -1,22 +1,20 @@
 import { OssClientError, type OssClient } from "@wayline/common/oss-client";
-import type {
-  AvatarStorage,
-  AvatarUpload,
-  CreateAvatarUploadInput,
-} from "../domain/avatar-storage";
-import { AvatarObjectNotFoundError } from "../domain/error";
+import type { AvatarStorage, AvatarUpload, UploadAvatarInput } from "../domain/avatar-storage";
+import { AvatarObjectNotFoundError, InvalidAvatarImageError } from "../domain/error";
 
 export class OssAvatarStorage implements AvatarStorage {
   constructor(private readonly client: OssClient) {}
 
-  async createUpload(input: CreateAvatarUploadInput): Promise<AvatarUpload> {
-    const upload = await this.client.createUpload(input);
-    return {
-      uri: upload.object.path,
-      uploadUrl: upload.uploadUrl,
-      token: upload.token,
-      method: upload.method,
-    };
+  async upload(input: UploadAvatarInput): Promise<AvatarUpload> {
+    try {
+      const object = await this.client.uploadObject({ ...input, compressImage: true });
+      return { uri: object.path };
+    } catch (error) {
+      if (error instanceof OssClientError && error.status === 400) {
+        throw new InvalidAvatarImageError({ cause: error });
+      }
+      throw error;
+    }
   }
 
   async verifyObject(uri: string): Promise<void> {

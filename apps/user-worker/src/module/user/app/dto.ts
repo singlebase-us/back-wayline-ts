@@ -30,11 +30,16 @@ export const loginRequestSchema = z
   })
   .meta({ id: "LoginRequest" });
 
-export const createAvatarUploadRequestSchema = z
+export const maxAvatarUploadBytes = 10 * 1024 * 1024;
+
+export const uploadAvatarFormSchema = z
   .object({
-    filename: z.string().trim().min(1).max(255).meta({ example: "avatar.png" }),
+    file: z
+      .instanceof(File)
+      .refine((file) => file.size > 0 && file.size <= maxAvatarUploadBytes)
+      .meta({ type: "string", format: "binary" }),
   })
-  .meta({ id: "CreateAvatarUploadRequest" });
+  .meta({ id: "UploadAvatarForm" });
 
 export const setAvatarRequestSchema = z
   .object({
@@ -46,9 +51,6 @@ export const setAvatarRequestSchema = z
 export const avatarUploadResponseSchema = z
   .object({
     avatar_uri: z.string().max(1024),
-    upload_url: z.url(),
-    token: z.string(),
-    method: z.literal("PUT"),
   })
   .meta({ id: "AvatarUploadResponse" });
 
@@ -86,7 +88,7 @@ export const jwksResponseSchema = z
 export type RegisterHubUserRequest = z.output<typeof registerHubUserRequestSchema>;
 export type CreateAdminUserRequest = z.output<typeof createAdminUserRequestSchema>;
 export type LoginRequest = z.output<typeof loginRequestSchema>;
-export type CreateAvatarUploadRequest = z.output<typeof createAvatarUploadRequestSchema>;
+export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
 export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;

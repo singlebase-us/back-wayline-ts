@@ -22,10 +22,5 @@ export function presentAuthentication(result: AuthenticationResult): AuthRespons
 }
 
 export function presentAvatarUpload(upload: AvatarUpload): AvatarUploadResponse {
-  return {
-    avatar_uri: upload.uri,
-    upload_url: upload.uploadUrl,
-    token: upload.token,
-    method: upload.method,
-  };
+  return { avatar_uri: upload.uri };
 }

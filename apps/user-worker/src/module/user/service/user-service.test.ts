@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AvatarStorage, CreateAvatarUploadInput } from "../domain/avatar-storage";
+import type { AvatarStorage, UploadAvatarInput } from "../domain/avatar-storage";
 import { AvatarObjectNotFoundError } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
@@ -10,17 +10,12 @@ import { UserService } from "./user-service";
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
 
 class TestAvatarStorage implements AvatarStorage {
-  createInput?: CreateAvatarUploadInput;
+  uploadInput?: UploadAvatarInput;
   missing = false;
 
-  async createUpload(input: CreateAvatarUploadInput) {
-    this.createInput = input;
-    return {
-      uri: `${input.businessCode}/${input.objectName}`,
-      uploadUrl: "https://storage.example/upload",
-      token: "signed-token",
-      method: "PUT" as const,
-    };
+  async upload(input: UploadAvatarInput) {
+    this.uploadInput = input;
+    return { uri: `${input.businessCode}/object-id-avatar_preview.jpg` };
   }
 
   async verifyObject(): Promise<void> {
@@ -86,20 +81,30 @@ async function fixture() {
 }
 
 describe("UserService avatar use cases", () => {
-  it("creates a user-scoped upload named with username and filename MD5", async () => {
+  it("uploads a validated image into the user's isolated OSS path", async () => {
     const { service, storage } = await fixture();
+    const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
-    await expect(service.createAvatarUpload(userId, { filename: "hello.txt" })).resolves.toEqual({
-      uri: `avatar-${userId}/Alice-2e54144ba487ae25d03a3caba233da71`,
-      uploadUrl: "https://storage.example/upload",
-      token: "signed-token",
-      method: "PUT",
-    });
-    expect(storage.createInput).toEqual({
+    await expect(
+      service.uploadAvatar(userId, { filename: "avatar.png", contentType: "image/png", bytes }),
+    ).resolves.toEqual({ uri: `avatar-${userId}/object-id-avatar_preview.jpg` });
+    expect(storage.uploadInput).toEqual({
       businessCode: `avatar-${userId}`,
-      filename: "hello.txt",
-      objectName: "Alice-2e54144ba487ae25d03a3caba233da71",
+      filename: "avatar.png",
+      contentType: "image/png",
+      bytes,
     });
+  });
+
+  it("rejects content whose declared image type does not match its bytes", async () => {
+    const { service } = await fixture();
+    await expect(
+      service.uploadAvatar(userId, {
+        filename: "avatar.png",
+        contentType: "image/png",
+        bytes: Uint8Array.of(0xff, 0xd8, 0xff),
+      }),
+    ).rejects.toMatchObject({ code: 410001 });
   });
 
   it("stores only a verified OSS path", async () => {
