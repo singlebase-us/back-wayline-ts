@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "latest",
-    "@noble/hashes": "^2.4.0",
     "@wayline/common": "workspace:*",
     "@wayline/node-runtime": "workspace:*",
     "@wayline/platform": "workspace:*",

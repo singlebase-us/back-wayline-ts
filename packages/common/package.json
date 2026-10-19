@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./image": "./src/image.ts",
     "./identity": "./src/identity.ts",
     "./oss-client": "./src/oss-client.ts"
   },
@@ -11,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "^2.4.0",
     "@wayline/contracts": "workspace:*"
   }
 }

@@ -154,9 +154,6 @@ importers:
       "@hono/zod-openapi":
         specifier: latest
         version: 1.6.3(hono@4.13.13)(zod@4.6.7)
-      "@noble/hashes":
-        specifier: ^2.4.0
-        version: 2.4.0
       "@wayline/common":
         specifier: workspace:*
         version: link:../../packages/common
@@ -197,6 +194,9 @@ importers:
 
   packages/common:
     dependencies:
+      "@noble/hashes":
+        specifier: ^2.4.0
+        version: 2.4.0
       "@wayline/contracts":
         specifier: workspace:*
         version: link:../contracts
