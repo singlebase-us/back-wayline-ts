@@ -575,10 +575,10 @@ MVP 不提供 ETag 或版本号。Service 只更新请求中出现的字段，�
 Router 职责：
 
 - 声明独立 OpenAPI route；
-- 校验 path/query/body；
+- 使用 app Zod contract 校验 path/query/body，并在需要时通过 Schema transform 转换字段命名；
 - 从对应可信身份头构造 Actor Context；
 - 调用 Service；
-- 将应用 DTO 转换为当前 API 表示。
+- 通过受响应 Schema 类型约束的 Presenter 将 Service 结果转换为当前 API 表示。
 
 Service 职责：
 

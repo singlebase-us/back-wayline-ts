@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.8
+> 版本：0.9
 >
 > 最后更新：2026-10-19
 >
@@ -428,7 +428,8 @@ apps/hub-worker/src/
 - domain 将 Entity 与 Drizzle table 作为同一份数据契约维护，不依赖 Hono、`pg` 或 platform；
 - 同一 module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
 - 两套 Router 共享同一个 service；service 负责访问范围、授权、状态转换、事务和审计编排；
-- controller 负责各自的 Zod/OpenAPI、可信身份头和 DTO 转换；
+- app 使用框架无关的 Zod Schema 维护请求/响应契约，并从 Schema 推导 DTO 类型；
+- controller 将 app Schema 绑定到各自的 OpenAPI route，负责可信身份头和显式 Presenter；
 - infra 引用 domain 数据契约，实现 PostgreSQL Repository；platform/database 实现事务；
 - bootstrap 只负责依赖装配；
 - 不跨 Worker 深度导入代码，可信头名称继续复用 `@wayline/contracts`。
@@ -615,3 +616,13 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - Developer Profile 使用独立的 `DeveloperProfileError`，区分 Admin 权限不足、资源不存在和输入错误；
 - 对外 HTTP 状态、`420001`—`420005` 错误码及 message 保持不变；
 - 文档版本更新为 0.8。
+
+### 2026-10-19 / HTTP 契约单一来源
+
+- Organization、Developer Profile、分页和 Health 的请求 DTO 改为从 Zod Schema 推导；
+- snake_case HTTP 字段通过请求 Schema transform 转换为 Service 使用的 camelCase，不再由 Router 手工搬运；
+- 对外与后台 Router 继续独立，共享 app contract、Service 和 Presenter；
+- Organization 与 Developer Profile Presenter 使用响应 Schema 的输出类型约束，数据库内部字段仍不会进入响应；
+- OpenAPI JSON/YAML 保持不变，任务图系统仍未开始开发；
+- 全仓 `pnpm check` 通过，包括 16 个测试文件共 48 项测试、OpenAPI 一致性、四个 Worker 构建和 Docker 构建；
+- 文档版本更新为 0.9。

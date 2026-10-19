@@ -27,7 +27,7 @@ src/
 | 目录         | 职责                                                             | 可以依赖                            |
 | ------------ | ---------------------------------------------------------------- | ----------------------------------- |
 | `domain`     | Entity、Value、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping |
-| `app`        | 输入输出 DTO、用例所需契约                                       | domain                              |
+| `app`        | Zod 输入输出契约、由 Schema 推导的 DTO、用例所需契约             | domain、Zod                         |
 | `service`    | 用例编排与业务规则                                               | app、domain                         |
 | `controller` | Hono/Web 输入输出翻译                                            | service、app、domain、platform HTTP |
 | `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                | domain、必要的 app contract         |
@@ -46,6 +46,7 @@ index
 禁止：
 
 - `domain → Hono / pg / jose / bcrypt / platform / controller / infra`
+- `app → Hono / OpenAPI / controller / infra`
 - `service → Hono / pg / Drizzle / jose / bcrypt / controller / infra`
 - `controller → 具体 infra adapter`
 - 一个 Worker 深度导入另一个 Worker 的 `src/module` 或 `src/platform`
@@ -56,12 +57,17 @@ service 文件内声明错误类型，也不使用复数 `errors.ts` 分散维�
 Controller 中只使用一次的 `createRoute(...)` 必须直接内联到对应的 `router.openapi(...)`；
 可复用的请求、响应 Schema 和 Route Factory 可以保留独立声明。
 
+HTTP DTO 使用 Zod Schema 作为单一来源，并通过 `z.input` / `z.output` 推导 TypeScript 类型；
+不得为同一请求或响应再平行维护字段相同的 `interface`。HTTP 字段名与 Service 输入不一致时，
+由请求 Schema 的 transform 完成边界转换。数据库模型与公开响应不同或公开响应只包含其子集时，
+必须保留显式 Presenter，并用响应 Schema 推导出的类型约束 Presenter 返回值。
+
 业务错误必须按 module 归属。`shared/domain/error.ts` 只允许保存跨模块错误协议、错误基类，
 或确实发生在共享边界的错误；不得把 Organization、Developer Profile 等具体业务错误集中为
 一组通用 `sharedErrors`。对外错误码可以稳定复用，但内部错误类型和语义名称仍应体现所属领域。
 
-ESLint 会检查最关键的 domain 反向依赖。测试跟随所属 module；跨 Worker 行为只能通过公开
-wire contract 或测试 fixture 验证。
+ESLint 会检查最关键的 domain、app 和 service 反向依赖。测试跟随所属 module；跨 Worker
+行为只能通过公开 wire contract 或测试 fixture 验证。
 
 ## 与原 Go 结构的对应关系
 

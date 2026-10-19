@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U7 已完成
+> 状态：MVP U8 已完成
 >
-> 版本：0.7
+> 版本：0.8
 >
 > 最后更新：2026-10-19
 >
@@ -239,7 +239,8 @@ apps/user-worker/
 ```
 
 - domain 维护 Entity 与 Drizzle table 数据契约，不依赖 Hono、`pg`、bcrypt 或 jose；
-- controller 负责 HTTP、Zod 和 OpenAPI 翻译；
+- app 使用框架无关的 Zod Schema 维护请求/响应契约，并从 Schema 推导 DTO 类型；
+- controller 负责将 app Schema 绑定到 HTTP/OpenAPI route；
 - service 负责注册、登录和状态规则；
 - infra 引用 domain 数据契约，负责 PostgreSQL Repository、bcrypt 和 RS256 adapter；
 - platform 负责 Cloudflare/Docker 运行时装配。
@@ -293,6 +294,7 @@ apps/user-worker/
 | U5   | 将 Drizzle table 数据契约归入 domain                | 已完成 |
 | U6   | 从 table 推导 User 模型，并保持独立 API DTO         | 已完成 |
 | U7   | 将 Service 错误类型统一归入 domain/error.ts         | 已完成 |
+| U8   | 将 HTTP DTO 与 Zod/OpenAPI Schema 合并为单一来源    | 已完成 |
 
 ## 12. 当前实现审计
 
@@ -371,3 +373,12 @@ apps/user-worker/
 - Health Service 使用的 `HealthUnavailableError` 移入 `health/domain/error.ts`；
 - 删除复数命名的 `errors.ts`，Service 层不再声明或临时构造自己的错误类型；
 - 同步全局 DDD 分层约定。
+
+### 2026-10-19 / U8
+
+- 注册、登录、Admin 创建、User/Auth/JWKS 和 Health DTO 改为从 Zod Schema 推导；
+- controller 直接复用 app contract 做运行时校验和 OpenAPI 生成，不再重复声明同一字段；
+- `UserResponse` 仍是完整数据库 User 的显式安全子集，不暴露密码、软删除或登录审计字段；
+- User OpenAPI JSON/YAML 保持不变，domain 和 service 未引入 Hono/OpenAPI 依赖；
+- 全仓 `pnpm check` 通过，包括 16 个测试文件共 48 项测试、OpenAPI 一致性、四个 Worker 构建和 Docker 构建；
+- 文档版本更新为 0.8。

@@ -1,8 +1,9 @@
 # OpenAPI 生成
 
-API 契约在各业务模块的 `controller` 中使用 `@hono/zod-openapi` 声明。相同的 Zod
-Schema 同时用于请求校验、TypeScript 类型推导和 OpenAPI 生成，不在 domain 或 service
-层引入 HTTP/OpenAPI 依赖。
+可复用的请求与响应数据契约在各业务模块的 `app` 中使用 Zod 声明，controller 使用
+`@hono/zod-openapi` 将同一 Schema 绑定到请求校验和 OpenAPI route。TypeScript DTO 通过
+`z.input` / `z.output` 从 Schema 推导，不再平行维护字段相同的 interface。domain 和 service
+不引入 Hono 或 OpenAPI 依赖。
 
 ## 生成文档
 
@@ -45,13 +46,17 @@ make api-check
 
 该命令在生成结果缺失或过期时失败，但不会修改文件。`make qa` 已包含此检查。
 
-新增或修改接口时，应在同一个 controller 变更中完成：
+新增或修改接口时，应在同一个功能变更中完成：
 
-1. Zod 请求和响应 Schema；
+1. `app` 中可复用的 Zod 请求/响应 Schema 及其推导类型；
 2. `createRoute` 中的路径、状态码、标签与安全要求；
 3. `router.openapi` handler；
-4. 对应接口测试；
-5. 运行 `make api` 更新静态产物。
+4. HTTP 字段与 Service 输入不同时，由请求 Schema transform 完成边界转换；
+5. 对应契约和接口测试；
+6. 运行 `make api` 更新静态产物。
+
+数据库模型不能直接作为公开响应。响应是数据库模型子集、字段命名不同或需要序列化时，
+controller 保留显式 Presenter，并用响应 Schema 的 `z.output` 类型约束其返回值。
 
 controller 的 `responses` 只声明业务用例直接产生的状态，例如成功、资源冲突、认证失败或
 业务状态禁止。请求解析和 Schema 校验产生的通用 `400`，以及全局异常处理产生的 `500`，
