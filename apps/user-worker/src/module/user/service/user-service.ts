@@ -1,10 +1,5 @@
-import type {
-  AuthResponse,
-  CreateAdminUserRequest,
-  LoginRequest,
-  RegisterHubUserRequest,
-  UserResponse,
-} from "../app/dto";
+import type { CreateAdminUserRequest, LoginRequest, RegisterHubUserRequest } from "../app/dto";
+import type { AuthenticationResult } from "../app/result";
 import { TokenIssuerNotConfiguredError, userErrors } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
@@ -24,7 +19,10 @@ export class UserService {
     readonly now: () => Date = () => new Date(),
   ) {}
 
-  async registerHubUser(request: RegisterHubUserRequest, ip: string): Promise<AuthResponse> {
+  async registerHubUser(
+    request: RegisterHubUserRequest,
+    ip: string,
+  ): Promise<AuthenticationResult> {
     const username = request.username.trim();
     const email = normalizeEmail(request.email);
     if (
@@ -52,33 +50,31 @@ export class UserService {
     return await this.completeLogin(user, "user", ip);
   }
 
-  async loginHubUser(request: LoginRequest, ip: string): Promise<AuthResponse> {
+  async loginHubUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
     return await this.login(request, ip, "user");
   }
 
-  async loginAdminUser(request: LoginRequest, ip: string): Promise<AuthResponse> {
+  async loginAdminUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
     return await this.login(request, ip, "admin");
   }
 
-  async getHubUser(id: string): Promise<UserResponse> {
+  async getHubUser(id: string): Promise<User> {
     if (!uuidPattern.test(id.trim())) throw userErrors.unauthorized;
     const user = await this.repository.findHubUserById(id.trim());
     if (!user) throw userErrors.unauthorized;
     if (user.status !== "active") throw userErrors.userDisabled;
-    return presentUser(user);
+    return user;
   }
 
   async createAdminUserByAdmin(
     actorAdminId: string,
     request: CreateAdminUserRequest,
-  ): Promise<UserResponse> {
+  ): Promise<User> {
     if (!uuidPattern.test(actorAdminId.trim())) throw userErrors.unauthorized;
     const actor = await this.repository.findAdminUserById(actorAdminId.trim());
     if (!actor) throw userErrors.unauthorized;
     if (actor.status !== "active") throw userErrors.userDisabled;
-    return presentUser(
-      await this.createAdminUser(request.username, request.email, request.password),
-    );
+    return await this.createAdminUser(request.username, request.email, request.password);
   }
 
   async createAdminUser(username: string, emailInput: string, password: string): Promise<User> {
@@ -113,7 +109,7 @@ export class UserService {
     request: LoginRequest,
     ip: string,
     actorType: ActorType,
-  ): Promise<AuthResponse> {
+  ): Promise<AuthenticationResult> {
     const email = normalizeEmail(request.email);
     if (!email || !request.password || request.password.length > 72) {
       throw userErrors.invalidCredentials;
@@ -129,24 +125,19 @@ export class UserService {
     return await this.completeLogin(user, actorType, ip);
   }
 
-  private async completeLogin(user: User, actorType: ActorType, ip: string): Promise<AuthResponse> {
+  private async completeLogin(
+    user: User,
+    actorType: ActorType,
+    ip: string,
+  ): Promise<AuthenticationResult> {
     if (!this.tokens) throw new TokenIssuerNotConfiguredError();
     await this.repository.recordLogin(actorType, user.id, this.now(), ip);
     const issued = await this.tokens.issue(user.id, actorType);
-    return {
-      access_token: issued.token,
-      token_type: "Bearer",
-      expires_in: issued.expiresIn,
-      user: presentUser(user),
-    };
+    return { ...issued, user };
   }
 }
 
 function normalizeEmail(input: string): string | null {
   const email = input.trim().toLowerCase();
   return email.length <= 320 && emailPattern.test(email) ? email : null;
-}
-
-function presentUser(user: User): UserResponse {
-  return { id: user.id, username: user.username, email: user.email };
 }

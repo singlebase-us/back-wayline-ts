@@ -18,6 +18,7 @@ import {
 } from "../app/dto";
 import { userErrors } from "../domain/error";
 import type { UserService } from "../service/user-service";
+import { presentAuthentication, presentUser } from "./user-http";
 
 const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
@@ -60,7 +61,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json(successBody(data), 201);
+      return c.json(successBody(presentAuthentication(data)), 201);
     },
   );
   router.openapi(
@@ -77,7 +78,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json(successBody(data), 200);
+      return c.json(successBody(presentAuthentication(data)), 200);
     },
   );
   router.openapi(
@@ -95,7 +96,7 @@ export function createUserRouter(dependencies: {
         c.req.valid("json"),
         clientIp(c.req.raw),
       );
-      return c.json(successBody(data), 200);
+      return c.json(successBody(presentAuthentication(data)), 200);
     },
   );
   router.openapi(
@@ -119,7 +120,7 @@ export function createUserRouter(dependencies: {
         c.req.header(internalHeaders.adminId) ?? "",
         c.req.valid("json"),
       );
-      return c.json(successBody(data), 201);
+      return c.json(successBody(presentUser(data)), 201);
     },
   );
   router.openapi(
@@ -140,7 +141,7 @@ export function createUserRouter(dependencies: {
       const data = await dependencies.service.getHubUser(
         c.req.header(internalHeaders.userId) ?? "",
       );
-      return c.json(successBody(data), 200);
+      return c.json(successBody(presentUser(data)), 200);
     },
   );
   return router;

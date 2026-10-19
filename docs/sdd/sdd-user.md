@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U9 已完成
+> 状态：MVP U10 已完成
 >
-> 版本：0.9
+> 版本：0.10
 >
 > 最后更新：2026-10-19
 >
@@ -390,3 +390,11 @@ apps/user-worker/
 - 删除 User Router 内重复的 success、JSON body 和 JSON response helper；
 - Zod 统一升级到 4.6.7，OpenAPI 与 HTTP 行为保持不变；
 - 文档版本更新为 0.9。
+
+### 2026-10-19 / U10
+
+- User 用例 module 改为返回 transport-neutral 的认证结果或领域 User，不再返回 snake_case HTTP DTO；
+- controller Presenter 独占 `access_token`、`token_type`、`expires_in` 和安全 User 子集映射；
+- Presenter 返回值继续由 Zod 响应类型约束，密码、状态、软删除和登录审计字段不会进入响应；
+- 新增 Presenter interface 测试，OpenAPI 与 HTTP 行为保持不变；
+- 文档版本更新为 0.10。
