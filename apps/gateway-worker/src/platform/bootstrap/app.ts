@@ -1,8 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createHealthRouter } from "@wayline/platform/health";
 import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import type { Hono } from "hono";
-import { createHealthRouter } from "../../module/health/controller/health-router";
-import { HealthService } from "../../module/health/service/health-service";
 import { identityMiddleware } from "../../module/identity/controller/identity-middleware";
 import type { TokenVerifier } from "../../module/identity/domain/token-verifier";
 import { IdentityService } from "../../module/identity/service/identity-service";
@@ -21,7 +20,16 @@ export function createGatewayApp(dependencies: {
   const app = new OpenAPIHono<GatewayEnvironment>();
   app.use("*", requestId, accessLog);
   app.use("*", identityMiddleware(new IdentityService(dependencies.verifier)));
-  app.route("/", createHealthRouter(new HealthService()));
+  app.route(
+    "/",
+    createHealthRouter<GatewayEnvironment>({
+      service: {
+        name: "back-wayline-gateway",
+        version: (bindings) => bindings.GATEWAY_VERSION ?? "dev",
+      },
+      documentRequestId: true,
+    }),
+  );
   app.route("/", createProxyRouter(new RouteResolver(routes), serviceBindingFor));
   return app;
 }

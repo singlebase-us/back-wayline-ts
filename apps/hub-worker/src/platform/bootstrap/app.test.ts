@@ -20,9 +20,9 @@ class TestAvatarStorage implements AvatarStorage {
   }
 }
 
-function testApp(database: { ping(): Promise<void> }) {
+function testApp(readiness: { check(): Promise<void> }) {
   return createHubApp({
-    database,
+    readiness,
     transaction: new InMemoryHubTransaction(),
     avatarStorage: new TestAvatarStorage(),
   });
@@ -33,7 +33,7 @@ function businessTestApp() {
   const avatarStorage = new TestAvatarStorage();
   return {
     app: createHubApp({
-      database: { ping: async () => undefined },
+      readiness: { check: async () => undefined },
       transaction,
       avatarStorage,
     }),
@@ -61,7 +61,7 @@ function jsonRequest(
 describe("hub worker", () => {
   it("provides live and ready health checks", async () => {
     let pings = 0;
-    const app = testApp({ ping: async () => void (pings += 1) });
+    const app = testApp({ check: async () => void (pings += 1) });
     const live = await app.request("http://hub/healthz");
     const ready = await app.request("http://hub/readyz");
     expect(live.status).toBe(200);
@@ -70,7 +70,7 @@ describe("hub worker", () => {
   });
 
   it("reports readiness failure without making liveness fail", async () => {
-    const app = testApp({ ping: () => Promise.reject(new Error("database unavailable")) });
+    const app = testApp({ check: () => Promise.reject(new Error("database unavailable")) });
     const live = await app.request("http://hub/healthz");
     const ready = await app.request("http://hub/readyz");
     expect(live.status).toBe(200);

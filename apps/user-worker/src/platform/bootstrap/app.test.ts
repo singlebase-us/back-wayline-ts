@@ -126,7 +126,7 @@ function fixture() {
       repository,
       hasher: new TestHasher(),
       tokens,
-      database: { ping: async () => undefined },
+      readiness: { check: async () => undefined },
       avatarStorage,
       oauthProviders,
     }),

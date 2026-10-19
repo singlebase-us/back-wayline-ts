@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./health": "./src/health/module.ts",
     "./http/contract": "./src/http/contract.ts",
     "./http/middleware": "./src/http/middleware.ts",
     "./http/response": "./src/http/response.ts"

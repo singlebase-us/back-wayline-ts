@@ -1,8 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createHealthRouter } from "@wayline/platform/health";
 import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import { errorResponse } from "@wayline/platform/http/response";
-import { createHealthRouter } from "../../module/health/controller/health-router";
-import { HealthService } from "../../module/health/service/health-service";
 import { createObjectRouter } from "../../module/object/controller/object-router";
 import type { ObjectStorage } from "../../module/object/domain/object-storage";
 import type { ImageCompressor } from "../../module/object/domain/image-compressor";
@@ -38,7 +37,7 @@ export function createOssApp(
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
-  app.route("/", createHealthRouter(new HealthService()));
+  app.route("/", createHealthRouter());
   app.route(
     "/",
     createObjectRouter(

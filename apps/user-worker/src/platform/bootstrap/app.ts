@@ -1,11 +1,9 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { OssClient, type OssTransport } from "@wayline/common/oss-client";
+import { createHealthRouter, type ReadinessProbe } from "@wayline/platform/health";
 import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import { errorResponse } from "@wayline/platform/http/response";
-import { createHealthRouter } from "../../module/health/controller/health-router";
-import type { DatabasePinger } from "../../module/health/domain/health";
-import { PostgresDatabasePinger } from "../../module/health/infra/postgres-database-pinger";
-import { HealthService } from "../../module/health/service/health-service";
+import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import type { JwksProvider } from "../../module/user/app/dto";
 import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
@@ -46,7 +44,7 @@ export interface UserAppDependencies {
   repository: UserRepository;
   hasher: PasswordHasher;
   tokens: AuthTokenProvider & JwksProvider;
-  database: DatabasePinger;
+  readiness: ReadinessProbe;
   avatarStorage: AvatarStorage;
   oauthProviders?: OAuthProviders;
 }
@@ -55,7 +53,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
-  app.route("/", createHealthRouter(new HealthService(dependencies.database)));
+  app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
   app.route(
     "/",
     createUserRouter({
@@ -108,7 +106,7 @@ export async function fetchUserWorker(
         repository: new PostgresUserRepository(database, env.USER_DATABASE_SCHEMA),
         hasher: new BcryptPasswordHasher(positiveInteger(env.USER_BCRYPT_COST, "USER_BCRYPT_COST")),
         tokens,
-        database: new PostgresDatabasePinger(database),
+        readiness: new PostgresReadinessProbe(database),
         avatarStorage: new OssAvatarStorage(
           new OssClient(env.USER_OSS_SERVICE, env.USER_OSS_API_KEY),
         ),

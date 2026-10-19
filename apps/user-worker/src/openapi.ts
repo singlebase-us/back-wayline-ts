@@ -1,4 +1,4 @@
-import type { DatabasePinger } from "./module/health/domain/health";
+import type { ReadinessProbe } from "@wayline/platform/health";
 import type { JwksProvider } from "./module/user/app/dto";
 import type { AvatarStorage } from "./module/user/domain/avatar-storage";
 import type { AuthTokenProvider } from "./module/user/domain/auth-token-provider";
@@ -30,14 +30,14 @@ const tokens: AuthTokenProvider & JwksProvider = {
   verifyRefresh: unavailable,
   jwks: unavailable,
 };
-const database: DatabasePinger = { ping: unavailable };
+const readiness: ReadinessProbe = { check: unavailable };
 const avatarStorage: AvatarStorage = {
   upload: unavailable,
   verifyObject: unavailable,
 };
 
 export function createUserOpenApiDocument() {
-  const app = createUserApp({ repository, hasher, tokens, database, avatarStorage });
+  const app = createUserApp({ repository, hasher, tokens, readiness, avatarStorage });
   app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
     type: "http",
     scheme: "bearer",

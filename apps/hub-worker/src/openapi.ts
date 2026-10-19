@@ -1,10 +1,10 @@
-import type { DatabasePinger } from "./module/health/domain/health";
+import type { ReadinessProbe } from "@wayline/platform/health";
 import type { AvatarStorage } from "./module/developer-profile/domain/avatar-storage";
 import type { HubTransaction } from "./module/shared/app/transaction";
 import { createHubApp } from "./platform/bootstrap/app";
 
-const unavailableDatabase: DatabasePinger = {
-  async ping() {
+const unavailableReadiness: ReadinessProbe = {
+  async check() {
     throw new Error("OpenAPI generation does not execute request handlers");
   },
 };
@@ -26,7 +26,7 @@ const unavailableAvatarStorage: AvatarStorage = {
 
 export function createHubOpenApiDocument() {
   const app = createHubApp({
-    database: unavailableDatabase,
+    readiness: unavailableReadiness,
     transaction: unavailableTransaction,
     avatarStorage: unavailableAvatarStorage,
   });

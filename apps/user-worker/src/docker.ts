@@ -6,7 +6,7 @@ import {
   startNodeServer,
 } from "@wayline/node-runtime";
 import { OssClient } from "@wayline/common/oss-client";
-import { PostgresDatabasePinger } from "./module/health/infra/postgres-database-pinger";
+import { PostgresReadinessProbe } from "./module/health/infra/postgres-readiness-probe";
 import { BcryptPasswordHasher } from "./module/user/infra/bcrypt-password-hasher";
 import { OssAvatarStorage } from "./module/user/infra/oss-avatar-storage";
 import { createOAuthProviders } from "./module/user/infra/oauth-providers";
@@ -31,7 +31,7 @@ const app = createUserApp({
   repository: new PostgresUserRepository(database, environment("USER_DATABASE_SCHEMA", "user")),
   hasher: new BcryptPasswordHasher(integerEnvironment("USER_BCRYPT_COST", 12)),
   tokens,
-  database: new PostgresDatabasePinger(database),
+  readiness: new PostgresReadinessProbe(database),
   avatarStorage: new OssAvatarStorage(
     new OssClient(
       { fetch: async (request) => await fetch(request) },
