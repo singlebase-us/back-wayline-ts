@@ -57,7 +57,7 @@ help:
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
-		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload the User Worker JWT secret'
+		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload User JWT and OSS client secrets'
 	@printf '%s\n' \
 		'make cloud-secret-oss WAYLINE_CLOUD_ENV=dev       Upload the OSS Supabase and internal API keys' \
 		'make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev First deploy OSS with its secrets'
@@ -184,6 +184,7 @@ cloud-key:
 cloud-secret: cf-config
 	@test -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" || { printf '%s\n' "missing $(USER_CLOUD_JWT_PRIVATE_KEY_FILE); run make cloud-key first"; exit 1; }
 	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
+	node --import tsx scripts/put-wrangler-secret.ts user USER_OSS_API_KEY $(WAYLINE_CLOUD_ENV) OSS_INTERNAL_API_KEY
 
 cloud-secret-oss: cf-config
 	node --import tsx scripts/put-wrangler-secret.ts oss OSS_INTERNAL_API_KEY $(WAYLINE_CLOUD_ENV)

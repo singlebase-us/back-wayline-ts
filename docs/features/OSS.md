@@ -71,8 +71,13 @@ Worker 已存在后，可以分别更新 Secret 和部署代码：
 
 ```bash
 make cloud-secret-oss WAYLINE_CLOUD_ENV=dev
+make cloud-secret WAYLINE_CLOUD_ENV=dev
 make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 ```
+
+`cloud-secret-oss` 将 `OSS_INTERNAL_API_KEY` 写入 OSS Worker；`cloud-secret` 会把同一来源值以
+`USER_OSS_API_KEY` 名称写入 User Worker。两个 Worker 必须持有相同的内部密钥，但运行时配置
+名称保持各自服务前缀。
 
 随后运行 `make deploy dev` 会按照 User、Hub、AI、OSS、Gateway 的顺序部署全套服务。
 

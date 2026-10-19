@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U15 已完成
+> 状态：MVP U16 已完成
 >
-> 版本：0.15
+> 版本：0.16
 >
 > 最后更新：2026-10-19
 >
@@ -288,6 +288,10 @@ apps/user-worker/
 | `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址      |
 | `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥      |
 
+`USER_OSS_API_KEY` 与 OSS Worker 的 `OSS_INTERNAL_API_KEY` 使用同一密钥值，但以各自服务前缀
+分别写入两个 Worker Secret；`make cloud-secret` 会从环境文件的 `OSS_INTERNAL_API_KEY` 安全
+复制到 User Worker，不把密钥写入生成的 Wrangler 配置。
+
 管理员初始化命令额外使用 `USER_ALLOW_DATABASE_WRITE`、`USER_BOOTSTRAP_ADMIN_USERNAME`、
 `USER_BOOTSTRAP_ADMIN_EMAIL` 和 `USER_BOOTSTRAP_ADMIN_PASSWORD`，避免误连接真实数据库后
 写入，并遵循 `S_E` 命名规则。
@@ -329,6 +333,7 @@ apps/user-worker/
 | U8   | 将 HTTP DTO 与 Zod/OpenAPI Schema 合并为单一来源    | 已完成 |
 | U14  | 接入头像 OSS 上传与设置 API                         | 已完成 |
 | U15  | 增加头像 API 的 Docker 冒烟边界检查                 | 已完成 |
+| U16  | 补齐 User Worker 的 OSS 内部密钥部署流程            | 已完成 |
 
 ## 12. 当前实现审计
 
@@ -469,3 +474,9 @@ apps/user-worker/
 - Docker 冒烟测试新增头像上传未认证检查；
 - Docker 冒烟测试新增跨用户 OSS path 拒绝检查；
 - 测试不依赖真实 Supabase Storage，可在本地隔离 Compose 环境稳定执行。
+
+### 2026-10-19 / U16
+
+- `make cloud-secret` 同时上传 User JWT 私钥和 `USER_OSS_API_KEY`；
+- User 的 OSS 密钥复用环境文件中的 `OSS_INTERNAL_API_KEY` 值，但以 User 前缀写入目标 Worker；
+- Secret 值继续通过标准输入交给 Wrangler，不进入命令行参数、日志或生成配置。
