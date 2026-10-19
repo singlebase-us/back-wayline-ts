@@ -9,7 +9,8 @@ Wayline 后端 TypeScript/Hono 微服务 monorepo。
 - `gateway-worker`：唯一公网入口、JWT 身份解析和 Service Binding 路由；
 - `user-worker`：Hub/Admin 用户、密码认证、RS256 JWT 和 JWKS；
 - `hub-worker`：Hub 组织领域边界；
-- `ai-worker`：AI 领域边界。
+- `ai-worker`：AI 领域边界；
+- `oss-worker`：Supabase Storage 防腐层、对象路径授权和签名 URL。
 
 ## 本地质量检查
 
@@ -26,6 +27,8 @@ Service Bindings，不连接真实 Cloudflare 或 Supabase。
 
 Cloudflare 的 DEV/PROD 环境、Supabase、Hyperdrive 和部署步骤见
 [Cloudflare 与 Supabase 环境](./docs/features/CLOUDFLARE.md)。
+对象存储的 Bucket、Secret、部署和 API 使用方式见
+[Supabase 对象存储](./docs/features/OSS.md)。
 
 常用环境命令：
 
@@ -54,7 +57,7 @@ make api
 
 ## Docker Compose
 
-安装 Docker Compose v2、OpenSSL 与 Go 后，可一次启动 PostgreSQL 和全部四个后端服务：
+安装 Docker Compose v2、OpenSSL 与 Go 后，可一次启动 PostgreSQL 和全部五个后端服务：
 
 ```bash
 make up
@@ -65,7 +68,7 @@ Gateway 默认监听 `http://localhost:8080`。完整拓扑、初始化和管理
 
 ## 安全边界
 
-- `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI 配置均关闭
+- `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI、OSS 配置均关闭
   `workers.dev` 与预览 URL，只允许通过 Service Binding 访问。
 - DEV/PROD Hyperdrive ID 初始为全零占位符，创建资源后写入对应 `.env`；`wrangler.jsonc`
   由模板和 `.env` 动态生成且不进入仓库，JWT 私钥也不进入仓库。

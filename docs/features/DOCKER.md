@@ -1,7 +1,7 @@
 # Docker Compose 部署
 
-Docker Compose 模式用于在一台机器上启动完整 Wayline 后端，不依赖 Cloudflare 或
-Supabase：
+Docker Compose 模式用于在一台机器上启动完整 Wayline 后端，不依赖 Cloudflare。User 与 Hub
+使用本地 PostgreSQL；调用对象存储业务接口时 OSS Worker 仍连接 Supabase Storage：
 
 ```text
 localhost:8080
@@ -9,10 +9,11 @@ localhost:8080
    Gateway
    ├── /user/* ──> User ──> PostgreSQL
    ├── /hub/*  ──> Hub  ──> PostgreSQL
-   └── /ai/*   ──> AI
+   ├── /ai/*   ──> AI
+   └── /oss/*  ──> OSS  ──> Supabase Storage
 ```
 
-Gateway 是唯一公开的应用容器；User、Hub、AI 只连接 Compose 私有网络。PostgreSQL
+Gateway 是唯一公开的应用容器；User、Hub、AI、OSS 只连接 Compose 私有网络。PostgreSQL
 只绑定宿主机回环地址，便于本地调试。
 
 ## 前置条件
@@ -33,13 +34,17 @@ make up
 1. 从 `.env.example` 创建被 Git 忽略的 `.env.compose`；
 2. 生成被 Git 忽略的本地 RS256 私钥 `secrets/jwt_private_key.pem`；
 3. 校验 Compose 模型；
-4. 构建包含四个 Node.js bundle 的共享镜像；
-5. 启动 PostgreSQL、User、Hub、AI、Gateway，并等待健康检查通过；
+4. 构建包含五个 Node.js bundle 的共享镜像；
+5. 启动 PostgreSQL、User、Hub、AI、OSS、Gateway，并等待健康检查通过；
 6. 使用 `golang-migrate` 执行 User 与 Hub 数据库 migration。
 
 可以先修改 `.env.compose` 中的端口、数据库密码、JWT contract 或超时参数。Compose
 通过 `env_file` 将这些配置直接加载到对应容器；`compose.yaml` 只覆盖容器内部服务地址、
 数据库连接串和密钥挂载路径等派生值。
+
+OSS Worker 的健康检查不会访问外部存储。需要在 Compose 中实际调用对象 API 时，还要在
+`.env.compose` 中填写 `OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY` 和 `OSS_BUCKET`；默认
+占位配置只能用于启动服务和运行本地健康检查。
 
 ## 数据库 migration
 
@@ -63,6 +68,7 @@ curl http://localhost:8080/healthz
 curl http://localhost:8080/user/healthz
 curl http://localhost:8080/hub/healthz
 curl http://localhost:8080/ai/healthz
+curl http://localhost:8080/oss/healthz
 curl http://localhost:8080/user/.well-known/jwks.json
 ```
 

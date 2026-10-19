@@ -89,6 +89,26 @@ services:
           "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
         ]
 
+  oss:
+    <<: *wayline-service
+    command: ["/app/oss.mjs"]
+    env_file: *env-files
+    environment:
+      OSS_SUPABASE_URL: ${OSS_SUPABASE_URL:-http://127.0.0.1:54321}
+      OSS_SUPABASE_SECRET_KEY: ${OSS_SUPABASE_SECRET_KEY:-local-development-only}
+      OSS_BUCKET: ${OSS_BUCKET:-wayline}
+      OSS_SIGNED_URL_TTL_SECONDS: ${OSS_SIGNED_URL_TTL_SECONDS:-3600}
+      OSS_MAX_SIGNED_URL_TTL_SECONDS: ${OSS_MAX_SIGNED_URL_TTL_SECONDS:-86400}
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+
   gateway:
     <<: *wayline-service
     build:
@@ -100,6 +120,7 @@ services:
       GATEWAY_USER_SERVICE_URL: http://user:8080
       GATEWAY_HUB_SERVICE_URL: http://hub:8080
       GATEWAY_AI_SERVICE_URL: http://ai:8080
+      GATEWAY_OSS_SERVICE_URL: http://oss:8080
       GATEWAY_VERSION: ${APP_VERSION}
     depends_on:
       user:
@@ -107,6 +128,8 @@ services:
       hub:
         condition: service_healthy
       ai:
+        condition: service_healthy
+      oss:
         condition: service_healthy
     healthcheck:
       <<: *healthcheck

@@ -10,6 +10,7 @@ function testEnv(userService: MockFetcher): GatewayBindings {
     GATEWAY_USER_SERVICE: userService,
     GATEWAY_HUB_SERVICE: new MockFetcher(() => new Response("hub")),
     GATEWAY_AI_SERVICE: new MockFetcher(() => new Response("ai")),
+    GATEWAY_OSS_SERVICE: new MockFetcher(() => new Response("oss")),
     GATEWAY_VERSION: "test",
   };
 }
@@ -74,6 +75,26 @@ describe("gateway worker", () => {
       testEnv(downstream),
     );
     expect(await response.json()).toEqual({ userId: null });
+  });
+
+  it("routes OSS requests through its service binding", async () => {
+    const oss = new MockFetcher((request) =>
+      Response.json({ path: new URL(request.url).pathname }),
+    );
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const env = {
+      ...testEnv(new MockFetcher(() => new Response("user"))),
+      GATEWAY_OSS_SERVICE: oss,
+    };
+
+    const response = await app.request(
+      "http://gateway/oss/api/v1/objects/metadata?path=a",
+      {},
+      env,
+    );
+
+    expect(await response.json()).toEqual({ path: "/api/v1/objects/metadata" });
+    expect(oss.requests).toHaveLength(1);
   });
 
   it("rejects root and unknown routes using the gateway error contract", async () => {

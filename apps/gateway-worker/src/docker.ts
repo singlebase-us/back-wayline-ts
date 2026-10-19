@@ -12,6 +12,7 @@ const bindings: GatewayBindings = {
   GATEWAY_USER_SERVICE: new HttpServiceBinding(requiredEnvironment("GATEWAY_USER_SERVICE_URL")),
   GATEWAY_HUB_SERVICE: new HttpServiceBinding(requiredEnvironment("GATEWAY_HUB_SERVICE_URL")),
   GATEWAY_AI_SERVICE: new HttpServiceBinding(requiredEnvironment("GATEWAY_AI_SERVICE_URL")),
+  GATEWAY_OSS_SERVICE: new HttpServiceBinding(requiredEnvironment("GATEWAY_OSS_SERVICE_URL")),
   GATEWAY_VERSION: environment("GATEWAY_VERSION", "dev"),
   GATEWAY_UPSTREAM_TIMEOUT_MS: String(integerEnvironment("GATEWAY_UPSTREAM_TIMEOUT_MS", 30_000)),
 };

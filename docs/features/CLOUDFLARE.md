@@ -9,7 +9,8 @@
 - `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和所有分环境配置的唯一输入源，不提交；
 - `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
 - `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
-- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`，不写入 `.env` 或 `wrangler.jsonc`；
+- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM` 与 `OSS_SUPABASE_SECRET_KEY`，均不写入
+  `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
 ## 命名规则
@@ -20,6 +21,7 @@
 - User：`USER_JWT_ISSUER`、`USER_DATABASE`、`USER_JWT_PRIVATE_KEY_PEM`；
 - Hub：`HUB_DATABASE`；
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
+- OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_BUCKET`。
 
 同一 JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
 `GATEWAY_JWT_ISSUER`。Cloudflare CLI、Supabase migration、PostgreSQL 和 Compose 等平台或
@@ -64,8 +66,9 @@ make cf-config
 
 `CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
 Cloudflare Secret 单独上传。生成脚本拒绝把名称包含 `PASSWORD`、`TOKEN`、`SECRET`、
-`PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的变量写入 `vars`；检测到泄露风险时会直接失败且
-不改写任何 Wrangler 文件。禁止直接编辑生成后的 `wrangler.jsonc`，所有环境变更都必须
+`PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的变量写入 `vars`。
+`<SERVICE>_REQUIRED_SECRETS` 声明的同名变量只会生成 Secret 名称，值不会进入 Wrangler 配置；
+其他敏感变量会令生成直接失败。禁止直接编辑生成后的 `wrangler.jsonc`，所有环境变更都必须
 回写对应 `.env` 后重新生成。
 
 ## 首次连接 DEV Supabase
@@ -203,19 +206,29 @@ make cloud-secret WAYLINE_CLOUD_ENV=dev
 
 Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code)。
 
-### 5. 部署
+### 5. 创建 Supabase Storage
 
-部署顺序固定为 User、Hub、AI、Gateway：
+人工创建 Private Bucket，并配置 OSS Worker Secret。完整步骤见
+[Supabase 对象存储](./OSS.md)。首次部署 OSS Worker：
+
+```bash
+make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev
+```
+
+### 6. 部署
+
+部署顺序固定为 User、Hub、AI、OSS、Gateway：
 
 ```bash
 make deploy dev
 ```
 
-首次部署时，先按上一节使用 `--secrets-file` 创建 User Worker，再执行 `make deploy dev` 完成
-全量部署。后续直接运行 `make deploy dev` 即可。
+首次部署时，先按上一节使用 `--secrets-file` 创建 User Worker，再使用
+`make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev` 创建 OSS Worker，最后执行 `make deploy dev`
+完成全量部署。后续直接运行 `make deploy dev` 即可。
 
 DEV Gateway 开启 `workers.dev`，首次部署后可直接使用 Wrangler 输出的 URL 测试。User、
-Hub、AI 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `workers.dev`，接入
+Hub、AI、OSS 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `workers.dev`，接入
 正式 Custom Domain 后再发布：
 
 ```bash

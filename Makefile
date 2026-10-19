@@ -1,4 +1,4 @@
-.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-gateway cloud-deploy
+.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai api-oss docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-key cloud-secret cloud-secret-oss cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-oss cloud-deploy-oss-first cloud-deploy-gateway cloud-deploy
 
 PNPM ?= pnpm
 DOCKER ?= docker
@@ -16,10 +16,11 @@ MIGRATE ?= $(TOOLS_DIR)/migrate
 WRANGLER_TEMPLATE := wrangler.template.jsonc
 WRANGLER_ENV_FILES := $(wildcard .env.*)
 AI_WRANGLER_CONFIG := apps/ai-worker/wrangler.jsonc
+OSS_WRANGLER_CONFIG := apps/oss-worker/wrangler.jsonc
 GATEWAY_WRANGLER_CONFIG := apps/gateway-worker/wrangler.jsonc
 HUB_WRANGLER_CONFIG := apps/hub-worker/wrangler.jsonc
 USER_WRANGLER_CONFIG := apps/user-worker/wrangler.jsonc
-WRANGLER_CONFIGS := $(AI_WRANGLER_CONFIG) $(GATEWAY_WRANGLER_CONFIG) $(HUB_WRANGLER_CONFIG) $(USER_WRANGLER_CONFIG)
+WRANGLER_CONFIGS := $(AI_WRANGLER_CONFIG) $(GATEWAY_WRANGLER_CONFIG) $(HUB_WRANGLER_CONFIG) $(OSS_WRANGLER_CONFIG) $(USER_WRANGLER_CONFIG)
 
 ifeq ($(firstword $(MAKECMDGOALS)),db-migrate)
 MIGRATION_FOLDER_GOALS := $(patsubst migrations/%/,%,$(wildcard migrations/*/))
@@ -42,7 +43,7 @@ help:
 		'make api-check       Fail when generated OpenAPI files are stale' \
 		'make api-user        Generate OpenAPI files for one service' \
 		'make docker-build    Build the shared Docker image' \
-		'make up              Build and start PostgreSQL plus all four services' \
+		'make up              Build and start PostgreSQL plus all five services' \
 		'make down            Stop the Compose stack' \
 		'make restart         Restart the Compose stack' \
 		'make ps              Show Compose service status' \
@@ -57,6 +58,9 @@ help:
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
 		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload the User Worker JWT secret'
+	@printf '%s\n' \
+		'make cloud-secret-oss WAYLINE_CLOUD_ENV=dev       Upload the OSS Supabase secret key' \
+		'make cloud-deploy-oss-first WAYLINE_CLOUD_ENV=dev First deploy OSS with its secret'
 
 install:
 	$(PNPM) install
@@ -99,6 +103,9 @@ api-hub:
 
 api-ai:
 	$(PNPM) api:generate -- --service ai
+
+api-oss:
+	$(PNPM) api:generate -- --service oss
 
 env:
 	@test -f "$(ENV_FILE)" || { cp "$(ENV_EXAMPLE)" "$(ENV_FILE)"; printf '%s\n' "created $(ENV_FILE)"; }
@@ -178,6 +185,9 @@ cloud-secret: cf-config
 	@test -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" || { printf '%s\n' "missing $(USER_CLOUD_JWT_PRIVATE_KEY_FILE); run make cloud-key first"; exit 1; }
 	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
 
+cloud-secret-oss: cf-config
+	node --import tsx scripts/put-wrangler-secret.ts oss OSS_SUPABASE_SECRET_KEY $(WAYLINE_CLOUD_ENV)
+
 cloud-deploy-user: $(USER_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
@@ -187,6 +197,12 @@ cloud-deploy-hub: $(HUB_WRANGLER_CONFIG)
 cloud-deploy-ai: $(AI_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/ai-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
+cloud-deploy-oss: $(OSS_WRANGLER_CONFIG)
+	$(CLOUD_WRANGLER) deploy --config apps/oss-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+
+cloud-deploy-oss-first: $(OSS_WRANGLER_CONFIG)
+	node --import tsx scripts/deploy-worker-with-env-secrets.ts oss $(WAYLINE_CLOUD_ENV) OSS_SUPABASE_SECRET_KEY
+
 cloud-deploy-gateway: $(GATEWAY_WRANGLER_CONFIG)
 	$(CLOUD_WRANGLER) deploy --config apps/gateway-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
 
@@ -194,4 +210,5 @@ cloud-deploy:
 	$(MAKE) cloud-deploy-user WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-hub WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-ai WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
+	$(MAKE) cloud-deploy-oss WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-gateway WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
