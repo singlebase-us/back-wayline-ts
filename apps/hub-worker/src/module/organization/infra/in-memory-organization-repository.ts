@@ -12,6 +12,15 @@ export class InMemoryOrganizationRepository implements OrganizationRepository {
 
   async createOrganization(organization: Organization): Promise<void> {
     this.state.organizations.push(structuredClone(organization));
+    this.state.taskGroups.push({
+      id: crypto.randomUUID(),
+      organizationId: organization.id,
+      name: null,
+      isDefault: true,
+      isDeleted: false,
+      createdAt: organization.createdAt,
+      updatedAt: organization.createdAt,
+    });
   }
 
   async createMembership(membership: OrganizationMembership): Promise<void> {
@@ -58,12 +67,7 @@ export class InMemoryOrganizationRepository implements OrganizationRepository {
             beforeCursor(candidate, query.cursor),
         );
         return organization
-          ? [
-              {
-                organization: structuredClone(organization),
-                role: membership.role,
-              },
-            ]
+          ? [{ organization: structuredClone(organization), role: membership.role }]
           : [];
       })
       .sort((left, right) => comparePage(left.organization, right.organization))

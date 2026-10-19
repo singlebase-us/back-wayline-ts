@@ -1,8 +1,14 @@
 import { ActorType } from "@wayline/common/identity";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AuditEvent } from "../../audit/domain/audit-event";
+import type {
+  DeliveryRequest,
+  DeliveryRequestRevision,
+} from "../../delivery-request/domain/delivery-request";
 import type { DeveloperProfile } from "../../developer-profile/domain/developer-profile";
 import type { Organization, OrganizationMembership } from "../../organization/domain/organization";
+import { planGraphMutation } from "../../task-graph/domain/graph";
+import type { GraphMutationRecord } from "../../task-graph/domain/task-graph";
 import type { HubTransaction } from "../app/transaction";
 
 export type HubTransactionFactory = () => HubTransaction | Promise<HubTransaction>;
@@ -15,6 +21,9 @@ const ids = {
   membership: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   profile: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   audit: "10000000-0000-4000-8000-000000000005",
+  deliveryRequest: "10000000-0000-4000-8000-000000000006",
+  deliveryRequestRevision: "10000000-0000-4000-8000-000000000007",
+  graphMutation: "10000000-0000-4000-8000-000000000008",
 } as const;
 
 const createdAt = new Date("2026-01-02T03:04:05.000Z");
@@ -101,6 +110,41 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
         expect(await developerProfiles.list({ limit: 10 })).toHaveLength(1);
       });
     });
+
+    it("persists an initial Delivery Request graph", async () => {
+      await transaction.run(async ({ organizations, deliveryRequests, taskGraphs }) => {
+        await organizations.createOrganization(organization(ids.organizationA));
+        await organizations.createMembership(membership(ids.organizationA));
+        const defaultGroup = (await deliveryRequests.listGroups(ids.organizationA))[0];
+        expect(defaultGroup).toMatchObject({ isDefault: true, name: null });
+        if (!defaultGroup) throw new Error("default task group was not created");
+
+        const request = deliveryRequest(defaultGroup.id);
+        await deliveryRequests.createDeliveryRequest(request, initialRevision(request));
+
+        const mutation = initialGraphMutation();
+        const plan = planGraphMutation([], [], mutation.requestPayload, {
+          node: sequence("n_NODE"),
+          edge: sequence("e_EDGE"),
+        });
+        await taskGraphs.persistMutation({
+          plan,
+          currentNodes: [],
+          mutation: mutation.record(plan.createdRefs),
+          resultingRevision: 1,
+          updatedAt: later(1),
+        });
+
+        const graph = await taskGraphs.loadGraph(request.id);
+        expect(graph?.request.graphRevision).toBe(1);
+        expect(graph?.nodes).toHaveLength(2);
+        expect(graph?.edges).toHaveLength(1);
+        expect(await taskGraphs.findMutation(ids.graphMutation)).toMatchObject({
+          deliveryRequestId: request.id,
+          resultingRevision: 1,
+        });
+      });
+    });
   });
 }
 
@@ -139,6 +183,110 @@ function profile(): DeveloperProfile {
     isDeleted: false,
     createdAt,
     updatedAt: createdAt,
+  };
+}
+
+function deliveryRequest(taskGroupId: string): DeliveryRequest {
+  return {
+    id: ids.deliveryRequest,
+    organizationId: ids.organizationA,
+    taskGroupId,
+    title: "Authentication",
+    description: "Add login",
+    status: "pending_analysis",
+    currentRevisionNumber: 1,
+    graphRevision: 0,
+    userId: ids.owner,
+    isDeleted: false,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+function initialRevision(request: DeliveryRequest): DeliveryRequestRevision {
+  return {
+    id: ids.deliveryRequestRevision,
+    deliveryRequestId: request.id,
+    revisionNumber: 1,
+    title: request.title,
+    description: request.description,
+    changeSummary: null,
+    userId: request.userId,
+    isDeleted: false,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+function initialGraphMutation(): {
+  requestPayload: Parameters<typeof planGraphMutation>[2];
+  record: (createdRefs: ReturnType<typeof planGraphMutation>["createdRefs"]) => GraphMutationRecord;
+} {
+  const requestPayload: Parameters<typeof planGraphMutation>[2] = {
+    base_revision: 0,
+    operations: [
+      {
+        op_id: "create_task",
+        op: "create_node",
+        local_ref: "$node_task",
+        node_type: "task",
+        attributes: {
+          title: "Implement authentication",
+          status: "not_started",
+          priority: "medium",
+          assignee_developer_profile_id: null,
+          planned_start_at: null,
+          estimated_minutes: null,
+          estimate_source: null,
+        },
+      },
+      {
+        op_id: "create_summary",
+        op: "create_node",
+        local_ref: "$node_summary",
+        node_type: "summary",
+        attributes: { title: "Delivered" },
+      },
+      {
+        op_id: "connect_summary",
+        op: "create_edge",
+        local_ref: "$edge_summary",
+        source_ref: "$node_task",
+        target_ref: "$node_summary",
+        attributes: {},
+      },
+    ],
+  };
+  return {
+    requestPayload,
+    record(createdRefs): GraphMutationRecord {
+      return {
+        id: ids.graphMutation,
+        deliveryRequestId: ids.deliveryRequest,
+        baseRevision: 0,
+        resultingRevision: 1,
+        summary: "Create initial graph",
+        requestPayload: { ...requestPayload },
+        resultPayload: {
+          mutation_id: ids.graphMutation,
+          graph_id: ids.deliveryRequest,
+          previous_revision: 0,
+          revision: 1,
+          created_refs: createdRefs,
+        },
+        actorType: "admin",
+        actorId: ids.owner,
+        createdAt,
+      };
+    },
+  };
+}
+
+function sequence(prefix: string): () => string {
+  let value = 0;
+  return function next(): string {
+    value += 1;
+    return `${prefix}${String(value).padStart(2, "0")}`;
   };
 }
 

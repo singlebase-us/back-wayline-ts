@@ -8,10 +8,18 @@ import { createDeveloperProfileRouter } from "../../module/developer-profile/con
 import type { AvatarStorage } from "../../module/developer-profile/domain/avatar-storage";
 import { OssAvatarStorage } from "../../module/developer-profile/infra/oss-avatar-storage";
 import { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
+import { createAdminDeliveryRequestRouter } from "../../module/delivery-request/controller/admin-delivery-request-router";
+import { createDeliveryRequestRouter } from "../../module/delivery-request/controller/delivery-request-router";
+import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import { createAdminOrganizationRouter } from "../../module/organization/controller/admin-organization-router";
 import { createOrganizationRouter } from "../../module/organization/controller/organization-router";
 import { OrganizationService } from "../../module/organization/service/organization-service";
+import { createAdminTaskGraphRouter } from "../../module/task-graph/controller/admin-task-graph-router";
+import { createTaskGraphRouter } from "../../module/task-graph/controller/task-graph-router";
+import { GraphMutationService } from "../../module/task-graph/service/graph-mutation-service";
+import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
+import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
 import { PostgresClient } from "../database/postgres-client";
 import { PostgresHubTransaction } from "../database/postgres-hub-transaction";
@@ -37,11 +45,19 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
     dependencies.transaction,
     dependencies.avatarStorage,
   );
+  const deliveryRequestService = new DeliveryRequestService(dependencies.transaction);
+  const graphMutationService = new GraphMutationService(dependencies.transaction);
+  const taskDiscussionService = new TaskDiscussionService(dependencies.transaction);
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
   app.route("/", createOrganizationRouter(organizationService));
   app.route("/", createAdminOrganizationRouter(organizationService));
   app.route("/", createDeveloperProfileRouter(developerProfileService));
   app.route("/", createAdminDeveloperProfileRouter(developerProfileService));
+  app.route("/", createDeliveryRequestRouter(deliveryRequestService));
+  app.route("/", createAdminDeliveryRequestRouter(deliveryRequestService));
+  app.route("/", createTaskGraphRouter(graphMutationService));
+  app.route("/", createAdminTaskGraphRouter(graphMutationService));
+  app.route("/", createTaskDiscussionRouter(taskDiscussionService));
   return app;
 }
 

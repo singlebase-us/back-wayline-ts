@@ -1,6 +1,11 @@
 import type { AuditRepository } from "../../audit/domain/repository";
+import type { DeliveryRequestRepository } from "../../delivery-request/domain/repository";
+import type { DeveloperEligibility } from "../../developer-profile/domain/eligibility";
 import type { DeveloperProfileRepository } from "../../developer-profile/domain/repository";
+import type { OrganizationAccessPolicy } from "../../organization/domain/access";
 import type { OrganizationRepository } from "../../organization/domain/repository";
+import type { GraphMutationStore } from "../../task-graph/domain/store";
+import type { TaskDiscussionStore } from "../../task-discussion/domain/store";
 
 interface Transaction<Repositories> {
   run<T>(operation: (repositories: Repositories) => Promise<T>): Promise<T>;
@@ -18,8 +23,31 @@ export interface DeveloperProfileRepositories extends AuditedRepositories {
   developerProfiles: DeveloperProfileRepository;
 }
 
-export type HubRepositories = OrganizationRepositories & DeveloperProfileRepositories;
+export interface DeliveryRequestRepositories extends AuditedRepositories {
+  organizationAccess: OrganizationAccessPolicy;
+  deliveryRequests: DeliveryRequestRepository;
+}
+
+export interface TaskGraphRepositories extends AuditedRepositories {
+  organizationAccess: OrganizationAccessPolicy;
+  developerEligibility: DeveloperEligibility;
+  taskGraphs: GraphMutationStore;
+}
+
+export interface TaskDiscussionRepositories extends AuditedRepositories {
+  organizationAccess: OrganizationAccessPolicy;
+  taskDiscussions: TaskDiscussionStore;
+}
+
+export type HubRepositories = OrganizationRepositories &
+  DeveloperProfileRepositories &
+  DeliveryRequestRepositories &
+  TaskGraphRepositories &
+  TaskDiscussionRepositories;
 
 export type OrganizationTransaction = Transaction<OrganizationRepositories>;
 export type DeveloperProfileTransaction = Transaction<DeveloperProfileRepositories>;
+export type DeliveryRequestTransaction = Transaction<DeliveryRequestRepositories>;
+export type TaskGraphTransaction = Transaction<TaskGraphRepositories>;
+export type TaskDiscussionTransaction = Transaction<TaskDiscussionRepositories>;
 export type HubTransaction = Transaction<HubRepositories>;

@@ -1,6 +1,11 @@
 import { PostgresAuditRepository } from "../../module/audit/infra/postgres-audit-repository";
+import { PostgresDeliveryRequestRepository } from "../../module/delivery-request/infra/postgres-delivery-request-repository";
 import { PostgresDeveloperProfileRepository } from "../../module/developer-profile/infra/postgres-developer-profile-repository";
+import { PostgresDeveloperEligibility } from "../../module/developer-profile/infra/postgres-developer-eligibility";
+import { PostgresOrganizationAccess } from "../../module/organization/infra/postgres-organization-access";
 import { PostgresOrganizationRepository } from "../../module/organization/infra/postgres-organization-repository";
+import { PostgresGraphMutationStore } from "../../module/task-graph/infra/postgres-graph-mutation-store";
+import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
 import type { HubRepositories, HubTransaction } from "../../module/shared/app/transaction";
 import type { PostgresClient, PostgresDatabase, PostgresDatabaseProvider } from "./postgres-client";
 
@@ -13,6 +18,11 @@ export class PostgresHubTransaction implements HubTransaction {
       return await operation({
         organizations: new PostgresOrganizationRepository(provider),
         developerProfiles: new PostgresDeveloperProfileRepository(provider),
+        organizationAccess: new PostgresOrganizationAccess(provider),
+        developerEligibility: new PostgresDeveloperEligibility(provider),
+        taskGraphs: new PostgresGraphMutationStore(provider),
+        deliveryRequests: new PostgresDeliveryRequestRepository(provider),
+        taskDiscussions: new PostgresTaskDiscussionStore(provider),
         audits: new PostgresAuditRepository(provider),
       });
     });
