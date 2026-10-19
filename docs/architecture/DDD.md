@@ -88,6 +88,8 @@ ESLint 会检查最关键的 domain、app 和 service 反向依赖。测试跟�
 ## 数据库边界
 
 - `platform/database` 管理 `pg` 连接，并向 infra 提供 Drizzle database。
+- 事务 adapter 可以组装全部 Repository，但每个业务 module 的事务 interface 只暴露该 module
+  与其原子用例所需的 Repository，避免无关持久化能力穿透 seam。
 - `module/*/domain` 将 Drizzle table schema 作为领域数据契约，与对应 Entity/Value 合并维护。
 - `module/*/infra` 实现 domain Repository port，并引用 domain 导出的 table schema。
 - Drizzle schema 只描述运行时查询所需的类型映射，不负责数据库迁移。

@@ -1,6 +1,6 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import { paginateByCursor } from "../../shared/app/pagination";
-import type { HubTransaction } from "../../shared/app/transaction";
+import type { DeveloperProfileTransaction } from "../../shared/app/transaction";
 import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -14,7 +14,7 @@ import { developerProfileErrors } from "../domain/error";
 
 export class DeveloperProfileService {
   constructor(
-    private readonly transaction: HubTransaction,
+    private readonly transaction: DeveloperProfileTransaction,
     private readonly now: () => Date = () => new Date(),
   ) {}
 

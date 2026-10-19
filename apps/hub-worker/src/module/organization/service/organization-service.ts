@@ -1,6 +1,6 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import { paginateByCursor } from "../../shared/app/pagination";
-import type { HubTransaction } from "../../shared/app/transaction";
+import type { OrganizationTransaction } from "../../shared/app/transaction";
 import type { ActorContext } from "../../shared/domain/actor";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -20,7 +20,7 @@ import type {
 
 export class OrganizationService {
   constructor(
-    private readonly transaction: HubTransaction,
+    private readonly transaction: OrganizationTransaction,
     private readonly now: () => Date = () => new Date(),
   ) {}
 

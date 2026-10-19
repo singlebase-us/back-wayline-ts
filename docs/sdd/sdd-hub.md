@@ -2,7 +2,7 @@
 
 > 状态：MVP 已完成
 >
-> 版本：0.11
+> 版本：0.12
 >
 > 最后更新：2026-10-19
 >
@@ -643,3 +643,11 @@ H6 开始前至少要先确认并写入本文或独立附录：
 - 清除 Organization、Developer Profile 与 Health Router 中重复的传输机制实现；
 - Zod 统一升级到 4.6.7，解决跨 package Schema 类型不一致，OpenAPI 与 HTTP 行为保持不变；
 - 文档版本更新为 0.11，任务图系统仍未开始开发。
+
+### 2026-10-19 / 事务能力收窄
+
+- PostgreSQL 与 in-memory 事务 adapter 继续组装 Hub 的完整 Repository 集合并保持原子性；
+- Organization 用例的事务 interface 只暴露 Organization 与 Audit Repository；
+- Developer Profile 用例的事务 interface 只暴露 Developer Profile 与 Audit Repository；
+- 新增业务 module 仍在 adapter 内集中组装，但不会扩大已有用例可见的持久化能力；
+- 文档版本更新为 0.12，任务图系统仍未开始开发。
