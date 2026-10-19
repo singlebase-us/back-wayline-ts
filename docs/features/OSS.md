@@ -89,9 +89,14 @@ X-Internal-API-Key: <oss-internal-api-key>
 
 {
   "business_code": "avatar",
-  "filename": "profile.png"
+  "filename": "profile.png",
+  "object_name": "alice-1bc29b36f623ba82aaf6724fd3b16718"
 }
 ```
+
+`object_name` 是仅供可信业务服务使用的可选确定性对象名。提供时，OSS path 为
+`<business_code>/<object_name>`；省略时 OSS 继续生成 `<business_code>/<UUID>-<安全文件名>`。
+OSS 会拒绝包含 `/`、`\\` 或控制字符的对象名，业务服务负责对象名的业务唯一性。
 
 业务服务验证用户权限后调用该接口，并把响应中的 `object.path`、`upload_url`、`token` 和固定
 的 `PUT` 方法返回给客户端。客户端直接上传：
@@ -107,7 +112,8 @@ await fetch(data.upload_url, {
 });
 ```
 
-同一路径默认不允许覆盖；更新图片时应创建一个新路径，再更新业务表中的引用。
+同一路径默认不允许覆盖；更新图片时应创建一个新路径，再更新业务表中的引用。User 头像使用
+用户隔离的业务目录和 `<用户名>-<原始文件名 MD5>` 对象名。
 
 ### 其他接口
 

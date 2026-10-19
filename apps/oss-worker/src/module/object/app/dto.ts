@@ -10,8 +10,16 @@ export const createUploadRequestSchema = z
   .object({
     business_code: businessCodeSchema,
     filename: z.string().min(1).max(255).meta({ example: "avatar.png" }),
+    object_name: z
+      .string()
+      .min(1)
+      .max(255)
+      .optional()
+      .meta({ example: "alice-1bc29b36f623ba82aaf6724fd3b16718" }),
   })
-  .transform(({ business_code, filename }) => ({ businessCode: business_code, filename }))
+  .transform(({ business_code: businessCode, filename, object_name: objectName }) =>
+    objectName === undefined ? { businessCode, filename } : { businessCode, filename, objectName },
+  )
   .meta({ id: "CreateUploadRequest" });
 
 export const createDownloadRequestSchema = z

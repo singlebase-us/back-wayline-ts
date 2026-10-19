@@ -6,7 +6,7 @@ import type {
   UploadResponse,
 } from "../app/dto";
 import { ObjectNotFoundError, ossErrors } from "../domain/error";
-import { createObjectPath, safeFilename } from "../domain/object-key";
+import { createObjectPath, safeFilename, safeObjectName } from "../domain/object-key";
 import type { ObjectStorage } from "../domain/object-storage";
 
 export class ObjectService {
@@ -22,13 +22,14 @@ export class ObjectService {
   async createUpload(request: CreateUploadRequest): Promise<UploadResponse> {
     const filename = safeFilename(request.filename);
     if (!filename) throw ossErrors.invalidInput;
+    const objectName = safeObjectName(request.objectName ?? `${this.id()}-${filename}`);
+    if (!objectName) throw ossErrors.invalidInput;
     const object = {
       bucket: this.bucket,
       filename,
       path: createObjectPath({
         businessCode: request.businessCode,
-        filename,
-        objectId: this.id(),
+        objectName,
       }),
     };
     try {

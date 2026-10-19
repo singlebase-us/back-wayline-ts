@@ -65,6 +65,21 @@ describe("object service", () => {
     });
   });
 
+  it("uses an explicit object name without adding an object ID", async () => {
+    const { service } = fixture();
+    await expect(
+      service.createUpload({
+        businessCode: "avatar-user",
+        filename: "头像.png",
+        objectName: "Alice-d41d8cd98f00b204e9800998ecf8427e",
+      }),
+    ).resolves.toMatchObject({
+      object: {
+        path: "avatar-user/Alice-d41d8cd98f00b204e9800998ecf8427e",
+      },
+    });
+  });
+
   it("clamps signed download TTL to the configured maximum", async () => {
     const { service } = fixture();
     const path = "avatar/object-id-profile.png";

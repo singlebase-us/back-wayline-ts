@@ -105,6 +105,11 @@ components:
           minLength: 1
           maxLength: 255
           example: avatar.png
+        object_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: alice-1bc29b36f623ba82aaf6724fd3b16718
       required:
         - business_code
         - filename

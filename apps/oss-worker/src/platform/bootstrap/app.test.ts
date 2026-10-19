@@ -86,6 +86,24 @@ describe("oss worker", () => {
     });
   });
 
+  it("preserves an internal service supplied object name", async () => {
+    const objectName = "Alice-d41d8cd98f00b204e9800998ecf8427e";
+    const response = await fixture().app.request("http://oss/api/v1/objects/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
+      body: JSON.stringify({
+        business_code: "avatar-user",
+        filename: "avatar.png",
+        object_name: objectName,
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      data: { object: { path: `avatar-user/${objectName}` } },
+    });
+  });
+
   it("creates signed downloads without identity or API key headers", async () => {
     const response = await fixture().app.request("http://oss/api/v1/objects/download-url", {
       method: "POST",
