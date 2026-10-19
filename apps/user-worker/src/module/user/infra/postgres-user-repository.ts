@@ -1,8 +1,9 @@
+import { ActorType } from "@wayline/common/identity";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
-import { createUserTables, type ActorType, type User } from "../domain/user";
+import { createUserTables, type User } from "../domain/user";
 
 type UserTable = ReturnType<typeof createUserTables>["hubUser"];
 export class PostgresUserRepository implements UserRepository {
@@ -40,7 +41,7 @@ export class PostgresUserRepository implements UserRepository {
   }
 
   async recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void> {
-    const table = actorType === "admin" ? this.tables.adminUser : this.tables.hubUser;
+    const table = actorType === ActorType.AdminUser ? this.tables.adminUser : this.tables.hubUser;
     await this.database.withDatabase(async (database) => {
       await database
         .update(table)

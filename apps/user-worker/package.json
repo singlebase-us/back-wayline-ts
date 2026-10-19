@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "latest",
-    "@wayline/contracts": "workspace:*",
+    "@wayline/common": "workspace:*",
     "@wayline/node-runtime": "workspace:*",
     "@wayline/platform": "workspace:*",
     "bcryptjs": "latest",

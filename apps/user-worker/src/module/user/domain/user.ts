@@ -1,6 +1,5 @@
 import { boolean, inet, pgSchema, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 
-export type ActorType = "user" | "admin";
 export type UserStatus = "active" | "disabled";
 
 export function createUserTables(schemaName = "user") {

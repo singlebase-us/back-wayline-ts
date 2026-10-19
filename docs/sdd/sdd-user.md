@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U10 已完成
+> 状态：MVP U11 已完成
 >
-> 版本：0.10
+> 版本：0.11
 >
 > 最后更新：2026-10-19
 >
@@ -97,6 +97,8 @@ JWT 中的 `actor_type` 只有：
 - `admin`：Admin User。
 
 Actor Type 是身份种类，不是 Organization Role。
+代码统一使用 `@wayline/common/identity` 的 `ActorType.HubUser` 与 `ActorType.AdminUser`，不得以
+裸字符串表达身份种类。
 
 ## 5. API 契约
 
@@ -151,6 +153,7 @@ Actor Type 是身份种类，不是 Organization Role。
 | `410003` | 401     | 邮箱或密码错误             |
 | `410004` | 403     | 用户已禁用                 |
 | `410005` | 401     | 缺少或无法识别可信身份     |
+| `410006` | 403     | 身份类型错误或身份头冲突   |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
@@ -177,9 +180,9 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 6.3 创建 Admin User
 
-1. 从可信 `X-Admin-ID` 读取调用者 ID；
+1. 通过 `@wayline/common/identity` 解析可信身份头，并要求 Actor Type 为 Admin User；
 2. 在 Admin User 存储中按 ID 查找调用者；
-3. 不存在或身份头不合法时返回 `410005`；
+3. 身份缺失、ID 畸形或账号不存在时返回 `410005`，身份类型错误或双身份头返回 `410006`；
 4. 调用者为 disabled 时返回 `410004`；
 5. 校验并规范化新管理员的用户名、邮箱和密码；
 6. 使用 bcrypt 生成密码哈希并创建 active Admin User；
@@ -273,6 +276,7 @@ apps/user-worker/
 - 不存在 Admin 公开注册 API；
 - 只有 active Admin User 可以创建新的 Admin User；
 - `X-Admin-ID` 不能代替 `X-User-ID` 访问 Hub User 本人接口；
+- 同时存在 `X-User-ID` 与 `X-Admin-ID` 时拒绝请求；
 - 重复邮箱、错误密码、禁用身份和非法输入；
 - JWT 可由自身 JWKS 验证，且 issuer/audience/actor type 正确；
 - Drizzle Schema 与 migration 的表和关键列一致；
@@ -398,3 +402,11 @@ apps/user-worker/
 - Presenter 返回值继续由 Zod 响应类型约束，密码、状态、软删除和登录审计字段不会进入响应；
 - 新增 Presenter interface 测试，OpenAPI 与 HTTP 行为保持不变；
 - 文档版本更新为 0.10。
+
+### 2026-10-19 / U11
+
+- User 删除本地重复的 Actor Type，以 common enum 统一 JWT、可信身份头与 Repository 登录记录；
+- Router 通过 `@wayline/common/identity` 解析、规范化并验证可信身份头；
+- `getHubUser` 与 Admin 校验继续负责账号存在性和 active 状态，不再承担 Header 解析；
+- 错误身份类型或双身份头统一返回 `410006 / 403`，缺失或畸形 ID 继续返回 `410005 / 401`；
+- 文档版本更新为 0.11。

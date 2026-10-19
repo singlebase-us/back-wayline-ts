@@ -1,4 +1,5 @@
-import type { ActorType, User } from "./user";
+import type { ActorType } from "@wayline/common/identity";
+import type { User } from "./user";
 
 export interface UserRepository {
   createHubUser(user: User): Promise<void>;

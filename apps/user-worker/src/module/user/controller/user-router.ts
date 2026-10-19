@@ -1,5 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { internalHeaders } from "@wayline/contracts";
+import {
+  type ActorContext,
+  ActorType,
+  resolveTrustedActor,
+  TrustedActorFailure,
+} from "@wayline/common/identity";
 import {
   createErrorResponseSchema,
   jsonBody,
@@ -111,13 +116,13 @@ export function createUserRouter(dependencies: {
       responses: {
         201: jsonResponse("创建成功", userSuccessSchema),
         401: jsonResponse("未认证", errorSchema),
-        403: jsonResponse("管理员已禁用", errorSchema),
+        403: jsonResponse("身份类型无权访问或管理员已禁用", errorSchema),
         409: jsonResponse("邮箱已存在", errorSchema),
       },
     }),
     async (c) => {
       const data = await dependencies.service.createAdminUserByAdmin(
-        c.req.header(internalHeaders.adminId) ?? "",
+        actorFromRequest(c.req.raw, ActorType.AdminUser).id,
         c.req.valid("json"),
       );
       return c.json(successBody(presentUser(data)), 201);
@@ -134,17 +139,29 @@ export function createUserRouter(dependencies: {
       responses: {
         200: jsonResponse("当前用户", userSuccessSchema),
         401: jsonResponse("未认证", errorSchema),
-        403: jsonResponse("用户已禁用", errorSchema),
+        403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
       },
     }),
     async (c) => {
       const data = await dependencies.service.getHubUser(
-        c.req.header(internalHeaders.userId) ?? "",
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
       );
       return c.json(successBody(presentUser(data)), 200);
     },
   );
   return router;
+}
+
+function actorFromRequest(request: Request, expectedType: ActorType): ActorContext {
+  const result = resolveTrustedActor(request.headers, expectedType);
+  if (result.success) return result.actor;
+  if (
+    result.failure === TrustedActorFailure.ConflictingHeaders ||
+    result.failure === TrustedActorFailure.UnexpectedType
+  ) {
+    throw userErrors.actorForbidden;
+  }
+  throw userErrors.unauthorized;
 }
 
 function loginResponses() {

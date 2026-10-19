@@ -1,7 +1,7 @@
+import type { ActorType } from "@wayline/common/identity";
 import { exportJWK, importPKCS8, SignJWT } from "jose";
 import type { JsonWebKey, JwksProvider } from "../app/dto";
 import type { TokenIssuer } from "../domain/token-issuer";
-import type { ActorType } from "../domain/user";
 
 export class RsaTokenIssuer implements TokenIssuer, JwksProvider {
   readonly key: Promise<CryptoKey>;

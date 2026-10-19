@@ -1,6 +1,7 @@
+import { ActorType } from "@wayline/common/identity";
 import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
-import type { ActorType, User } from "../domain/user";
+import type { User } from "../domain/user";
 
 export class InMemoryUserRepository implements UserRepository {
   readonly hubUsers = new Map<string, User>();
@@ -33,7 +34,7 @@ export class InMemoryUserRepository implements UserRepository {
   }
 
   async recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void> {
-    const users = actorType === "admin" ? this.adminUsers : this.hubUsers;
+    const users = actorType === ActorType.AdminUser ? this.adminUsers : this.hubUsers;
     const user = [...users.values()].find(
       (candidate) => candidate.id === id && !candidate.isDeleted,
     );

@@ -1,8 +1,9 @@
+import { ActorType } from "@wayline/common/identity";
 import { describe, expect, it } from "vitest";
 import type { JwksProvider } from "../../module/user/app/dto";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { TokenIssuer } from "../../module/user/domain/token-issuer";
-import type { ActorType, User } from "../../module/user/domain/user";
+import type { User } from "../../module/user/domain/user";
 import { InMemoryUserRepository } from "../../module/user/infra/in-memory-user-repository";
 import { PasswordValidator } from "../../module/user/infra/password-validator";
 import { UserService } from "../../module/user/service/user-service";
@@ -87,7 +88,7 @@ describe("user worker", () => {
         user: { username: "Alice", email: "alice@example.com" },
       },
     });
-    expect(tokens.lastActor).toBe("user");
+    expect(tokens.lastActor).toBe(ActorType.HubUser);
     await expect(repository.findHubUserByEmail("alice@example.com")).resolves.toMatchObject({
       lastLoginIp: "203.0.113.8",
     });
@@ -104,7 +105,7 @@ describe("user worker", () => {
       body: JSON.stringify({ email: "same@example.com", password: "admin-password" }),
     });
     expect(response.status).toBe(200);
-    expect(tokens.lastActor).toBe("admin");
+    expect(tokens.lastActor).toBe(ActorType.AdminUser);
     expect(await response.json()).toMatchObject({ data: { user: { username: "Admin" } } });
 
     const hubLoginWithAdminPassword = await app.request("http://user/api/v1/user/login", {
@@ -167,7 +168,7 @@ describe("user worker", () => {
       }),
     });
     expect(login.status).toBe(200);
-    expect(tokens.lastActor).toBe("admin");
+    expect(tokens.lastActor).toBe(ActorType.AdminUser);
   });
 
   it("rejects non-Admin callers when creating an Admin", async () => {
@@ -200,12 +201,13 @@ describe("user worker", () => {
     });
 
     expect(anonymous.status).toBe(401);
-    expect(hubUser.status).toBe(401);
+    expect(hubUser.status).toBe(403);
     expect(hubUserIdInAdminHeader.status).toBe(401);
     expect(await anonymous.json()).toEqual({
       code: 410005,
       message: "authentication required",
     });
+    expect(await hubUser.json()).toEqual({ code: 410006, message: "forbidden" });
   });
 
   it("rejects a disabled Admin when creating an Admin", async () => {
@@ -246,14 +248,24 @@ describe("user worker", () => {
     });
   });
 
-  it("does not accept an Admin identity as a Hub User identity", async () => {
+  it("rejects unexpected or conflicting trusted actor headers", async () => {
     const { app } = fixture();
-    const response = await app.request("http://user/api/v1/user/me", {
+    const unexpected = await app.request("http://user/api/v1/user/me", {
       headers: { "X-Admin-ID": knownId },
     });
+    const conflicting = await app.request("http://user/api/v1/user/me", {
+      headers: { "X-User-ID": knownId, "X-Admin-ID": knownId },
+    });
+    const invalidId = await app.request("http://user/api/v1/user/me", {
+      headers: { "X-User-ID": "not-a-uuid" },
+    });
 
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    expect(unexpected.status).toBe(403);
+    expect(conflicting.status).toBe(403);
+    expect(invalidId.status).toBe(401);
+    expect(await unexpected.json()).toEqual({ code: 410006, message: "forbidden" });
+    expect(await conflicting.json()).toEqual({ code: 410006, message: "forbidden" });
+    expect(await invalidId.json()).toEqual({
       code: 410005,
       message: "authentication required",
     });

@@ -358,7 +358,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: 管理员已禁用
+          description: 身份类型无权访问或管理员已禁用
           content:
             application/json:
               schema:
@@ -391,7 +391,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: 用户已禁用
+          description: 身份类型无权访问或用户已禁用
           content:
             application/json:
               schema:

@@ -18,6 +18,7 @@ export const userErrors = {
   invalidCredentials: new UserError(410003, 401, "invalid email or password"),
   userDisabled: new UserError(410004, 403, "user is disabled"),
   unauthorized: new UserError(410005, 401, "authentication required"),
+  actorForbidden: new UserError(410006, 403, "forbidden"),
 } as const;
 
 export class TokenIssuerNotConfiguredError extends Error {

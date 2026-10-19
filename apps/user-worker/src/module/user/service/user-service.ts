@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import type { CreateAdminUserRequest, LoginRequest, RegisterHubUserRequest } from "../app/dto";
 import type { AuthenticationResult } from "../app/result";
 import { TokenIssuerNotConfiguredError, userErrors } from "../domain/error";
@@ -5,7 +6,7 @@ import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
 import type { TokenIssuer } from "../domain/token-issuer";
-import type { ActorType, User } from "../domain/user";
+import type { User } from "../domain/user";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -47,15 +48,15 @@ export class UserService {
       updatedAt: now,
     };
     await this.repository.createHubUser(user);
-    return await this.completeLogin(user, "user", ip);
+    return await this.completeLogin(user, ActorType.HubUser, ip);
   }
 
   async loginHubUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
-    return await this.login(request, ip, "user");
+    return await this.login(request, ip, ActorType.HubUser);
   }
 
   async loginAdminUser(request: LoginRequest, ip: string): Promise<AuthenticationResult> {
-    return await this.login(request, ip, "admin");
+    return await this.login(request, ip, ActorType.AdminUser);
   }
 
   async getHubUser(id: string): Promise<User> {
@@ -115,7 +116,7 @@ export class UserService {
       throw userErrors.invalidCredentials;
     }
     const user =
-      actorType === "admin"
+      actorType === ActorType.AdminUser
         ? await this.repository.findAdminUserByEmail(email)
         : await this.repository.findHubUserByEmail(email);
     if (!user?.passwordHash || !(await this.hasher.compare(user.passwordHash, request.password))) {
