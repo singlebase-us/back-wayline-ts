@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import { MockFetcher } from "@wayline/testing";
 import { describe, expect, it } from "vitest";
 import type { TokenVerifier } from "../../module/identity/domain/token-verifier";
@@ -40,7 +41,9 @@ describe("gateway worker", () => {
         authorization: request.headers.get("Authorization"),
       }),
     );
-    const verifier: TokenVerifier = { verify: async () => ({ id: userId, actorType: "user" }) };
+    const verifier: TokenVerifier = {
+      verify: async () => ({ id: userId, actorType: ActorType.HubUser }),
+    };
     const app = createGatewayApp({ verifier });
     const response = await app.request(
       "http://gateway/user/api/v1/user/me?source=web",

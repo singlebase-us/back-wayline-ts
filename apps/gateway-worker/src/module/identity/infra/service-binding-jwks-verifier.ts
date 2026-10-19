@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import {
   createLocalJWKSet,
   decodeProtectedHeader,
@@ -59,7 +60,7 @@ export class ServiceBindingJwksVerifier implements TokenVerifier {
     const subject = result.payload.sub;
     const actorType = result.payload.actor_type;
     if (!subject || !uuidPattern.test(subject)) throw new Error("token subject must be a UUID");
-    if (actorType !== "user" && actorType !== "admin") {
+    if (actorType !== ActorType.HubUser && actorType !== ActorType.AdminUser) {
       throw new Error("unsupported actor_type");
     }
     return { id: subject, actorType };

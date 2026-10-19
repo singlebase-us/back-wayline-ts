@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import { internalHeaders } from "@wayline/contracts";
 import { Hono } from "hono";
 import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudflare/bindings";
@@ -68,8 +69,12 @@ function trustedHeaders(
   headers.delete(internalHeaders.userId);
   headers.delete(internalHeaders.adminId);
   headers.delete(internalHeaders.tenantId);
-  if (principal?.actorType === "user") headers.set(internalHeaders.userId, principal.id);
-  if (principal?.actorType === "admin") headers.set(internalHeaders.adminId, principal.id);
+  if (principal?.actorType === ActorType.HubUser) {
+    headers.set(internalHeaders.userId, principal.id);
+  }
+  if (principal?.actorType === ActorType.AdminUser) {
+    headers.set(internalHeaders.adminId, principal.id);
+  }
   return headers;
 }
 

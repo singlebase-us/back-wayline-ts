@@ -1,3 +1,4 @@
+import { ActorType } from "@wayline/common/identity";
 import { MockFetcher } from "@wayline/testing";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
@@ -15,7 +16,7 @@ describe("gateway JWKS verification", () => {
       alg: "RS256",
       use: "sig",
     };
-    const token = await new SignJWT({ actor_type: "user" })
+    const token = await new SignJWT({ actor_type: ActorType.HubUser })
       .setProtectedHeader({ alg: "RS256", kid: "integration-key" })
       .setSubject("9f723f10-b43b-4a79-9a22-97c1de38cf27")
       .setIssuer("wayline")
@@ -30,7 +31,7 @@ describe("gateway JWKS verification", () => {
 
     await expect(verifier.verify(token)).resolves.toEqual({
       id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
-      actorType: "user",
+      actorType: ActorType.HubUser,
     });
   });
 });
