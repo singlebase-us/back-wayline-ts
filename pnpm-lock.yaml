@@ -183,6 +183,12 @@ importers:
         specifier: latest
         version: 4.23.15
 
+  packages/common:
+    dependencies:
+      "@wayline/contracts":
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/contracts: {}
 
   packages/node-runtime:

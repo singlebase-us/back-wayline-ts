@@ -1,0 +1,15 @@
+{
+  "name": "@wayline/common",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./identity": "./src/identity.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@wayline/contracts": "workspace:*"
+  }
+}
