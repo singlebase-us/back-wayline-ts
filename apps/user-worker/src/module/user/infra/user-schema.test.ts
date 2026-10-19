@@ -5,7 +5,7 @@ import { createUserTables } from "./user-schema";
 describe("user Drizzle schema", () => {
   it("matches the SQL migration schema and columns", () => {
     const database = drizzle.mock();
-    const { hubUser } = createUserTables("user");
+    const { hubUser, adminUser, hubUserIdentity } = createUserTables("user");
 
     const query = database
       .insert(hubUser)
@@ -21,6 +21,15 @@ describe("user Drizzle schema", () => {
     expect(query.sql).toContain('insert into "user"."hub_user"');
     expect(query.sql).toContain('"password_hash"');
     expect(query.sql).toContain('"last_login_ip"');
+    expect(database.select({ isDeleted: hubUser.isDeleted }).from(hubUser).toSQL().sql).toContain(
+      '"is_deleted"',
+    );
+    expect(
+      database.select({ isDeleted: adminUser.isDeleted }).from(adminUser).toSQL().sql,
+    ).toContain('"is_deleted"');
+    expect(
+      database.select({ isDeleted: hubUserIdentity.isDeleted }).from(hubUserIdentity).toSQL().sql,
+    ).toContain('"is_deleted"');
   });
 
   it("rejects an unsafe configurable schema name", () => {

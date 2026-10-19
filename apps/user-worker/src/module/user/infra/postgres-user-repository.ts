@@ -1,4 +1,4 @@
-import { eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/errors";
 import type { UserRepository } from "../domain/repository";
@@ -52,7 +52,7 @@ export class PostgresUserRepository implements UserRepository {
           updatedAt: at,
           ...(ip === "" ? {} : { lastLoginIp: ip }),
         })
-        .where(eq(table.id, id));
+        .where(and(eq(table.id, id), eq(table.isDeleted, false)));
     });
   }
 
@@ -75,7 +75,11 @@ export class PostgresUserRepository implements UserRepository {
 
   private async find(table: UserTable, predicate: (table: UserTable) => SQL): Promise<User | null> {
     return await this.database.withDatabase(async (database) => {
-      const rows = await database.select().from(table).where(predicate(table)).limit(1);
+      const rows = await database
+        .select()
+        .from(table)
+        .where(and(predicate(table), eq(table.isDeleted, false)))
+        .limit(1);
       return rows[0] ? mapUser(rows[0]) : null;
     });
   }

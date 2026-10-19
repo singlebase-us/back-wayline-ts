@@ -13,7 +13,11 @@ export class PostgresOrganizationRepository implements OrganizationRepository {
         .select()
         .from(organizations)
         .where(
-          and(eq(organizations.ownerHubUserId, ownerHubUserId), eq(organizations.status, "active")),
+          and(
+            eq(organizations.ownerHubUserId, ownerHubUserId),
+            eq(organizations.status, "active"),
+            eq(organizations.isDeleted, false),
+          ),
         )
         .orderBy(asc(organizations.createdAt))
         .limit(1);

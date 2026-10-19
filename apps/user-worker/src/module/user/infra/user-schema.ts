@@ -1,4 +1,4 @@
-import { inet, pgSchema, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, inet, pgSchema, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import type { UserStatus } from "../domain/user";
 
 export function createUserTables(schemaName = "user") {
@@ -12,6 +12,7 @@ export function createUserTables(schemaName = "user") {
       email: varchar("email", { length: 320 }).notNull(),
       passwordHash: text("password_hash"),
       status: varchar("status", { length: 32 }).$type<UserStatus>().notNull(),
+      isDeleted: boolean("is_deleted").notNull().default(false),
       lastLoginAt: timestamp("last_login_at", { withTimezone: true, mode: "date" }),
       lastLoginIp: inet("last_login_ip"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -22,9 +23,26 @@ export function createUserTables(schemaName = "user") {
         .defaultNow(),
     });
 
+  const hubUser = userTable("hub_user");
+
   return {
-    hubUser: userTable("hub_user"),
+    hubUser,
     adminUser: userTable("admin_user"),
+    hubUserIdentity: schema.table("hub_user_identity", {
+      id: uuid("id").primaryKey(),
+      hubUserId: uuid("hub_user_id")
+        .notNull()
+        .references(() => hubUser.id, { onDelete: "restrict" }),
+      provider: varchar("provider", { length: 64 }).notNull(),
+      providerSubject: varchar("provider_subject", { length: 255 }).notNull(),
+      isDeleted: boolean("is_deleted").notNull().default(false),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    }),
   };
 }
 

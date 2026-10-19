@@ -211,6 +211,8 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - 用户状态限制为 `active` 或 `disabled`；
 - 外部身份的 `(provider, provider_subject)` 全局唯一；
 - 一个 Hub User 对同一 provider 最多绑定一次；
+- 所有业务表包含 `is_deleted`；普通查询只读取未删除记录，删除操作统一更新该字段；
+- 邮箱和外部身份唯一约束只作用于未删除记录，允许软删除后重新注册或绑定；
 - User Schema 不与 Hub Schema 建立外键。
 
 ## 8. 代码结构

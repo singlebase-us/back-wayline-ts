@@ -10,5 +10,6 @@ describe("organization Drizzle schema", () => {
     expect(query.sql).toContain('from "hub"."organizations"');
     expect(query.sql).toContain('"owner_hub_user_id"');
     expect(query.sql).toContain('"created_at"');
+    expect(query.sql).toContain('"is_deleted"');
   });
 });

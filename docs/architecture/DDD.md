@@ -71,3 +71,9 @@ wire contract 或测试 fixture 验证。
 - `module/*/infra` 定义 Drizzle table schema，并实现 domain Repository port。
 - Drizzle schema 只描述运行时查询所需的类型映射，不负责数据库迁移。
 - DDL 继续由 `migrations/<service>/*.sql` 管理；不引入 Drizzle Kit migration。
+- 用户、组织、任务等业务表必须包含 `is_deleted BOOLEAN NOT NULL DEFAULT FALSE`；仅
+  migration 版本表等运维数据可以例外。
+- Repository 的普通查询和更新必须包含 `is_deleted = FALSE`，删除操作只能将
+  `is_deleted` 更新为 `TRUE`，不得执行物理 `DELETE`。
+- 业务唯一约束使用 `WHERE is_deleted = FALSE` 的部分唯一索引，避免已软删除记录占用唯一值。
+- 业务表外键不得使用会物理删除数据的 `ON DELETE CASCADE`。
