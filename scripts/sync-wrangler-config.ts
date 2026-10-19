@@ -66,11 +66,19 @@ function createEnvironment(service: string, environment: string, values: EnvValu
   };
   const directiveNames = new Set(Object.values(directives));
   const result: JsonObject = {};
+  const requiredSecrets =
+    directives.requiredSecrets in values
+      ? commaSeparated(values[directives.requiredSecrets], environment, directives.requiredSecrets)
+      : [];
+  const requiredSecretNames = new Set(requiredSecrets);
   const variables = Object.fromEntries(
     Object.entries(values)
       .filter(
         ([name]) =>
-          name.startsWith(prefix) && name !== `${prefix}PORT` && !directiveNames.has(name),
+          name.startsWith(prefix) &&
+          name !== `${prefix}PORT` &&
+          !directiveNames.has(name) &&
+          !requiredSecretNames.has(name),
       )
       .map(([name, value]) => {
         if (isSensitive(name)) {
@@ -139,19 +147,17 @@ function createEnvironment(service: string, environment: string, values: EnvValu
     });
   }
 
-  if (directives.requiredSecrets in values) {
-    const required = commaSeparated(
-      values[directives.requiredSecrets],
-      environment,
-      directives.requiredSecrets,
-    );
-    for (const name of required) {
+  if (requiredSecrets.length > 0) {
+    for (const name of requiredSecrets) {
       if (!/^[A-Z][A-Z\d_]*$/.test(name)) {
         fail(`${environment}: ${directives.requiredSecrets} contains invalid name ${name}`);
       }
+      if (!name.startsWith(prefix)) {
+        fail(`${environment}: ${directives.requiredSecrets} contains foreign secret ${name}`);
+      }
     }
     result.secrets = {
-      required,
+      required: requiredSecrets,
     };
   }
 
