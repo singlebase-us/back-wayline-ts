@@ -3,7 +3,12 @@ import type { AuthenticationResult } from "../app/result";
 import type { User } from "../domain/user";
 
 export function presentUser(user: User): UserResponse {
-  return { id: user.id, username: user.username, email: user.email };
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    avatar_uri: user.avatarUri,
+  };
 }
 
 export function presentAuthentication(result: AuthenticationResult): AuthResponse {

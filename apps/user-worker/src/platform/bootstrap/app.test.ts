@@ -244,7 +244,12 @@ describe("user worker", () => {
     expect(await response.json()).toEqual({
       code: 0,
       message: "ok",
-      data: { id: knownId, username: "Alice", email: "alice@example.com" },
+      data: {
+        id: knownId,
+        username: "Alice",
+        email: "alice@example.com",
+        avatar_uri: null,
+      },
     });
   });
 
@@ -349,6 +354,7 @@ function user(id: string, email: string, password: string): User {
     id,
     username: "User",
     email,
+    avatarUri: null,
     passwordHash: `hashed:${password}`,
     status: "active",
     isDeleted: false,

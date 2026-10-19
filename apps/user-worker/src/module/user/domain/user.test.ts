@@ -19,6 +19,7 @@ describe("user data contracts", () => {
       .toSQL();
 
     expect(query.sql).toContain('insert into "user"."hub_user"');
+    expect(query.sql).toContain('"avatar_uri"');
     expect(query.sql).toContain('"password_hash"');
     expect(query.sql).toContain('"last_login_ip"');
     expect(database.select({ isDeleted: hubUser.isDeleted }).from(hubUser).toSQL().sql).toContain(

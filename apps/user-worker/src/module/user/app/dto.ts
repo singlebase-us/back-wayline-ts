@@ -35,6 +35,7 @@ export const userResponseSchema = z
     id: z.uuid(),
     username: z.string(),
     email: z.string(),
+    avatar_uri: z.string().max(1024).nullable(),
   })
   .meta({ id: "UserResponse" });
 

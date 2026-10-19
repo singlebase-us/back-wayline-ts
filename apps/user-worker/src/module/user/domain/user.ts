@@ -11,6 +11,7 @@ export function createUserTables(schemaName = "user") {
       id: uuid("id").primaryKey(),
       username: varchar("username", { length: 64 }).notNull(),
       email: varchar("email", { length: 320 }).notNull(),
+      avatarUri: varchar("avatar_uri", { length: 1024 }),
       passwordHash: text("password_hash"),
       status: varchar("status", { length: 32 }).$type<UserStatus>().notNull(),
       isDeleted: boolean("is_deleted").notNull().default(false),

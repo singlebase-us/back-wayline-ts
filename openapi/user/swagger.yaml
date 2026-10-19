@@ -116,10 +116,16 @@ components:
           type: string
         email:
           type: string
+        avatar_uri:
+          type:
+            - string
+            - "null"
+          maxLength: 1024
       required:
         - id
         - username
         - email
+        - avatar_uri
     RegisterHubUserRequest:
       type: object
       properties:

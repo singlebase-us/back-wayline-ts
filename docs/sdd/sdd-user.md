@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U11 已完成
+> 状态：MVP U12 已完成
 >
-> 版本：0.11
+> 版本：0.12
 >
 > 最后更新：2026-10-19
 >
@@ -68,6 +68,7 @@ User Worker 不拥有 Developer Profile 或组织角色。
 - `id: UUID`
 - `username: string`
 - `email: string`
+- `avatarUri: string | null`（OSS object path，不是 URL）
 - `passwordHash: string | null`
 - `status: active | disabled`
 - `isDeleted: boolean`
@@ -78,7 +79,9 @@ User Worker 不拥有 Developer Profile 或组织角色。
 
 `User` 类型直接从 domain 内 Drizzle table 的 `$inferSelect` 推导，避免领域模型与持久化数据契约重复声明。邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 为未来外部身份登录预留可空能力；第一版通过邮箱密码注册的账号必须写入密码哈希。
 
-API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username` 和 `email`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
+API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`email` 和
+`avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
+`avatar_uri` 只保存并返回 OSS object path，不保存 Supabase URL、签名 URL 或 Gateway URL。
 
 ### 4.2 Admin User
 
@@ -220,6 +223,7 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - 所有业务表包含 `is_deleted`；普通查询只读取未删除记录，删除操作统一更新该字段；
 - 邮箱和外部身份唯一约束只作用于未删除记录，允许软删除后重新注册或绑定；
 - User Schema 不与 Hub Schema 建立外键。
+- `avatar_uri` 只持久化 OSS object path，最大 1024 字符；临时上传 URL 不进入数据库。
 
 ## 8. 代码结构
 
@@ -410,3 +414,10 @@ apps/user-worker/
 - `getHubUser` 与 Admin 校验继续负责账号存在性和 active 状态，不再承担 Header 解析；
 - 错误身份类型或双身份头统一返回 `410006 / 403`，缺失或畸形 ID 继续返回 `410005 / 401`；
 - 文档版本更新为 0.11。
+
+### 2026-10-19 / U12
+
+- Hub User 与 Admin User 数据契约新增可空 `avatar_uri`，并提供可回滚 SQL migration；
+- User API 响应增加 `avatar_uri`，注册和创建账号时显式初始化为 `null`；
+- `avatar_uri` 明确定义为 OSS object path，禁止持久化 Supabase URL、签名 URL 或 Gateway URL；
+- 更新 Presenter 测试并重新生成 User OpenAPI 静态产物。
