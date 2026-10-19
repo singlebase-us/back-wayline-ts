@@ -1,5 +1,6 @@
 import { ObjectNotFoundError } from "../domain/error";
 import type {
+  ObjectContent,
   ObjectMetadata,
   ObjectStorage,
   SignedDownload,
@@ -22,6 +23,16 @@ export class SupabaseObjectStorage implements ObjectStorage {
       throw new Error("OSS_SUPABASE_URL must use https outside localhost");
     }
     this.storageUrl = `${url.toString().replace(/\/$/, "")}/storage/v1`;
+  }
+
+  async upload(path: string, content: ObjectContent): Promise<void> {
+    const headers = this.authHeaders();
+    headers.set("Content-Type", content.contentType || "application/octet-stream");
+    headers.set("x-upsert", "false");
+    await this.fetchResponse("POST", `/object/${storagePath(this.bucket, path)}`, {
+      headers,
+      body: copiedArrayBuffer(content.bytes),
+    });
   }
 
   async createSignedUpload(path: string): Promise<SignedUpload> {
@@ -69,14 +80,18 @@ export class SupabaseObjectStorage implements ObjectStorage {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers = new Headers({ apikey: this.secretKey });
-    if (looksLikeJwt(this.secretKey)) headers.set("Authorization", `Bearer ${this.secretKey}`);
+    const headers = this.authHeaders();
     const init: RequestInit = { method, headers };
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
       init.body = JSON.stringify(body);
     }
-    const response = await this.fetcher(`${this.storageUrl}${path}`, init);
+    const response = await this.fetchResponse(method, path, init);
+    return await response.json<T>();
+  }
+
+  private async fetchResponse(method: string, path: string, init: RequestInit): Promise<Response> {
+    const response = await this.fetcher(`${this.storageUrl}${path}`, { ...init, method });
     if (response.status === 404) {
       throw new ObjectNotFoundError({ cause: await response.text() });
     }
@@ -84,7 +99,13 @@ export class SupabaseObjectStorage implements ObjectStorage {
       const detail = (await response.text()).slice(0, 512);
       throw new Error(`Supabase Storage request failed with ${response.status}: ${detail}`);
     }
-    return await response.json<T>();
+    return response;
+  }
+
+  private authHeaders(): Headers {
+    const headers = new Headers({ apikey: this.secretKey });
+    if (looksLikeJwt(this.secretKey)) headers.set("Authorization", `Bearer ${this.secretKey}`);
+    return headers;
   }
 
   private absoluteUrl(path: string): string {
@@ -120,4 +141,10 @@ function looksLikeJwt(value: string): boolean {
 
 function isLocalhost(url: URL): boolean {
   return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
+}
+
+function copiedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
 }

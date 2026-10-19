@@ -15,6 +15,39 @@ class TestTransport implements OssTransport {
 }
 
 describe("OssClient", () => {
+  it("uploads binary content and forwards the optional compression request", async () => {
+    const transport = new TestTransport(() =>
+      Response.json({
+        code: 0,
+        message: "ok",
+        data: {
+          object: {
+            bucket: "wayline",
+            path: "avatar-user/id-avatar_preview.jpg",
+            filename: "avatar_preview.jpg",
+          },
+        },
+      }),
+    );
+    const client = new OssClient(transport, internalApiKey, "http://oss:8080");
+
+    await expect(
+      client.uploadObject({
+        businessCode: "avatar-user",
+        filename: "avatar.png",
+        contentType: "image/png",
+        bytes: Uint8Array.of(1, 2, 3),
+        compressImage: true,
+      }),
+    ).resolves.toMatchObject({ path: "avatar-user/id-avatar_preview.jpg" });
+    expect(transport.request?.url).toBe("http://oss:8080/api/v1/objects");
+    expect(transport.request?.headers.get("X-Internal-API-Key")).toBe(internalApiKey);
+    const form = await transport.request?.formData();
+    expect(form?.get("business_code")).toBe("avatar-user");
+    expect(form?.get("compress_image")).toBe("true");
+    expect(form?.get("file")).toMatchObject({ name: "avatar.png", type: "image/png", size: 3 });
+  });
+
   it("creates a deterministic upload through the internal OSS contract", async () => {
     const transport = new TestTransport(() =>
       Response.json({

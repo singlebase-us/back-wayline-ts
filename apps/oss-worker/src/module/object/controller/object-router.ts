@@ -10,6 +10,8 @@ import {
   objectPathSchema,
   objectQuerySchema,
   uploadResponseSchema,
+  uploadedObjectResponseSchema,
+  uploadObjectFormSchema,
 } from "../app/dto";
 import { ossErrors } from "../domain/error";
 import type { ObjectService } from "../service/object-service";
@@ -32,6 +34,43 @@ export function createObjectRouter(service: ObjectService, internalApiKey: strin
     },
   });
   const requireInternalApiKey = internalApiKeyMiddleware(internalApiKey);
+
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/objects",
+      summary: "上传对象内容",
+      description: "内部业务服务上传二进制内容；可通过 compress_image=true 请求图片压缩。",
+      tags: ["对象存储"],
+      security: [{ InternalApiKey: [] }],
+      middleware: [requireInternalApiKey],
+      request: {
+        body: {
+          required: true,
+          description: "对象内容及存储参数",
+          content: { "multipart/form-data": { schema: uploadObjectFormSchema } },
+        },
+      },
+      responses: internalObjectResponses(
+        201,
+        "对象上传成功",
+        "ObjectUploadSuccess",
+        uploadedObjectResponseSchema,
+      ),
+    }),
+    async (c) => {
+      const request = c.req.valid("form");
+      const data = await service.uploadObject({
+        businessCode: request.businessCode,
+        ...(request.objectName === undefined ? {} : { objectName: request.objectName }),
+        compressImage: request.compressImage,
+        filename: request.file.name,
+        contentType: request.file.type,
+        bytes: new Uint8Array(await request.file.arrayBuffer()),
+      });
+      return c.json({ code: 0 as const, message: "ok" as const, data }, 201);
+    },
+  );
 
   router.openapi(
     createRoute({

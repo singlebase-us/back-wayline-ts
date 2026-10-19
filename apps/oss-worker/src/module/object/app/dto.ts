@@ -5,6 +5,30 @@ const businessCodeSchema = z
   .regex(/^[a-z][a-z0-9-]{0,62}$/)
   .meta({ example: "avatar" });
 export const objectPathSchema = z.string().min(1).max(1024);
+export const maxObjectUploadBytes = 10 * 1024 * 1024;
+
+const uploadFileSchema = z
+  .instanceof(File)
+  .refine((file) => file.size > 0 && file.size <= maxObjectUploadBytes)
+  .meta({ type: "string", format: "binary" });
+
+export const uploadObjectFormSchema = z
+  .object({
+    business_code: businessCodeSchema,
+    object_name: z.string().min(1).max(255).optional(),
+    compress_image: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((value) => value === "true"),
+    file: uploadFileSchema,
+  })
+  .transform(({ business_code: businessCode, object_name: objectName, compress_image, file }) => ({
+    businessCode,
+    objectName,
+    compressImage: compress_image,
+    file,
+  }))
+  .meta({ id: "UploadObjectForm" });
 
 export const createUploadRequestSchema = z
   .object({
@@ -49,6 +73,10 @@ export const uploadResponseSchema = z
   })
   .meta({ id: "SignedUpload" });
 
+export const uploadedObjectResponseSchema = z
+  .object({ object: objectResponseSchema })
+  .meta({ id: "UploadedObject" });
+
 export const downloadResponseSchema = z
   .object({ path: z.string(), signed_url: z.url(), expires_at: z.iso.datetime() })
   .meta({ id: "SignedDownload" });
@@ -65,6 +93,15 @@ export const objectMetadataResponseSchema = z
   .meta({ id: "ObjectMetadata" });
 
 export type CreateUploadRequest = z.output<typeof createUploadRequestSchema>;
+export type UploadObjectForm = z.output<typeof uploadObjectFormSchema>;
+export interface UploadObjectRequest {
+  businessCode: string;
+  objectName?: string;
+  compressImage: boolean;
+  filename: string;
+  contentType: string;
+  bytes: Uint8Array;
+}
 export type CreateDownloadRequest = z.output<typeof createDownloadRequestSchema>;
 export type ObjectResponse = z.output<typeof objectResponseSchema>;
 export type UploadResponse = z.output<typeof uploadResponseSchema>;

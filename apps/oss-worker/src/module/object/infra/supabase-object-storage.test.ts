@@ -2,6 +2,32 @@ import { describe, expect, it } from "vitest";
 import { SupabaseObjectStorage } from "./supabase-object-storage";
 
 describe("SupabaseObjectStorage", () => {
+  it("uploads raw content without allowing overwrite", async () => {
+    const requests: Request[] = [];
+    const storage = new SupabaseObjectStorage(
+      "https://project.supabase.co",
+      "sb_secret_test",
+      "wayline",
+      async (input, init) => {
+        requests.push(new Request(input, init));
+        return Response.json({ Key: "avatar/user/id/file.png" });
+      },
+    );
+
+    await storage.upload("avatar/user/id/file.png", {
+      bytes: Uint8Array.of(1, 2, 3),
+      contentType: "image/png",
+    });
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(new URL(requests[0]?.url ?? "").pathname).toBe(
+      "/storage/v1/object/wayline/avatar/user/id/file.png",
+    );
+    expect(requests[0]?.headers.get("content-type")).toBe("image/png");
+    expect(requests[0]?.headers.get("x-upsert")).toBe("false");
+    expect(new Uint8Array(await requests[0]!.arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3));
+  });
+
   it("uses a modern secret key only as the apikey header", async () => {
     const requests: Request[] = [];
     const storage = new SupabaseObjectStorage(

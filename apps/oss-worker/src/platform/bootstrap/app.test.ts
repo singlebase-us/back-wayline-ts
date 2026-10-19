@@ -11,6 +11,11 @@ const internalApiKey = "test-internal-api-key-at-least-32-chars";
 
 class TestStorage implements ObjectStorage {
   deletedPath?: string;
+  uploadedPath?: string;
+
+  async upload(path: string): Promise<void> {
+    this.uploadedPath = path;
+  }
 
   async createSignedUpload(): Promise<SignedUpload> {
     return { url: "https://storage.example/upload?token=signed", token: "signed" };
@@ -84,6 +89,34 @@ describe("oss worker", () => {
         method: "PUT",
       },
     });
+  });
+
+  it("accepts a multipart binary upload from an internal service", async () => {
+    const { app, storage } = fixture();
+    const form = new FormData();
+    form.set("business_code", "avatar-user");
+    form.set("file", new File([Uint8Array.of(1, 2, 3)], "avatar.png", { type: "image/png" }));
+
+    const response = await app.request("http://oss/api/v1/objects", {
+      method: "POST",
+      headers: { "X-Internal-API-Key": internalApiKey },
+      body: form,
+    });
+
+    expect(response.status).toBe(201);
+    const body = await response.json<{
+      data: { object: { bucket: string; filename: string; path: string } };
+    }>();
+    expect(body).toMatchObject({
+      data: {
+        object: {
+          bucket: "wayline",
+          filename: "avatar.png",
+        },
+      },
+    });
+    expect(body.data.object.path).toMatch(/^avatar-user\/.+-avatar\.png$/);
+    expect(storage.uploadedPath).toMatch(/^avatar-user\/.+-avatar\.png$/);
   });
 
   it("preserves an internal service supplied object name", async () => {

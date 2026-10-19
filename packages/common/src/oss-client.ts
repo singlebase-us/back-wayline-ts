@@ -10,12 +10,23 @@ export interface CreateOssUploadInput {
   objectName?: string;
 }
 
+export interface UploadOssObjectInput {
+  businessCode: string;
+  filename: string;
+  contentType: string;
+  bytes: Uint8Array;
+  objectName?: string;
+  compressImage?: boolean;
+}
+
+export interface OssObject {
+  bucket: string;
+  path: string;
+  filename: string;
+}
+
 export interface OssUpload {
-  object: {
-    bucket: string;
-    path: string;
-    filename: string;
-  };
+  object: OssObject;
   uploadUrl: string;
   token: string;
   method: "PUT";
@@ -76,6 +87,32 @@ export class OssClient {
     return parseUpload(data);
   }
 
+  async uploadObject(input: UploadOssObjectInput): Promise<OssObject> {
+    const form = new FormData();
+    form.set("business_code", input.businessCode);
+    if (input.objectName !== undefined) form.set("object_name", input.objectName);
+    if (input.compressImage !== undefined) {
+      form.set("compress_image", String(input.compressImage));
+    }
+    form.set(
+      "file",
+      new Blob([copiedArrayBuffer(input.bytes)], {
+        type: input.contentType || "application/octet-stream",
+      }),
+      input.filename,
+    );
+
+    const data = requiredRecord(
+      await this.request("api/v1/objects", {
+        method: "POST",
+        headers: { [internalHeaders.apiKey]: this.internalApiKey },
+        body: form,
+      }),
+      "uploaded object",
+    );
+    return parseObject(data.object);
+  }
+
   async metadata(path: string): Promise<OssObjectMetadata> {
     const url = new URL("api/v1/objects/metadata", this.baseUrl);
     url.searchParams.set("path", path);
@@ -114,16 +151,20 @@ export class OssClient {
 
 function parseUpload(value: unknown): OssUpload {
   const data = requiredRecord(value, "upload");
-  const object = requiredRecord(data.object, "upload object");
   return {
-    object: {
-      bucket: requiredString(object.bucket, "bucket"),
-      path: requiredString(object.path, "path"),
-      filename: requiredString(object.filename, "filename"),
-    },
+    object: parseObject(data.object),
     uploadUrl: requiredString(data.upload_url, "upload URL"),
     token: requiredString(data.token, "upload token"),
     method: requiredLiteral(data.method, "PUT", "upload method"),
+  };
+}
+
+function parseObject(value: unknown): OssObject {
+  const object = requiredRecord(value, "object");
+  return {
+    bucket: requiredString(object.bucket, "bucket"),
+    path: requiredString(object.path, "path"),
+    filename: requiredString(object.filename, "filename"),
   };
 }
 
@@ -182,4 +223,10 @@ function invalidResponse(field: string): OssClientError {
 
 function ensureTrailingSlash(value: string): string {
   return value.endsWith("/") ? value : `${value}/`;
+}
+
+function copiedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
 }

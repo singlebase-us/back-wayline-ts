@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.docker.json"
   },
   "dependencies": {
+    "@cf-wasm/photon": "^0.4.0",
     "@hono/zod-openapi": "latest",
     "@wayline/contracts": "workspace:*",
     "@wayline/node-runtime": "workspace:*",

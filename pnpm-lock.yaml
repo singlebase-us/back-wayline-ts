@@ -123,6 +123,9 @@ importers:
 
   apps/oss-worker:
     dependencies:
+      "@cf-wasm/photon":
+        specifier: ^0.4.0
+        version: 0.4.0
       "@hono/zod-openapi":
         specifier: latest
         version: 1.6.3(hono@4.13.13)(zod@4.6.7)
@@ -246,6 +249,18 @@ packages:
     resolution:
       {
         integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==,
+      }
+
+  "@cf-wasm/internals@0.2.0":
+    resolution:
+      {
+        integrity: sha512-QwMNETkTCtrx0uCzjJPRCTyok0OZNvOry9alfG8a8TpHo7oPJ17htPMDG4ptudpwe9F0VtJHy9+nOzJmupteiQ==,
+      }
+
+  "@cf-wasm/photon@0.4.0":
+    resolution:
+      {
+        integrity: sha512-PQcN6sThZAR/V6SH2MQmeFndDDhGfOxvra6UStyaBbkDHrgTPKvB+WapAhh0/TA9LsRAUaX/rEEw6hvY9uphbQ==,
       }
 
   "@cloudflare/kv-asset-handler@0.5.0":
@@ -2527,6 +2542,12 @@ snapshots:
     dependencies:
       hashery: 1.5.1
       keyv: 5.6.0
+
+  "@cf-wasm/internals@0.2.0": {}
+
+  "@cf-wasm/photon@0.4.0":
+    dependencies:
+      "@cf-wasm/internals": 0.2.0
 
   "@cloudflare/kv-asset-handler@0.5.0": {}
 

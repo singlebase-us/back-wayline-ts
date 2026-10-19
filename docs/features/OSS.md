@@ -1,13 +1,13 @@
 # Supabase 对象存储
 
 `oss-worker` 是 Wayline 对 Supabase Storage 的内部服务边界。它不向客户端暴露 Supabase
-Secret Key，也不转发文件内容；业务服务通过 OSS 获取一次性上传 URL，客户端再直接上传到
-Supabase。
+Secret Key。业务服务既可以把二进制内容交给 OSS 上传，也可以为适合直传的场景申请一次性
+上传 URL。
 
 ## 结构与安全边界
 
-OSS 不识别 User、Admin 或 JWT，业务授权由 User、Hub 等拥有业务数据的服务负责。创建上传
-地址和删除对象属于写操作，必须由内部服务通过 Service Binding 调用并携带
+OSS 不识别 User、Admin 或 JWT，业务授权由 User、Hub 等拥有业务数据的服务负责。上传内容、
+创建上传地址和删除对象属于写操作，必须由内部服务通过 Service Binding 调用并携带
 `X-Internal-API-Key`。Gateway 会删除外部请求中的该 Header，浏览器不能直接调用写接口。
 
 读取元数据、签发下载 URL 和读取内容不要求 Key，可通过 `Gateway /oss/* → OSS Worker /*`
@@ -86,6 +86,28 @@ make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 ## API
 
 写接口仅供内部服务调用；读接口不要求 User ID、JWT 或内部 Key。
+
+### 上传二进制内容
+
+```http
+POST /api/v1/objects
+Content-Type: multipart/form-data
+X-Internal-API-Key: <oss-internal-api-key>
+
+file=<binary>
+business_code=avatar-<user-id>
+object_name=<optional-object-name>
+compress_image=true
+```
+
+`file` 最大 10 MiB。`compress_image` 可省略，默认不压缩；设为 `true` 时，OSS 将可解码图片
+按比例缩放到最长边不超过 512px、透明区域铺白，并以质量 82 输出 JPEG。响应只返回最终
+`object.bucket`、`object.path` 和 `object.filename`。压缩后的文件名为
+`<原文件名>_preview.jpg`。
+
+业务服务通过 `OssClient.uploadObject()` 调用该接口，并以 `compressImage` 控制是否压缩。User
+头像固定启用压缩；其他上游服务可根据业务场景选择。无法解码的压缩输入返回 400，Supabase
+上传失败返回 503。
 
 ### 创建上传 URL
 

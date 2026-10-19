@@ -9,6 +9,11 @@ import { ObjectService } from "./object-service";
 
 class TestStorage implements ObjectStorage {
   deletedPath?: string;
+  uploaded?: { path: string; bytes: Uint8Array; contentType: string };
+
+  async upload(path: string, content: { bytes: Uint8Array; contentType: string }): Promise<void> {
+    this.uploaded = { path, ...content };
+  }
 
   async createSignedUpload(path: string): Promise<SignedUpload> {
     return { url: `https://storage.example/upload?token=signed&path=${path}`, token: "signed" };
@@ -41,6 +46,11 @@ function fixture() {
     service: new ObjectService(
       storage,
       "wayline",
+      {
+        async compress(image) {
+          return { ...image, filename: "compressed.jpg", contentType: "image/jpeg" };
+        },
+      },
       3600,
       7200,
       () => "object-id",
@@ -50,6 +60,32 @@ function fixture() {
 }
 
 describe("object service", () => {
+  it("compresses an uploaded image before choosing its generated object path", async () => {
+    const { service, storage } = fixture();
+    const bytes = Uint8Array.of(1, 2, 3);
+
+    await expect(
+      service.uploadObject({
+        businessCode: "avatar-user",
+        compressImage: true,
+        filename: "avatar.png",
+        contentType: "image/png",
+        bytes,
+      }),
+    ).resolves.toEqual({
+      object: {
+        bucket: "wayline",
+        filename: "compressed.jpg",
+        path: "avatar-user/object-id-compressed.jpg",
+      },
+    });
+    expect(storage.uploaded).toEqual({
+      path: "avatar-user/object-id-compressed.jpg",
+      bytes,
+      contentType: "image/jpeg",
+    });
+  });
+
   it("creates uploads under a business path without identity coupling", async () => {
     const { service } = fixture();
     await expect(

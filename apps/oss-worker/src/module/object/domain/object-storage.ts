@@ -22,7 +22,13 @@ export interface ObjectMetadata {
   updatedAt: string | null;
 }
 
+export interface ObjectContent {
+  bytes: Uint8Array;
+  contentType: string;
+}
+
 export interface ObjectStorage {
+  upload(path: string, content: ObjectContent): Promise<void>;
   createSignedUpload(path: string): Promise<SignedUpload>;
   createSignedDownload(path: string, expiresInSeconds: number): Promise<SignedDownload>;
   metadata(path: string): Promise<ObjectMetadata>;

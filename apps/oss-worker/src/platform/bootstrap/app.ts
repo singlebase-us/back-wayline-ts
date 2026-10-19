@@ -5,6 +5,8 @@ import { createHealthRouter } from "../../module/health/controller/health-router
 import { HealthService } from "../../module/health/service/health-service";
 import { createObjectRouter } from "../../module/object/controller/object-router";
 import type { ObjectStorage } from "../../module/object/domain/object-storage";
+import type { ImageCompressor } from "../../module/object/domain/image-compressor";
+import { PhotonImageCompressor } from "../../module/object/infra/photon-image-compressor";
 import { SupabaseObjectStorage } from "../../module/object/infra/supabase-object-storage";
 import { ObjectService } from "../../module/object/service/object-service";
 
@@ -24,7 +26,11 @@ export interface OssAppConfig {
   maxSignedUrlTtlSeconds: number;
 }
 
-export function createOssApp(storage: ObjectStorage, config: OssAppConfig): OpenAPIHono {
+export function createOssApp(
+  storage: ObjectStorage,
+  config: OssAppConfig,
+  imageCompressor: ImageCompressor = new PhotonImageCompressor(),
+): OpenAPIHono {
   const internalApiKey = config.internalApiKey.trim();
   if (internalApiKey.length < 32) {
     throw new Error("OSS_INTERNAL_API_KEY must contain at least 32 characters");
@@ -39,6 +45,7 @@ export function createOssApp(storage: ObjectStorage, config: OssAppConfig): Open
       new ObjectService(
         storage,
         config.bucket,
+        imageCompressor,
         config.signedUrlTtlSeconds,
         config.maxSignedUrlTtlSeconds,
       ),

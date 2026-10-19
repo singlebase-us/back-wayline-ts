@@ -3,8 +3,11 @@ import type {
   CreateUploadRequest,
   DownloadResponse,
   ObjectMetadataResponse,
+  ObjectResponse,
+  UploadObjectRequest,
   UploadResponse,
 } from "../app/dto";
+import { InvalidImageError, type ImageCompressor } from "../domain/image-compressor";
 import { ObjectNotFoundError, ossErrors } from "../domain/error";
 import { createObjectPath, safeFilename, safeObjectName } from "../domain/object-key";
 import type { ObjectStorage } from "../domain/object-storage";
@@ -13,11 +16,47 @@ export class ObjectService {
   constructor(
     private readonly storage: ObjectStorage,
     private readonly bucket: string,
+    private readonly imageCompressor: ImageCompressor,
     private readonly defaultSignedUrlTtlSeconds: number,
     private readonly maxSignedUrlTtlSeconds: number,
     private readonly id: () => string = () => crypto.randomUUID(),
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  async uploadObject(request: UploadObjectRequest): Promise<{ object: ObjectResponse }> {
+    let content = {
+      filename: request.filename,
+      contentType: request.contentType || "application/octet-stream",
+      bytes: request.bytes,
+    };
+    if (request.compressImage) {
+      try {
+        content = await this.imageCompressor.compress(content);
+      } catch (error) {
+        if (error instanceof InvalidImageError) throw ossErrors.invalidInput;
+        throw error;
+      }
+    }
+
+    const filename = safeFilename(content.filename);
+    if (!filename) throw ossErrors.invalidInput;
+    const objectName = safeObjectName(request.objectName ?? `${this.id()}-${filename}`);
+    if (!objectName) throw ossErrors.invalidInput;
+    const object = {
+      bucket: this.bucket,
+      filename,
+      path: createObjectPath({ businessCode: request.businessCode, objectName }),
+    };
+    try {
+      await this.storage.upload(object.path, {
+        bytes: content.bytes,
+        contentType: content.contentType,
+      });
+      return { object };
+    } catch (error) {
+      throw ossErrors.storageUnavailable(error);
+    }
+  }
 
   async createUpload(request: CreateUploadRequest): Promise<UploadResponse> {
     const filename = safeFilename(request.filename);

@@ -2,6 +2,7 @@ import type { ObjectStorage } from "./module/object/domain/object-storage";
 import { createOssApp } from "./platform/bootstrap/app";
 
 const unavailableStorage: ObjectStorage = {
+  upload: unavailable,
   createSignedUpload: unavailable,
   createSignedDownload: unavailable,
   metadata: unavailable,
