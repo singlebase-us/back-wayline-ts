@@ -1,0 +1,124 @@
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+import { developerProfiles } from "../../developer-profile/domain/developer-profile";
+import { deliveryRequests } from "../../delivery-request/domain/delivery-request";
+
+export const taskNodeTypes = ["task", "summary"] as const;
+export const taskNodeStatuses = ["not_started", "designing", "implementing", "completed"] as const;
+export const taskPriorities = ["low", "medium", "high", "urgent"] as const;
+export const estimateSources = ["manual", "ai"] as const;
+
+export type TaskNodeType = (typeof taskNodeTypes)[number];
+export type TaskNodeStatus = (typeof taskNodeStatuses)[number];
+export type TaskPriority = (typeof taskPriorities)[number];
+export type EstimateSource = (typeof estimateSources)[number];
+
+const hubSchema = pgSchema("hub");
+
+export const taskNodes = hubSchema.table(
+  "task_nodes",
+  {
+    id: uuid("id").primaryKey(),
+    deliveryRequestId: uuid("delivery_request_id")
+      .notNull()
+      .references(() => deliveryRequests.id, { onDelete: "restrict" }),
+    nodeRef: varchar("node_ref", { length: 64 }).notNull(),
+    nodeType: varchar("node_type", { length: 32 }).$type<TaskNodeType>().notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    status: varchar("status", { length: 32 }).$type<TaskNodeStatus>(),
+    priority: varchar("priority", { length: 32 }).$type<TaskPriority>(),
+    assigneeDeveloperProfileId: uuid("assignee_developer_profile_id").references(
+      () => developerProfiles.id,
+      { onDelete: "restrict" },
+    ),
+    plannedStartAt: timestamp("planned_start_at", { withTimezone: true, mode: "date" }),
+    estimatedMinutes: integer("estimated_minutes"),
+    estimateSource: varchar("estimate_source", { length: 32 }).$type<EstimateSource>(),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("task_nodes_ref_unique").on(table.deliveryRequestId, table.nodeRef)],
+);
+
+export const dependencyEdges = hubSchema.table(
+  "dependency_edges",
+  {
+    id: uuid("id").primaryKey(),
+    deliveryRequestId: uuid("delivery_request_id")
+      .notNull()
+      .references(() => deliveryRequests.id, { onDelete: "restrict" }),
+    edgeRef: varchar("edge_ref", { length: 64 }).notNull(),
+    predecessorTaskNodeId: uuid("predecessor_task_node_id").notNull(),
+    successorTaskNodeId: uuid("successor_task_node_id").notNull(),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("dependency_edges_ref_unique").on(table.deliveryRequestId, table.edgeRef),
+  ],
+);
+
+export interface GraphMutationResultPayload {
+  mutation_id: string;
+  graph_id: string;
+  previous_revision: number;
+  revision: number;
+  created_refs: {
+    nodes: Record<string, string>;
+    edges: Record<string, string>;
+  };
+}
+
+export const graphMutations = hubSchema.table(
+  "graph_mutations",
+  {
+    id: uuid("id").primaryKey(),
+    deliveryRequestId: uuid("delivery_request_id")
+      .notNull()
+      .references(() => deliveryRequests.id, { onDelete: "restrict" }),
+    baseRevision: integer("base_revision").notNull(),
+    resultingRevision: integer("resulting_revision").notNull(),
+    summary: varchar("summary", { length: 1000 }).notNull(),
+    requestPayload: jsonb("request_payload").$type<Record<string, unknown>>().notNull(),
+    resultPayload: jsonb("result_payload").$type<GraphMutationResultPayload>().notNull(),
+    actorType: varchar("actor_type", { length: 32 }).$type<"admin">().notNull(),
+    actorId: uuid("actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("graph_mutations_request_revision_idx").on(
+      table.deliveryRequestId,
+      table.resultingRevision.desc(),
+      table.id.desc(),
+    ),
+  ],
+);
+
+export type TaskNode = typeof taskNodes.$inferSelect;
+export type DependencyEdge = typeof dependencyEdges.$inferSelect;
+export type GraphMutationRecord = typeof graphMutations.$inferSelect;
+
+export type TaskNodePatch = Partial<
+  Pick<
+    TaskNode,
+    | "title"
+    | "status"
+    | "priority"
+    | "assigneeDeveloperProfileId"
+    | "plannedStartAt"
+    | "estimatedMinutes"
+    | "estimateSource"
+    | "isDeleted"
+  >
+>;
