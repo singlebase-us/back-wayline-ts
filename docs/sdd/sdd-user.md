@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U18 已完成
+> 状态：MVP U19 已完成
 >
-> 版本：0.18
+> 版本：0.19
 >
 > 最后更新：2026-10-19
 >
@@ -13,6 +13,7 @@
 User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他后端服务所需的最小身份基础设施：
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
+- Hub User 使用 Google Identity Services 或 GitHub OAuth 登录；
 - Hub User 通过 User Worker 上传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
@@ -26,7 +27,6 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 第一版不实现：
 
 - Admin User 公开注册或匿名创建；
-- Google OAuth 或其他第三方登录；
 - Developer Profile；
 - Organization、Membership 或任何 Hub 业务数据；
 - 管理后台或其他前端页面；
@@ -46,7 +46,7 @@ User Worker 拥有：
 
 - Hub User 身份、凭据和状态；
 - Admin User 身份、凭据和状态；
-- 外部身份绑定的预留模型；
+- Google 与 GitHub 外部身份绑定；
 - 最近登录时间和 IP；
 - 头像 OSS object path；
 - JWT 私钥使用和 JWKS 发布。
@@ -79,7 +79,7 @@ User Worker 不拥有 Developer Profile 或组织角色。
 - `createdAt: timestamptz`
 - `updatedAt: timestamptz`
 
-`User` 类型直接从 domain 内 Drizzle table 的 `$inferSelect` 推导，避免领域模型与持久化数据契约重复声明。邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 为未来外部身份登录预留可空能力；第一版通过邮箱密码注册的账号必须写入密码哈希。
+`User` 类型直接从 domain 内 Drizzle table 的 `$inferSelect` 推导，避免领域模型与持久化数据契约重复声明。邮箱在 Hub User 集合内忽略大小写唯一。`passwordHash` 对 OAuth-only 账号为空；通过邮箱密码注册的账号必须写入密码哈希。
 
 API 不直接序列化 `User`。`UserResponse` 只公开 `id`、`username`、`email` 和
 `avatar_uri`，不得返回 `passwordHash`、`isDeleted`、登录信息或内部时间字段。
@@ -137,6 +137,8 @@ Actor Type 是身份种类，不是 Organization Role。
 | ------- | ----------------------------- | ---------- | ---------------------------------- |
 | `POST`  | `/api/v1/user/register`       | 匿名       | 注册 Hub User 并返回两种 JWT       |
 | `POST`  | `/api/v1/user/login`          | 匿名       | Hub User 登录并返回两种 JWT        |
+| `POST`  | `/api/v1/user/oauth/google`   | 匿名       | Google ID Token 登录               |
+| `POST`  | `/api/v1/user/oauth/github`   | 匿名       | GitHub 授权码与 PKCE 登录          |
 | `POST`  | `/api/v1/user/token/refresh`  | 匿名       | 使用 Hub Refresh JWT 换取 Access   |
 | `GET`   | `/api/v1/user/me`             | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
 | `POST`  | `/api/v1/user/avatar`         | Hub User   | 上传头像图片，返回 OSS object path |
@@ -171,6 +173,9 @@ Actor Type 是身份种类，不是 Organization Role。
 | `410007` | 400     | 头像对象不存在             |
 | `410008` | 503     | 头像存储暂时不可用         |
 | `410009` | 401     | Refresh JWT 无效           |
+| `410010` | 401     | OAuth 凭据无效             |
+| `410011` | 503     | OAuth 提供商不可用         |
+| `410012` | 403     | OAuth 身份没有已验证邮箱   |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
@@ -205,7 +210,19 @@ Actor Type 是身份种类，不是 Organization Role。
 6. 使用 bcrypt 生成密码哈希并创建 active Admin User；
 7. 返回新管理员基础资料，不为新管理员自动签发令牌。
 
-### 6.4 JWT
+### 6.4 外部身份登录
+
+- Google 接口接收 GIS `credential`，校验 Google 公钥签名、issuer、audience、有效期和已验证邮箱；
+- GitHub 接口接收临时授权码和 PKCE verifier，由后端使用 Client Secret 换取临时 access token，
+  再读取数字用户 ID 与 `user:email` scope 下的已验证邮箱；
+- Google 使用稳定的 `sub`，GitHub 使用稳定的数字 `id` 作为 `provider_subject`，不得使用邮箱或
+  用户名作为提供商身份键；
+- 首次外部登录创建无密码 Hub User；已有相同已验证邮箱时绑定到现有 Hub User；
+- 身份解析与创建在数据库事务中完成，并用事务级 advisory lock 避免同一邮箱或提供商主体的并发
+  登录创建重复记录；
+- 外部 access token、ID Token 与授权码均不写入数据库或日志；登录成功后仍只签发 Wayline JWT。
+
+### 6.5 JWT
 
 - 算法：RS256；
 - Header：`alg`、`kid`；
@@ -216,7 +233,7 @@ Actor Type 是身份种类，不是 Organization Role。
 Access JWT 与 Refresh JWT 使用不同 audience。Gateway 只接受 `token_use=access` 的 Access
 JWT。账号禁用不会立即撤销已经签发的短期 Access JWT，依赖访问令牌过期。
 
-#### 6.4.1 试点阶段 Refresh JWT
+#### 6.5.1 试点阶段 Refresh JWT
 
 U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Session 表：
 
@@ -241,7 +258,7 @@ U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Sessio
 Access JWT 仍然有效至到期。密钥泄漏或 Refresh JWT 泄漏时，只能通过等待过期或轮换签名密钥
 使其失效。
 
-#### 6.4.2 正式阶段 Session 演进方案
+#### 6.5.2 正式阶段 Session 演进方案
 
 试点验证完成且出现主动撤销、多设备管理、退出所有设备或重放检测需求时，将 Refresh JWT 演进为
 不透明随机 Refresh Token，并新增服务端 `auth_session` 聚合。普通业务请求仍只验证 Access JWT，
@@ -258,7 +275,7 @@ Access JWT 仍然有效至到期。密钥泄漏或 Refresh JWT 泄漏时，只�
 到已使用 Token 重放时吊销对应 Session。该方案作为正式阶段设计记录，U18 不创建 Session 表，
 也不提前引入相关 Repository 或基础设施代码。
 
-### 6.5 头像上传与设置
+### 6.6 头像上传与设置
 
 1. Hub User 调用 `POST /api/v1/user/avatar`，以 multipart `file` 上传图片；
 2. User Worker 校验 10 MiB 大小上限、JPEG/PNG/WebP MIME 和文件魔数；
@@ -275,11 +292,11 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 顺序执行 migration，并在 `public.schema_migrations_<folder>` 中记录版本和 dirty 状态；
 已执行 migration 不允许原地修改。
 
-| 表                       | 用途                                        |
-| ------------------------ | ------------------------------------------- |
-| `user.hub_user`          | Hub User 身份和凭据                         |
-| `user.admin_user`        | Admin User 身份和凭据                       |
-| `user.hub_user_identity` | 后续 OAuth 身份绑定预留，第一版无运行时用例 |
+| 表                       | 用途                                     |
+| ------------------------ | ---------------------------------------- |
+| `user.hub_user`          | Hub User 身份和凭据                      |
+| `user.admin_user`        | Admin User 身份和凭据                    |
+| `user.hub_user_identity` | Google/GitHub 外部身份与 Hub User 的绑定 |
 
 约束：
 
@@ -334,6 +351,10 @@ apps/user-worker/
 | `USER_JWT_HUB_REFRESH_TTL_SECONDS`                       | positive integer | Hub User Refresh JWT 有效期                |
 | `USER_JWT_ADMIN_REFRESH_TTL_SECONDS`                     | positive integer | Admin User Refresh JWT 有效期              |
 | `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                |
+| `USER_GOOGLE_CLIENT_ID`                                  | string           | Google Web OAuth Client ID                 |
+| `USER_GITHUB_CLIENT_ID`                                  | string           | GitHub OAuth App Client ID                 |
+| `USER_GITHUB_CLIENT_SECRET`                              | secret           | GitHub OAuth App Client Secret             |
+| `USER_GITHUB_REDIRECT_URI`                               | URL              | GitHub OAuth callback URI                  |
 | `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址      |
 | `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥      |
 
@@ -359,6 +380,9 @@ apps/user-worker/
 - 同时存在 `X-User-ID` 与 `X-Admin-ID` 时拒绝请求；
 - 头像上传接口拒绝匿名调用，设置接口拒绝其他 Hub User 的 OSS path；
 - 重复邮箱、错误密码、禁用身份和非法输入；
+- Google ID Token 签名、issuer、audience、有效期和 verified email 校验；
+- GitHub code + PKCE 交换、稳定数字 ID 和 primary verified email 选择；
+- OAuth 首次创建、同邮箱绑定、重复登录以及无已验证邮箱场景；
 - JWT 可由自身 JWKS 验证，且 issuer/audience/actor type 正确；
 - Gateway 只接受 `token_use=access`，Refresh JWT 不能生成可信身份头；
 - Hub/Admin Refresh 路由隔离，过期、畸形、跨 Actor Type、disabled 和软删除身份刷新均失败；
@@ -387,12 +411,13 @@ apps/user-worker/
 | U16  | 补齐 User Worker 的 OSS 内部密钥部署流程            | 已完成 |
 | U17  | 改为头像二进制上传并接入 OSS 图片压缩               | 已完成 |
 | U18  | 增加无服务端 Session 的长期 Refresh JWT             | 已完成 |
+| U19  | 接入 Google Identity Services 与 GitHub OAuth 登录  | 已完成 |
 
 ## 12. 当前实现审计
 
 截至 2026-10-19：
 
-- 注册、两类登录、两类 Token 刷新、Hub User `me`、JWKS、健康检查均已实现；
+- 注册、密码/OAuth 登录、两类 Token 刷新、Hub User `me`、JWKS、健康检查均已实现；
 - 首个 Admin User 通过受保护的 CLI 创建，后续 Admin User 可由 active Admin User 通过 API 创建；
 - PostgreSQL Repository、内存测试 Repository、bcrypt 和 RS256 adapter 已实现；
 - domain 同时导出 Drizzle table 数据契约及其推导的完整 `User` 类型，Repository 不再二次映射数据库行；
@@ -402,6 +427,8 @@ apps/user-worker/
 - 回归测试明确覆盖 Admin 无公开注册、同邮箱双身份凭据隔离和 Admin 身份不能冒充 Hub User；
 - U18 最终检查通过：Prettier、ESLint、全仓 TypeScript 检查、32 个测试文件共 130 项测试、
   OpenAPI 生成校验、Shell 语法检查、五个 Worker 的 Cloudflare dry-run 和 Docker bundle 构建；
+- U19 接入 Google ID Token 验签与 GitHub authorization code + PKCE 交换；OAuth 回归测试纳入
+  全仓质量检查；
 - 使用独立 Compose project 和全新 PostgreSQL 数据卷完成 25 项 Docker 冒烟请求，包含登录、
   Refresh JWT 刷新和使用新 Access JWT 访问 `/me`。
 
@@ -557,3 +584,14 @@ apps/user-worker/
 - `@wayline/common/identity` 新增 `TokenUse`，User 与 Gateway 不再使用裸字符串表达 Token 用途；
 - Gateway 同时校验 Access audience 和 `token_use=access`，拒绝把 Refresh JWT 解析为可信身份；
 - Docker 冒烟流程增加“登录、刷新、使用新 Access JWT 访问本人资料”。
+
+### 2026-10-19 / U19
+
+- 新增 Google Identity Services ID Token 登录，使用 Google 远程 JWKS 校验签名、issuer、
+  audience、有效期和已验证邮箱；
+- 新增 GitHub OAuth App authorization code 登录，强制前端使用 state、PKCE S256 和
+  `user:email` scope；
+- GitHub access token 只用于当次读取稳定数字用户 ID 与已验证邮箱，不持久化也不签发给客户端；
+- 启用 `hub_user_identity` 运行时模型，首次登录创建无密码 Hub User，同邮箱账号自动绑定；
+- PostgreSQL 使用事务和 advisory lock 原子解析/创建用户与身份，避免并发重复记录；
+- 增加 OAuth API、错误码、Cloudflare/Docker 配置、提供商 adapter 和回归测试。

@@ -7,7 +7,7 @@ Wayline 后端 TypeScript/Hono 微服务 monorepo。
 ## 服务
 
 - `gateway-worker`：唯一公网入口、JWT 身份解析和 Service Binding 路由；
-- `user-worker`：Hub/Admin 用户、密码认证、RS256 JWT 和 JWKS；
+- `user-worker`：Hub/Admin 用户、密码与 Google/GitHub OAuth 认证、RS256 JWT 和 JWKS；
 - `hub-worker`：Hub 组织领域边界；
 - `ai-worker`：AI 领域边界；
 - `oss-worker`：Supabase Storage 防腐层、对象路径授权和签名 URL。
@@ -29,6 +29,8 @@ Cloudflare 的 DEV/PROD 环境、Supabase、Hyperdrive 和部署步骤见
 [Cloudflare 与 Supabase 环境](./docs/features/CLOUDFLARE.md)。
 对象存储的 Bucket、Secret、部署和 API 使用方式见
 [Supabase 对象存储](./docs/features/OSS.md)。
+Google/GitHub 应用创建、环境变量和前端交换流程见
+[Google 与 GitHub OAuth](./docs/features/OAUTH.md)。
 
 常用环境命令：
 
