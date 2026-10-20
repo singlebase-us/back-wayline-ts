@@ -19,8 +19,9 @@ pnpm install
 pnpm check
 ```
 
-`build` 只执行 Wrangler dry-run，不会部署。测试默认使用内存实现和模拟
-Service Bindings，不连接真实 Cloudflare 或 Supabase。
+`build` 只执行 Wrangler dry-run，不会部署。默认测试在 Repository、Service Binding 和第三方
+服务 port 上使用按用例配置的 mock，不维护通用 In-Memory Repository，也不连接真实
+PostgreSQL、Cloudflare 或 Supabase。
 
 Hub 与 AI 的真实 PostgreSQL 契约必须使用独立测试库执行：
 

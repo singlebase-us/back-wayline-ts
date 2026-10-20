@@ -76,6 +76,16 @@ HTTP DTO 使用 Zod Schema 作为单一来源，并通过 `z.input` / `z.output`
 ESLint 会检查最关键的 domain、app 和 service 反向依赖。测试跟随所属 module；跨 Worker
 行为只能通过公开 wire contract 或测试 fixture 验证。
 
+## 测试边界
+
+- 纯领域规则直接做单元测试。
+- Service 测试在 domain port 上使用按用例配置的 mock，只声明当前场景的输入、输出和交互；
+  不实现另一套有状态 Repository。
+- HTTP 测试通过 bootstrap 的 Service 注入点替换用例层，验证身份、请求校验、Presenter 和错误
+  映射，不依赖数据库实现业务状态机。
+- PostgreSQL Adapter 的契约测试使用独立命令和专用 `_test` 数据库，不进入默认 `pnpm test`。
+- OAuth、对象存储等外部 port 同样使用聚焦当前场景的小型 Fake 或 mock。
+
 ## 与原 Go 结构的对应关系
 
 | Go                                | TypeScript/Hono                   |

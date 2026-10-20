@@ -1,8 +1,12 @@
+/* eslint-disable @typescript-eslint/unbound-method -- repository methods are Vitest mocks */
 import { describe, expect, it } from "vitest";
 import { ActorType } from "@wayline/common/identity";
-import { InMemoryHubTransaction } from "../shared/infra/in-memory-hub-transaction";
+import { mockPort, transactionWith } from "@wayline/testing";
+import type { AuditRepository } from "../audit/domain/repository";
+import type { DeveloperProfileRepositories } from "../shared/app/transaction";
 import type { AvatarStorage, UploadAvatarInput } from "./domain/avatar-storage";
 import { AvatarObjectNotFoundError, developerProfileErrors } from "./domain/error";
+import type { DeveloperProfileRepository } from "./domain/repository";
 import { DeveloperProfileService } from "./service/developer-profile-service";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
@@ -27,8 +31,7 @@ class TestAvatarStorage implements AvatarStorage {
 
 describe("developer profile service", () => {
   it("lets admins create and update without clearing omitted fields", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const service = new DeveloperProfileService(transaction, null, () => fixedNow);
+    const { audits, profiles, service } = fixture();
     const created = await service.create(
       { type: ActorType.AdminUser, id: adminId },
       {
@@ -41,6 +44,8 @@ describe("developer profile service", () => {
       "request-1",
     );
 
+    profiles.findById = async () => created;
+    profiles.update = async (_id, patch) => ({ ...created, ...patch, updatedAt: fixedNow });
     const updated = await service.update(
       { type: ActorType.AdminUser, id: adminId },
       created.id,
@@ -55,24 +60,26 @@ describe("developer profile service", () => {
       technologyStack: "TypeScript",
       strengths: "APIs",
     });
-    expect(transaction.snapshot().auditEvents.map((event) => event.action)).toEqual([
-      "developer_profile.created",
-      "developer_profile.updated",
-    ]);
-    expect(transaction.snapshot().auditEvents.map((event) => event.createdAt)).toEqual([
-      fixedNow,
-      fixedNow,
-    ]);
+    expect(audits.append).toHaveBeenCalledTimes(2);
+    expect(audits.append).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ action: "developer_profile.created", createdAt: fixedNow }),
+    );
+    expect(audits.append).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ action: "developer_profile.updated", createdAt: fixedNow }),
+    );
   });
 
   it("shares reads between users and admins but restricts writes to admins", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const service = new DeveloperProfileService(transaction, null, () => fixedNow);
+    const { profiles, service } = fixture();
     const profile = await service.create(
       { type: ActorType.AdminUser, id: adminId },
       { name: "Alex" },
       "request-1",
     );
+    profiles.findById = async () => profile;
+    profiles.list = async () => [profile];
 
     await expect(
       service.get({ type: ActorType.HubUser, id: userId }, profile.id),
@@ -88,12 +95,12 @@ describe("developer profile service", () => {
   });
 
   it("loads profiles in requested order while omitting duplicate and missing ids", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const service = new DeveloperProfileService(transaction, null, () => fixedNow);
+    const { profiles, service } = fixture();
     const admin = { type: ActorType.AdminUser, id: adminId };
     const user = { type: ActorType.HubUser, id: userId };
     const first = await service.create(admin, { name: "Alice" }, "request-1");
     const second = await service.create(admin, { name: "Bob" }, "request-2");
+    profiles.findByIds = async () => [first, second];
 
     await expect(
       service.batchGet(user, {
@@ -103,7 +110,7 @@ describe("developer profile service", () => {
   });
 
   it("validates names, description lengths and avatar protocols", async () => {
-    const service = new DeveloperProfileService(new InMemoryHubTransaction(), null, () => fixedNow);
+    const { service } = fixture();
 
     await expect(
       service.create({ type: ActorType.AdminUser, id: adminId }, { name: " " }, "request-1"),
@@ -118,11 +125,12 @@ describe("developer profile service", () => {
   });
 
   it("uploads and sets a verified OSS avatar without changing the profile during upload", async () => {
-    const transaction = new InMemoryHubTransaction();
     const storage = new TestAvatarStorage();
-    const service = new DeveloperProfileService(transaction, storage, () => fixedNow);
+    const { audits, profiles, service } = fixture(storage);
     const admin = { type: ActorType.AdminUser, id: adminId };
     const profile = await service.create(admin, { name: "Alex" }, "request-1");
+    profiles.findById = async () => profile;
+    profiles.update = async (_id, patch) => ({ ...profile, ...patch, updatedAt: fixedNow });
     const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
     const upload = await service.uploadAvatar(admin, {
@@ -145,18 +153,20 @@ describe("developer profile service", () => {
       service.setAvatar(admin, profile.id, { avatarUri: upload.uri }, "request-2"),
     ).resolves.toMatchObject({ avatarUrl: upload.uri });
     expect(storage.verifiedUri).toBe(upload.uri);
-    expect(transaction.snapshot().auditEvents.at(-1)).toMatchObject({
-      action: "developer_profile.updated",
-      changes: { avatar_url: { from: null, to: upload.uri } },
-    });
+    expect(audits.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "developer_profile.updated",
+        changes: { avatar_url: { from: null, to: upload.uri } },
+      }),
+    );
   });
 
   it("rejects missing avatar objects", async () => {
-    const transaction = new InMemoryHubTransaction();
     const storage = new TestAvatarStorage();
-    const service = new DeveloperProfileService(transaction, storage, () => fixedNow);
+    const { profiles, service } = fixture(storage);
     const admin = { type: ActorType.AdminUser, id: adminId };
     const profile = await service.create(admin, { name: "Alex" }, "request-1");
+    profiles.findById = async () => profile;
     storage.missing = true;
 
     await expect(
@@ -169,3 +179,17 @@ describe("developer profile service", () => {
     ).rejects.toBe(developerProfileErrors.avatarNotFound);
   });
 });
+
+function fixture(storage: AvatarStorage | null = null) {
+  const profiles = mockPort<DeveloperProfileRepository>();
+  const audits = mockPort<AuditRepository>();
+  const transaction = transactionWith<DeveloperProfileRepositories>({
+    developerProfiles: profiles,
+    audits,
+  });
+  return {
+    profiles,
+    audits,
+    service: new DeveloperProfileService(transaction, storage, () => fixedNow),
+  };
+}

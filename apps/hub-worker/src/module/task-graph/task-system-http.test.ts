@@ -1,352 +1,214 @@
-import { describe, expect, it } from "vitest";
-import type { AvatarStorage } from "../developer-profile/domain/avatar-storage";
-import { InMemoryHubTransaction } from "../shared/infra/in-memory-hub-transaction";
-import { createHubApp } from "../../platform/bootstrap/app";
+/* eslint-disable @typescript-eslint/unbound-method -- service methods are Vitest mocks */
+import { mockPort } from "@wayline/testing";
+import { describe, expect, it, vi } from "vitest";
+import type { DeveloperProfileService } from "../developer-profile/service/developer-profile-service";
+import type { DeliveryRequest } from "../delivery-request/domain/delivery-request";
+import type { DeliveryRequestService } from "../delivery-request/service/delivery-request-service";
+import type { OrganizationService } from "../organization/service/organization-service";
+import type { TaskNodeComment } from "../task-discussion/domain/task-node-comment";
+import type { TaskDiscussionService } from "../task-discussion/service/task-discussion-service";
+import { createHubApp, type HubServices } from "../../platform/bootstrap/app";
+import type { GraphMutationService } from "./service/graph-mutation-service";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const adminId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const mutationId = "33333333-3333-4333-8333-333333333333";
-
-const unavailableAvatarStorage: AvatarStorage = {
-  async upload() {
-    throw new Error("not used");
-  },
-  async verifyObject() {
-    throw new Error("not used");
-  },
-};
+const organizationId = "22222222-2222-4222-8222-222222222222";
+const deliveryRequestId = "33333333-3333-4333-8333-333333333333";
+const groupId = "44444444-4444-4444-8444-444444444444";
+const mutationId = "55555555-5555-4555-8555-555555555555";
+const commentId = "66666666-6666-4666-8666-666666666666";
+const now = new Date("2026-10-20T08:00:00.000Z");
 
 describe("task system HTTP API", () => {
-  it("supports groups, revision history, admin status, graph mutations and comments", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const app = createHubApp({
-      readiness: { check: async () => undefined },
-      transaction,
-      avatarStorage: unavailableAvatarStorage,
-    });
-    const userHeaders = { "X-User-ID": ownerId };
-    const adminHeaders = { "X-Admin-ID": adminId };
-
-    const organization = await requestJson<{ id: string }>(
-      app,
-      "/api/v1/organizations",
-      "POST",
-      userHeaders,
-      { name: "Studio" },
-      201,
-    );
-    const groups = await requestJson<Array<{ id: string; is_default: boolean }>>(
-      app,
-      `/api/v1/organizations/${organization.id}/task-groups`,
-      "GET",
-      userHeaders,
-      undefined,
-      200,
-    );
-    const defaultGroup = groups.find((group) => group.is_default);
-    expect(defaultGroup).toBeDefined();
-
-    const customGroup = await requestJson<{ id: string }>(
-      app,
-      `/api/v1/organizations/${organization.id}/task-groups`,
-      "POST",
-      userHeaders,
-      { name: "Backend" },
-      201,
-    );
-    const delivery = await requestJson<{
-      id: string;
-      task_group_id: string;
-      current_revision_number: number;
-      graph_revision: number;
-    }>(
-      app,
-      `/api/v1/organizations/${organization.id}/delivery-requests`,
-      "POST",
-      userHeaders,
-      { task_group_id: customGroup.id, title: "Authentication", description: "Add login" },
-      201,
-    );
-    expect(delivery).toMatchObject({
-      task_group_id: customGroup.id,
-      current_revision_number: 1,
-      graph_revision: 0,
+  it("adds organization_name only to the admin task list", async () => {
+    const { app, services } = fixture();
+    const request = deliveryRequest();
+    vi.mocked(services.deliveryRequests.listDeliveryRequests).mockResolvedValue({
+      items: [{ request, organizationName: "Studio" }],
+      nextCursor: null,
     });
 
-    const tasksById = await requestJson<{
-      items: Array<{ id: string; organization_name: string }>;
-    }>(
+    const admin = await requestJson<{ items: Array<Record<string, unknown>> }>(
       app,
-      `/api/v1/admin/delivery-requests?id=${delivery.id}`,
+      `/api/v1/admin/delivery-requests?id=${deliveryRequestId}`,
       "GET",
-      adminHeaders,
-      undefined,
-      200,
+      { "X-Admin-ID": adminId },
     );
-    expect(tasksById.items.map((item) => item.id)).toEqual([delivery.id]);
-    expect(tasksById.items[0]?.organization_name).toBe("Studio");
-
-    const userTasks = await requestJson<{ items: Array<{ id: string }> }>(
-      app,
-      `/api/v1/organizations/${organization.id}/delivery-requests`,
-      "GET",
-      userHeaders,
-      undefined,
-      200,
-    );
-    expect(userTasks.items).toEqual([expect.objectContaining({ id: delivery.id })]);
-    expect(userTasks.items[0]).not.toHaveProperty("organization_name");
-
-    const tasksByOtherId = await requestJson<{ items: Array<{ id: string }> }>(
-      app,
-      "/api/v1/admin/delivery-requests?id=44444444-4444-4444-8444-444444444444",
-      "GET",
-      adminHeaders,
-      undefined,
-      200,
-    );
-    expect(tasksByOtherId.items).toEqual([]);
-
-    const tasksByUserId = await requestJson<{ items: Array<{ user_id: string }> }>(
-      app,
-      `/api/v1/admin/delivery-requests?user_id=${ownerId}`,
-      "GET",
-      adminHeaders,
-      undefined,
-      200,
-    );
-    expect(tasksByUserId.items.map((item) => item.user_id)).toEqual([ownerId]);
-
-    const tasksByOtherUser = await requestJson<{ items: Array<{ user_id: string }> }>(
-      app,
-      "/api/v1/admin/delivery-requests?user_id=22222222-2222-4222-8222-222222222222",
-      "GET",
-      adminHeaders,
-      undefined,
-      200,
-    );
-    expect(tasksByOtherUser.items).toEqual([]);
-
-    const revised = await requestJson<{ current_revision_number: number; description: string }>(
-      app,
-      `/api/v1/delivery-requests/${delivery.id}/revisions`,
-      "POST",
-      userHeaders,
-      {
-        base_revision_number: 1,
-        title: "Authentication",
-        description: "Add login and logout",
-        change_summary: "Add logout",
-      },
-      200,
-    );
-    expect(revised).toMatchObject({
-      current_revision_number: 2,
-      description: "Add login and logout",
+    expect(admin.items[0]).toMatchObject({
+      id: deliveryRequestId,
+      organization_name: "Studio",
     });
 
-    await requestJson(
+    const user = await requestJson<{ items: Array<Record<string, unknown>> }>(
       app,
-      `/api/v1/task-groups/${customGroup.id}`,
-      "DELETE",
-      userHeaders,
-      undefined,
-      200,
-    );
-    const moved = await requestJson<{ task_group_id: string }>(
-      app,
-      `/api/v1/delivery-requests/${delivery.id}`,
+      `/api/v1/organizations/${organizationId}/delivery-requests`,
       "GET",
-      userHeaders,
-      undefined,
-      200,
+      { "X-User-ID": ownerId },
     );
-    expect(moved.task_group_id).toBe(defaultGroup?.id);
+    expect(user.items[0]).toMatchObject({ id: deliveryRequestId });
+    expect(user.items[0]).not.toHaveProperty("organization_name");
+  });
 
-    const adminDetail = await requestJson<{ id: string }>(
-      app,
-      `/api/v1/admin/delivery-requests/${delivery.id}`,
-      "GET",
-      adminHeaders,
-      undefined,
-      200,
+  it("preserves task descriptions in graph output and maps mutation submission", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.graphMutations.getGraph).mockResolvedValue({
+      schema_version: "graph-document/v1",
+      graph_type: "task-graph/v1",
+      graph_id: deliveryRequestId,
+      revision: 1,
+      nodes: [
+        {
+          ref: "n_TASK00000001",
+          type: "task",
+          attributes: {
+            title: "Implement authentication",
+            description: "Implement login, token refresh, and logout.",
+            status: "not_started",
+            priority: "high",
+            assignee_developer_profile_id: null,
+            planned_start_at: null,
+            estimated_minutes: 120,
+            estimate_source: "manual",
+          },
+        },
+        {
+          ref: "n_SUMMARY00001",
+          type: "summary",
+          attributes: { title: "Authentication delivered" },
+        },
+      ],
+      edges: [],
+    });
+    vi.mocked(services.graphMutations.applyMutation).mockResolvedValue({
+      mutation_id: mutationId,
+      graph_id: deliveryRequestId,
+      previous_revision: 0,
+      revision: 1,
+      created_refs: { nodes: {}, edges: {} },
+    });
+
+    const graph = await requestJson<{
+      nodes: Array<{ type: string; attributes: Record<string, unknown> }>;
+    }>(app, `/api/v1/delivery-requests/${deliveryRequestId}/task-graph`, "GET", {
+      "X-User-ID": ownerId,
+    });
+    expect(graph.nodes.find(({ type }) => type === "task")?.attributes).toMatchObject({
+      description: "Implement login, token refresh, and logout.",
+    });
+    expect(graph.nodes.find(({ type }) => type === "summary")?.attributes).not.toHaveProperty(
+      "description",
     );
-    expect(adminDetail.id).toBe(delivery.id);
-    expect(adminDetail).not.toHaveProperty("organization_name");
 
-    const completed = await requestJson<{ status: string }>(
+    const mutation = initialMutation();
+    const applied = await requestJson<{ revision: number }>(
       app,
-      `/api/v1/admin/delivery-requests/${delivery.id}`,
-      "PATCH",
-      adminHeaders,
-      { status: "completed" },
-      200,
-    );
-    expect(completed.status).toBe("completed");
-
-    const mutation = initialGraphMutation(delivery.id);
-    const preview = await requestJson<{ resulting_revision: number }>(
-      app,
-      `/api/v1/admin/delivery-requests/${delivery.id}/task-graph/mutation-previews`,
+      `/api/v1/admin/delivery-requests/${deliveryRequestId}/task-graph/mutations`,
       "POST",
-      adminHeaders,
-      mutation,
-      200,
-    );
-    expect(preview.resulting_revision).toBe(1);
-    expect(transaction.snapshot().deliveryRequests[0]?.graphRevision).toBe(0);
-
-    const applied = await requestJson<{
-      revision: number;
-      created_refs: { nodes: Record<string, string> };
-    }>(
-      app,
-      `/api/v1/admin/delivery-requests/${delivery.id}/task-graph/mutations`,
-      "POST",
-      adminHeaders,
+      { "X-Admin-ID": adminId },
       mutation,
       201,
     );
     expect(applied.revision).toBe(1);
-    const taskRef = applied.created_refs.nodes.$node_1;
-    expect(taskRef).toMatch(/^n_[A-Z0-9]{12}$/);
-
-    const replay = await requestJson<{ revision: number }>(
-      app,
-      `/api/v1/admin/delivery-requests/${delivery.id}/task-graph/mutations`,
-      "POST",
-      adminHeaders,
+    expect(services.graphMutations.applyMutation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: adminId, type: "admin" }),
+      deliveryRequestId,
       mutation,
-      201,
+      expect.any(String),
     );
-    expect(replay.revision).toBe(1);
-    expect(transaction.snapshot().graphMutations).toHaveLength(1);
+  });
 
-    const conflictResponse = await app.request(
-      `http://hub/api/v1/admin/delivery-requests/${delivery.id}/task-graph/mutations`,
-      jsonRequest("POST", adminHeaders, { ...mutation, summary: "different payload" }),
-    );
-    expect(conflictResponse.status).toBe(409);
-    expect(await conflictResponse.json()).toMatchObject({ code: "GRAPH_MUTATION_ID_CONFLICT" });
-
-    const graph = await requestJson<{
-      revision: number;
-      nodes: Array<{ ref: string; type: string; attributes: Record<string, unknown> }>;
-    }>(
-      app,
-      `/api/v1/delivery-requests/${delivery.id}/task-graph`,
-      "GET",
-      userHeaders,
-      undefined,
-      200,
-    );
-    expect(graph).toMatchObject({ revision: 1 });
-    expect(graph.nodes).toHaveLength(2);
-    expect(graph.nodes.find((node) => node.type === "task")?.attributes).toMatchObject({
-      title: "Implement authentication",
-      description: "Implement login, refresh-token rotation, and logout endpoints.",
+  it("maps task node comment creation without mutating graph state in the router", async () => {
+    const { app, services } = fixture();
+    const comment: TaskNodeComment = {
+      id: commentId,
+      taskNodeId: "77777777-7777-4777-8777-777777777777",
+      userId: ownerId,
+      content: "Keep refresh tokens revocable.",
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    vi.mocked(services.taskDiscussions.createComment).mockResolvedValue({
+      comment,
+      nodeRef: "n_TASK00000001",
     });
-    expect(graph.nodes.find((node) => node.type === "summary")?.attributes).not.toHaveProperty(
-      "description",
-    );
 
-    const comment = await requestJson<{ node_ref: string; content: string }>(
+    const result = await requestJson<{ node_ref: string; content: string }>(
       app,
-      `/api/v1/delivery-requests/${delivery.id}/task-graph/nodes/${taskRef}/comments`,
+      `/api/v1/delivery-requests/${deliveryRequestId}/task-graph/nodes/n_TASK00000001/comments`,
       "POST",
-      userHeaders,
-      { content: " Please keep refresh tokens revocable. " },
+      { "X-User-ID": ownerId },
+      { content: comment.content },
       201,
     );
-    expect(comment).toMatchObject({
-      node_ref: taskRef,
-      content: "Please keep refresh tokens revocable.",
-    });
-
-    const snapshot = transaction.snapshot();
-    expect(snapshot.auditEvents.map((event) => event.action)).toEqual(
-      expect.arrayContaining([
-        "task_group.created",
-        "delivery_request.created",
-        "delivery_request.revised",
-        "task_group.deleted",
-        "delivery_request.status_changed",
-        "task_graph.mutated",
-        "task_node_comment.created",
-      ]),
-    );
+    expect(result).toMatchObject({ node_ref: "n_TASK00000001", content: comment.content });
   });
 });
 
-function initialGraphMutation(graphId: string) {
+function fixture() {
+  const services: HubServices = {
+    organizations: mockPort<OrganizationService>(),
+    developerProfiles: mockPort<DeveloperProfileService>(),
+    deliveryRequests: mockPort<DeliveryRequestService>(),
+    graphMutations: mockPort<GraphMutationService>(),
+    taskDiscussions: mockPort<TaskDiscussionService>(),
+  };
   return {
-    schema_version: "graph-mutation/v1",
-    graph_type: "task-graph/v1",
-    graph_id: graphId,
+    services,
+    app: createHubApp({ readiness: { check: async () => undefined }, services }),
+  };
+}
+
+function deliveryRequest(): DeliveryRequest {
+  return {
+    id: deliveryRequestId,
+    organizationId,
+    taskGroupId: groupId,
+    title: "Authentication",
+    description: "Add login",
+    status: "pending_analysis",
+    currentRevisionNumber: 1,
+    graphRevision: 0,
+    userId: ownerId,
+    isDeleted: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function initialMutation() {
+  return {
+    schema_version: "graph-mutation/v1" as const,
+    graph_type: "task-graph/v1" as const,
+    graph_id: deliveryRequestId,
     base_revision: 0,
     mutation_id: mutationId,
     summary: "Create initial graph",
     operations: [
       {
-        op_id: "op_1",
-        op: "create_node",
-        local_ref: "$node_1",
-        node_type: "task",
-        attributes: {
-          title: "Implement authentication",
-          description: "Implement login, refresh-token rotation, and logout endpoints.",
-          status: "not_started",
-          priority: "high",
-          assignee_developer_profile_id: null,
-          planned_start_at: null,
-          estimated_minutes: 120,
-          estimate_source: "manual",
-        },
-      },
-      {
-        op_id: "op_2",
-        op: "create_node",
-        local_ref: "$node_2",
-        node_type: "summary",
+        op_id: "create_summary",
+        op: "create_node" as const,
+        local_ref: "$node_summary",
+        node_type: "summary" as const,
         attributes: { title: "Authentication delivered" },
-      },
-      {
-        op_id: "op_3",
-        op: "create_edge",
-        local_ref: "$edge_1",
-        source_ref: "$node_1",
-        target_ref: "$node_2",
-        attributes: {},
       },
     ],
   };
 }
 
-async function requestJson<T = unknown>(
+async function requestJson<T>(
   app: ReturnType<typeof createHubApp>,
   path: string,
-  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  method: "GET" | "POST",
   headers: Record<string, string>,
-  body: unknown,
-  expectedStatus: number,
-): Promise<T> {
-  const response = await app.request(`http://hub${path}`, jsonRequest(method, headers, body));
-  expect(response.status, await response.clone().text()).toBe(expectedStatus);
-  const payload = await response.json<{ data: T }>();
-  return payload.data;
-}
-
-function jsonRequest(
-  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  actorHeader: Record<string, string>,
   body?: unknown,
-): RequestInit {
-  return {
+  expectedStatus = 200,
+): Promise<T> {
+  const response = await app.request(`http://hub${path}`, {
     method,
-    headers: {
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...actorHeader,
-    },
+    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  };
+  });
+  expect(response.status, await response.clone().text()).toBe(expectedStatus);
+  return (await response.json<{ data: T }>()).data;
 }

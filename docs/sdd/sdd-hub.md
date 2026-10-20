@@ -630,7 +630,7 @@ apps/hub-worker/src/
 - Task System 通过 Organization Access 和 Developer Eligibility 能力协作，不接收其他 Module 的 Repository；
 - app 使用框架无关的 Zod Schema 维护请求/响应契约，并从 Schema 推导 DTO 类型；
 - controller 将 app Schema 绑定到各自的 OpenAPI route，负责可信身份头和显式 Presenter；
-- infra 引用 domain 数据契约，实现 PostgreSQL 或内存 Adapter；platform/database 装配物理事务；
+- infra 引用 domain 数据契约，实现 PostgreSQL Adapter；platform/database 装配物理事务；
 - bootstrap 只负责依赖装配；
 - 不跨 Worker 深度导入代码，Actor wire contract 与可信身份头解析复用
   `@wayline/common/identity`。
@@ -674,7 +674,9 @@ apps/hub-worker/src/
 - 数据库允许暂存尚未通过 DAG 业务校验的结构，不包含递归 DAG trigger/function；
 - 稳定分页不重复、不遗漏。
 
-默认单元测试继续使用内存 Repository，不连接真实 Cloudflare 或远端 PostgreSQL。Migration 集成测试使用隔离的本地/CI PostgreSQL；若当前 CI 没有数据库服务，至少保留可独立运行的 migration 验证命令并在交付记录中说明实际执行结果。
+默认测试通过按用例配置的 Repository port mock 和 Service mock 隔离持久化与外部服务，不维护
+通用 In-Memory Repository/Transaction，也不连接真实 Cloudflare 或 PostgreSQL。PostgreSQL
+Adapter 契约和 migration 验证使用独立命令及专用测试库执行，不进入默认单元测试。
 
 ### 10.3 HTTP、契约和跨服务边界测试
 
@@ -708,7 +710,7 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 截至 2026-10-19，Hub 基础 MVP 已实现：
 
 - Organization、Membership、Developer Profile 和 Audit Event 的领域模型、Drizzle Schema 与 PostgreSQL Repository；
-- 显式的 `PostgresHubTransaction` 和可回滚的 `InMemoryHubTransaction`；
+- 显式的 `PostgresHubTransaction`，以及基于 port mock 的事务编排测试；
 - Organization 与 Developer Profile 各自独立的对外、后台 Router，共享对应 Service；
 - Organization 的 Membership 范围、Owner 状态治理、Admin 后台全量查询与幂等软删除；
 - Developer Profile 的 Hub User 只读与 Admin 后台维护；
@@ -717,7 +719,7 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 - Cloudflare Worker、Docker、健康检查、OpenAPI 和 PostgreSQL 连接边界；
 - Service、Schema 与 HTTP 集成测试。
 
-任务系统已经新增 `000006_add-task-graph-model` SQL migration 和对应 Drizzle Schema、domain、PostgreSQL/内存 Repository、共享事务 Service、Hub/Admin Router 与 OpenAPI。当前实现覆盖任务分组 CRUD 和删除迁移、Delivery Request 当前快照与不可变修订历史、Admin 手动状态、Graph Document/Mutation 预览与幂等提交，以及 Hub User 节点评论创建和分页读取。实际工时、AI 分析和扩展评论能力仍未实现。
+任务系统已经新增 `000006_add-task-graph-model` SQL migration 和对应 Drizzle Schema、domain、PostgreSQL Repository、共享事务 Service、Hub/Admin Router 与 OpenAPI。当前实现覆盖任务分组 CRUD 和删除迁移、Delivery Request 当前快照与不可变修订历史、Admin 手动状态、Graph Document/Mutation 预览与幂等提交，以及 Hub User 节点评论创建和分页读取。实际工时、AI 分析和扩展评论能力仍未实现。
 
 ## 13. 当前阶段验收标准
 
@@ -781,7 +783,7 @@ H4 完成时必须满足：
 
 - 用户批准 SDD 后先提交文档，再开始实现；
 - 按仓库统一约定将软删除持久化字段由草案中的 `deleted_at` 校正为 `is_deleted`，产品语义不变；
-- 完成 Organization Membership、Developer Profile、Audit Event migration，以及 PostgreSQL/内存事务能力；
+- 完成 Organization Membership、Developer Profile、Audit Event migration、PostgreSQL 事务能力和 port mock 测试；
 - 完成 Organization 和 Developer Profile 的双 Router、共享 Service、权限、分页、状态转换与事务审计；
 - 路由层强制校验预期 Actor Type，防止 Admin 与 Hub User 互相替代；
 - 新增 Service、Schema 和 HTTP 集成测试，未实现任何任务图相关内容。
@@ -845,7 +847,7 @@ H4 完成时必须满足：
 
 ### 2026-10-19 / 事务能力收窄
 
-- PostgreSQL 与 in-memory 事务 adapter 继续组装 Hub 的完整 Repository 集合并保持原子性；
+- PostgreSQL 事务 adapter 继续组装 Hub 的完整 Repository 集合并保持原子性；
 - Organization 用例的事务 interface 只暴露 Organization 与 Audit Repository；
 - Developer Profile 用例的事务 interface 只暴露 Developer Profile 与 Audit Repository；
 - 新增业务 module 仍在 adapter 内集中组装，但不会扩大已有用例可见的持久化能力；
@@ -895,7 +897,7 @@ H4 完成时必须满足：
 - 增加 Graph Mutation 持久化，支持 revision 乐观锁、`mutation_id` 幂等、预览、结果查询和事务审计；
 - 实现任务分组、Delivery Request、修订历史、Admin 状态管理、任务图和节点评论的数据库版 API；
 - Task Graph domain 在内存最终态执行唯一 Summary Node、Summary 无出边、无环、全节点汇聚、引用和属性校验；
-- 增加 PostgreSQL/内存 Repository、原子事务编排、Hub/Admin 独立 Router、OpenAPI 和 HTTP/领域测试；
+- 增加 PostgreSQL Repository、原子事务编排、Hub/Admin 独立 Router、OpenAPI 和基于 port mock 的 HTTP/领域测试；
 - PostgreSQL 17 完成 `000006` up/down 和已有 Organization 默认分组回填验证；
 - `pnpm check` 全量通过，包括格式、lint、类型检查、149 项测试、OpenAPI、五个 Worker 构建和 Docker 构建；
 - 文档版本更新为 0.19，H6 完成。

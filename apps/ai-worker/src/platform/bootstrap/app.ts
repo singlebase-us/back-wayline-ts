@@ -17,21 +17,34 @@ export interface AiBindings {
   AI_DATABASE: Hyperdrive;
 }
 
-export interface AiAppDependencies {
+interface AiRepositoryDependencies {
   readiness: ReadinessProbe;
   prompts: AgentPromptRepository;
   analysisResults: AgentAnalysisResultRepository;
 }
 
+interface AiServiceDependencies {
+  readiness: ReadinessProbe;
+  promptService: AgentPromptService;
+  analysisResultService: AgentAnalysisResultService;
+}
+
+export type AiAppDependencies = AiRepositoryDependencies | AiServiceDependencies;
+
 export function createAiApp(dependencies: AiAppDependencies): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
-  const promptService = new AgentPromptService(dependencies.prompts);
-  const analysisResultService = new AgentAnalysisResultService(
-    dependencies.analysisResults,
-    dependencies.prompts,
-  );
+  const { promptService, analysisResultService } =
+    "promptService" in dependencies
+      ? dependencies
+      : {
+          promptService: new AgentPromptService(dependencies.prompts),
+          analysisResultService: new AgentAnalysisResultService(
+            dependencies.analysisResults,
+            dependencies.prompts,
+          ),
+        };
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
   app.route("/", createAdminAgentPromptRouter(promptService));
   app.route("/", createAdminAgentAnalysisResultRouter(analysisResultService));

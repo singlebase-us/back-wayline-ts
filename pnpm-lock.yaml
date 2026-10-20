@@ -74,6 +74,9 @@ importers:
       "@types/pg":
         specifier: latest
         version: 8.23.1
+      "@wayline/testing":
+        specifier: workspace:*
+        version: link:../../packages/testing
 
   apps/gateway-worker:
     dependencies:
@@ -136,6 +139,9 @@ importers:
       "@types/pg":
         specifier: latest
         version: 8.23.1
+      "@wayline/testing":
+        specifier: workspace:*
+        version: link:../../packages/testing
 
   apps/oss-worker:
     dependencies:
@@ -204,6 +210,9 @@ importers:
       "@types/pg":
         specifier: latest
         version: 8.23.1
+      "@wayline/testing":
+        specifier: workspace:*
+        version: link:../../packages/testing
       tsx:
         specifier: latest
         version: 4.23.15
@@ -247,7 +256,11 @@ importers:
         specifier: latest
         version: 4.6.7
 
-  packages/testing: {}
+  packages/testing:
+    devDependencies:
+      vitest:
+        specifier: latest
+        version: 5.0.5(@types/node@26.6.5)(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
 packages:
   "@asteasolutions/zod-to-openapi@9.1.0":

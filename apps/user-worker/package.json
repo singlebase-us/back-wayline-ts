@@ -21,6 +21,7 @@
     "zod": "latest"
   },
   "devDependencies": {
+    "@wayline/testing": "workspace:*",
     "@types/node": "latest",
     "@types/pg": "latest",
     "tsx": "latest"

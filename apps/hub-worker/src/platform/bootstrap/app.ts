@@ -30,34 +30,54 @@ export interface HubBindings {
   HUB_OSS_API_KEY: string;
 }
 
-export interface HubAppDependencies {
+interface HubInfrastructureDependencies {
   readiness: ReadinessProbe;
   transaction: HubTransaction;
   avatarStorage: AvatarStorage;
 }
 
+export interface HubServices {
+  organizations: OrganizationService;
+  developerProfiles: DeveloperProfileService;
+  deliveryRequests: DeliveryRequestService;
+  graphMutations: GraphMutationService;
+  taskDiscussions: TaskDiscussionService;
+}
+
+interface HubServiceDependencies {
+  readiness: ReadinessProbe;
+  services: HubServices;
+}
+
+export type HubAppDependencies = HubInfrastructureDependencies | HubServiceDependencies;
+
 export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
-  const organizationService = new OrganizationService(dependencies.transaction);
-  const developerProfileService = new DeveloperProfileService(
-    dependencies.transaction,
-    dependencies.avatarStorage,
-  );
-  const deliveryRequestService = new DeliveryRequestService(dependencies.transaction);
-  const graphMutationService = new GraphMutationService(dependencies.transaction);
-  const taskDiscussionService = new TaskDiscussionService(dependencies.transaction);
+  const services =
+    "services" in dependencies
+      ? dependencies.services
+      : {
+          organizations: new OrganizationService(dependencies.transaction),
+          developerProfiles: new DeveloperProfileService(
+            dependencies.transaction,
+            dependencies.avatarStorage,
+          ),
+          deliveryRequests: new DeliveryRequestService(dependencies.transaction),
+          graphMutations: new GraphMutationService(dependencies.transaction),
+          taskDiscussions: new TaskDiscussionService(dependencies.transaction),
+        };
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
-  app.route("/", createOrganizationRouter(organizationService));
-  app.route("/", createAdminOrganizationRouter(organizationService));
-  app.route("/", createDeveloperProfileRouter(developerProfileService));
-  app.route("/", createAdminDeveloperProfileRouter(developerProfileService));
-  app.route("/", createDeliveryRequestRouter(deliveryRequestService));
-  app.route("/", createAdminDeliveryRequestRouter(deliveryRequestService));
-  app.route("/", createTaskGraphRouter(graphMutationService));
-  app.route("/", createAdminTaskGraphRouter(graphMutationService));
-  app.route("/", createTaskDiscussionRouter(taskDiscussionService));
+  app.route("/", createOrganizationRouter(services.organizations));
+  app.route("/", createAdminOrganizationRouter(services.organizations));
+  app.route("/", createDeveloperProfileRouter(services.developerProfiles));
+  app.route("/", createAdminDeveloperProfileRouter(services.developerProfiles));
+  app.route("/", createDeliveryRequestRouter(services.deliveryRequests));
+  app.route("/", createAdminDeliveryRequestRouter(services.deliveryRequests));
+  app.route("/", createTaskGraphRouter(services.graphMutations));
+  app.route("/", createAdminTaskGraphRouter(services.graphMutations));
+  app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
   return app;
 }
 

@@ -42,7 +42,7 @@ export interface UserBindings {
   USER_OSS_API_KEY: string;
 }
 
-export interface UserAppDependencies {
+interface UserRepositoryDependencies {
   repository: UserRepository;
   hasher: PasswordHasher;
   tokens: AuthTokenProvider & JwksProvider;
@@ -51,20 +51,34 @@ export interface UserAppDependencies {
   oauthProviders?: OAuthProviders;
 }
 
+interface UserServiceDependencies {
+  readiness: ReadinessProbe;
+  service: UserService;
+  jwks: JwksProvider;
+}
+
+export type UserAppDependencies = UserRepositoryDependencies | UserServiceDependencies;
+
 export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
-  const service = new UserService(
-    dependencies.repository,
-    dependencies.hasher,
-    new PasswordValidator(),
-    dependencies.tokens,
-    dependencies.avatarStorage,
-    dependencies.oauthProviders,
-  );
-  app.route("/", createUserRouter({ service, jwks: dependencies.tokens }));
+  const { service, jwks } =
+    "service" in dependencies
+      ? dependencies
+      : {
+          service: new UserService(
+            dependencies.repository,
+            dependencies.hasher,
+            new PasswordValidator(),
+            dependencies.tokens,
+            dependencies.avatarStorage,
+            dependencies.oauthProviders,
+          ),
+          jwks: dependencies.tokens,
+        };
+  app.route("/", createUserRouter({ service, jwks }));
   app.route("/", createAdminUserRouter(service));
   app.route("/", createAdminHubUserRouter(service));
   return app;

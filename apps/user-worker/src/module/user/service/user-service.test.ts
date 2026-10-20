@@ -1,12 +1,11 @@
+import { mockPort } from "@wayline/testing";
 import { describe, expect, it } from "vitest";
 import type { AvatarStorage, UploadAvatarInput } from "../domain/avatar-storage";
 import { AvatarObjectNotFoundError } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
-import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
-import type { HubUserPatch } from "../domain/repository";
-import type { ContactInfo, User } from "../domain/user";
+import type { User } from "../domain/user";
 import { UserService } from "./user-service";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
@@ -31,73 +30,6 @@ const hasher: PasswordHasher = {
 };
 const passwordValidator: PasswordValidator = { isValid: () => true };
 
-class TestUserRepository implements UserRepository {
-  constructor(private user: User) {}
-
-  async createHubUser(user: User): Promise<void> {
-    this.user = user;
-  }
-  async createAdminUser(): Promise<void> {}
-  async findHubUserById(id: string): Promise<User | null> {
-    return this.user.id === id ? this.user : null;
-  }
-  async findHubUserByEmail(email: string): Promise<User | null> {
-    return this.user.email === email ? this.user : null;
-  }
-  async findAdminUserById(): Promise<User | null> {
-    return null;
-  }
-  async findAdminUserByEmail(): Promise<User | null> {
-    return null;
-  }
-  async listHubUsers(): Promise<User[]> {
-    return this.user.isDeleted ? [] : [this.user];
-  }
-  async listAdminUsers(): Promise<User[]> {
-    return [];
-  }
-  async resolveHubUserByOAuthIdentity(_identity: OAuthIdentity, newUser: User): Promise<User> {
-    this.user = newUser;
-    return newUser;
-  }
-  async updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null> {
-    if (this.user.id !== id || this.user.isDeleted) return null;
-    this.user = { ...this.user, ...patch, updatedAt: at };
-    return this.user;
-  }
-  async updateAdminUser(): Promise<User | null> {
-    return null;
-  }
-  async softDeleteHubUser(id: string, at: Date) {
-    if (this.user.id !== id) return null;
-    const changed = !this.user.isDeleted;
-    this.user = { ...this.user, isDeleted: true, updatedAt: at };
-    return { user: this.user, changed };
-  }
-  async softDeleteAdminUser() {
-    return null;
-  }
-  async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
-    if (this.user.id !== id) return null;
-    this.user = { ...this.user, avatarUri, updatedAt: at };
-    return this.user;
-  }
-  async updateHubUserContactInfo(
-    id: string,
-    contactInfo: ContactInfo,
-    at: Date,
-  ): Promise<User | null> {
-    if (this.user.id !== id) return null;
-    this.user = { ...this.user, contactInfo, updatedAt: at };
-    return this.user;
-  }
-  async recordLogin(): Promise<void> {}
-  async revokeRefreshToken(): Promise<void> {}
-  async isRefreshTokenRevoked(): Promise<boolean> {
-    return false;
-  }
-}
-
 async function fixture() {
   const storage = new TestAvatarStorage();
   const now = new Date("2026-10-19T10:00:00.000Z");
@@ -115,7 +47,20 @@ async function fixture() {
     createdAt: now,
     updatedAt: now,
   };
-  const repository = new TestUserRepository(user);
+  let current = user;
+  const repository = mockPort<UserRepository>({
+    findHubUserById: async (id) => (current.id === id ? current : null),
+    updateHubUserAvatar: async (id, avatarUri, at) => {
+      if (current.id !== id) return null;
+      current = { ...current, avatarUri, updatedAt: at };
+      return current;
+    },
+    updateHubUserContactInfo: async (id, contactInfo, at) => {
+      if (current.id !== id) return null;
+      current = { ...current, contactInfo, updatedAt: at };
+      return current;
+    },
+  });
   return {
     repository,
     storage,

@@ -1,8 +1,12 @@
+/* eslint-disable @typescript-eslint/unbound-method -- repository methods are Vitest mocks */
 import { describe, expect, it } from "vitest";
 import { ActorType } from "@wayline/common/identity";
-import { InMemoryHubTransaction } from "../shared/infra/in-memory-hub-transaction";
+import { mockPort, transactionWith } from "@wayline/testing";
+import type { AuditRepository } from "../audit/domain/repository";
+import type { OrganizationRepositories } from "../shared/app/transaction";
 import { organizationErrors } from "./domain/error";
 import type { Organization, OrganizationMembership } from "./domain/organization";
+import type { OrganizationRepository } from "./domain/repository";
 import { OrganizationService } from "./service/organization-service";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
@@ -13,8 +17,7 @@ const fixedNow = new Date("2026-10-19T08:00:00.000Z");
 
 describe("organization service", () => {
   it("creates an organization, owner membership and audit event atomically", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const service = new OrganizationService(transaction, () => fixedNow);
+    const { audits, organizations, service } = fixture();
 
     const result = await service.create(
       { type: ActorType.HubUser, id: userId },
@@ -26,16 +29,15 @@ describe("organization service", () => {
       organization: { ownerHubUserId: userId, name: "Acme", status: "active" },
       currentUserRole: "owner",
     });
-    const state = transaction.snapshot();
-    expect(state.organizations).toHaveLength(1);
-    expect(state.memberships).toEqual([
+    expect(organizations.createOrganization).toHaveBeenCalledWith(result.organization);
+    expect(organizations.createMembership).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: result.organization.id,
         hubUserId: userId,
         role: "owner",
       }),
-    ]);
-    expect(state.auditEvents).toEqual([
+    );
+    expect(audits.append).toHaveBeenCalledWith(
       expect.objectContaining({
         actorType: "user",
         actorId: userId,
@@ -43,18 +45,18 @@ describe("organization service", () => {
         requestId: "request-1",
         createdAt: fixedNow,
       }),
-    ]);
+    );
   });
 
   it("applies membership scope to users and full scope to admins", async () => {
-    const transaction = new InMemoryHubTransaction();
-    const service = new OrganizationService(transaction, () => fixedNow);
-    await service.create({ type: ActorType.HubUser, id: userId }, { name: "First" }, "request-1");
-    await service.create(
-      { type: ActorType.HubUser, id: otherUserId },
-      { name: "Second" },
-      "request-2",
-    );
+    const { organizations, service } = fixture();
+    organizations.listForUser = async () => [
+      { organization: organization(organizationId, userId, "First"), role: "owner" },
+    ];
+    organizations.listAll = async () => [
+      organization(organizationId, userId, "First"),
+      organization("3990d1a7-2448-4f13-9d7d-ab27e65255ba", otherUserId, "Second"),
+    ];
 
     const userPage = await service.list({ type: ActorType.HubUser, id: userId }, { limit: 20 });
     const adminPage = await service.list({ type: ActorType.AdminUser, id: adminId }, { limit: 20 });
@@ -68,12 +70,15 @@ describe("organization service", () => {
   });
 
   it("allows only the owner to modify and hides organizations from non-members", async () => {
-    const transaction = new InMemoryHubTransaction();
-    transaction.seedOrganization(organization(), [
-      membership(userId, "owner"),
-      membership(otherUserId, "collaborator"),
-    ]);
-    const service = new OrganizationService(transaction, () => fixedNow);
+    const { organizations, service } = fixture();
+    organizations.findById = async () => organization();
+    organizations.findMembership = async (_organizationId, memberId) =>
+      memberId === userId
+        ? membership(userId, "owner")
+        : memberId === otherUserId
+          ? membership(otherUserId, "collaborator")
+          : null;
+    organizations.update = async (_id, patch) => ({ ...organization(), ...patch });
 
     await expect(
       service.update(
@@ -100,9 +105,14 @@ describe("organization service", () => {
   });
 
   it("treats archived as terminal", async () => {
-    const transaction = new InMemoryHubTransaction();
-    transaction.seedOrganization(organization(), [membership(userId, "owner")]);
-    const service = new OrganizationService(transaction, () => fixedNow);
+    const { organizations, service } = fixture();
+    let current = organization();
+    organizations.findById = async () => current;
+    organizations.findMembership = async () => membership(userId, "owner");
+    organizations.update = async (_id, patch) => {
+      current = { ...current, ...patch };
+      return current;
+    };
 
     await service.update(
       { type: ActorType.HubUser, id: userId },
@@ -122,9 +132,12 @@ describe("organization service", () => {
   });
 
   it("soft-deletes idempotently, retains memberships and writes one audit event", async () => {
-    const transaction = new InMemoryHubTransaction();
-    transaction.seedOrganization(organization(), [membership(userId, "owner")]);
-    const service = new OrganizationService(transaction, () => fixedNow);
+    const { audits, organizations, service } = fixture();
+    let deleteCalls = 0;
+    organizations.softDelete = async () => ({
+      organization: { ...organization(), isDeleted: true },
+      changed: (deleteCalls += 1) === 1,
+    });
 
     await service.softDelete(
       { type: ActorType.AdminUser, id: adminId },
@@ -137,12 +150,12 @@ describe("organization service", () => {
       "request-2",
     );
 
-    const state = transaction.snapshot();
-    expect(state.organizations[0]?.isDeleted).toBe(true);
-    expect(state.memberships).toEqual([expect.objectContaining({ isDeleted: false })]);
-    expect(
-      state.auditEvents.filter((event) => event.action === "organization.deleted"),
-    ).toHaveLength(1);
+    expect(audits.append).toHaveBeenCalledTimes(1);
+    expect(audits.append).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "organization.deleted" }),
+    );
+    organizations.findById = async () => null;
+    organizations.listForUser = async () => [];
     await expect(
       service.get({ type: ActorType.AdminUser, id: adminId }, organizationId),
     ).rejects.toBe(organizationErrors.notFound);
@@ -152,11 +165,22 @@ describe("organization service", () => {
   });
 });
 
-function organization(): Organization {
+function fixture() {
+  const organizations = mockPort<OrganizationRepository>();
+  const audits = mockPort<AuditRepository>();
+  const transaction = transactionWith<OrganizationRepositories>({ organizations, audits });
   return {
-    id: organizationId,
-    ownerHubUserId: userId,
-    name: "Acme",
+    organizations,
+    audits,
+    service: new OrganizationService(transaction, () => fixedNow),
+  };
+}
+
+function organization(id = organizationId, ownerHubUserId = userId, name = "Acme"): Organization {
+  return {
+    id,
+    ownerHubUserId,
+    name,
     status: "active",
     isDeleted: false,
     createdAt: fixedNow,

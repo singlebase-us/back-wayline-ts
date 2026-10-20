@@ -405,6 +405,11 @@ make admin-create dev
 
 ## 10. 测试策略
 
+默认测试通过按用例配置的 Repository port mock 和 Service mock 隔离数据库，不维护通用
+In-Memory User Repository。HTTP 测试直接注入 User Service，默认单元测试不重复模拟
+PostgreSQL Adapter 行为；OAuth、Token、密码散列和对象存储使用聚焦场景的小型 Fake 或
+mock。
+
 必须覆盖：
 
 - Hub User 注册、输入规范化、自动登录；
@@ -509,7 +514,7 @@ make admin-create dev
 - 接口必须验证可信 `X-Admin-ID` 对应一个仍为 active 的 Admin User。
 - 将 Hub User 身份 API 统一到 `/api/v1/user/*`，不保留 `/api/v1/hub/*` 兼容别名；
 - Admin User 身份 API 保持 `/api/v1/admin/*`。
-- 完成 Controller、Service、Repository、内存/PostgreSQL adapter 和 OpenAPI 实现；
+- 完成 Controller、Service、Repository、PostgreSQL adapter 和 OpenAPI 实现；
 - 覆盖 active Admin 创建成功、匿名/Hub User 拒绝、伪造身份拒绝和 disabled Admin 拒绝；
 - 更新 Gateway 路由测试、Compose 冒烟脚本和迁移文档中的 User API 路径；
 - 通过 U4 的格式、Lint、类型、User/Gateway 测试、OpenAPI、Shell 和构建检查。
@@ -525,7 +530,7 @@ make admin-create dev
 - `User` 改为由 `hub_user` table 的 `$inferSelect` 推导，Admin User 复用相同结构；
 - 创建用户时显式初始化 `isDeleted`、登录信息和创建/更新时间，完整遵循领域数据契约；
 - PostgreSQL Repository 直接读写完整 `User`，移除重复的行转换；
-- 内存 Repository 同步排除软删除用户，保持与 PostgreSQL 查询语义一致；
+- Repository 默认排除软删除用户，并由 Service mock 测试相应业务分支；
 - `UserResponse` 继续作为独立 API 子集，敏感字段不会进入 HTTP 响应。
 - 全仓 14 个测试文件共 43 项测试及完整 `pnpm check` 通过。
 

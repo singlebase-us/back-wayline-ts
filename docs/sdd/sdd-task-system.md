@@ -34,7 +34,7 @@ Task System 承载客户交付需求、正式任务图和围绕任务节点的�
 - Graph Document 查询；
 - Graph Mutation 预览、提交、结果查询、revision 乐观锁和幂等重放；
 - Task Node 评论创建和分页查询；
-- PostgreSQL 与内存 Adapter；
+- PostgreSQL Adapter 与按用例配置的 port mock；
 - 所有写入与 Audit Event 同事务提交。
 
 ### 2.2 当前不提供
@@ -385,7 +385,9 @@ Graph Mutation Store 在内部执行：
 - Task Graph：`organizationAccess`、`developerEligibility`、`taskGraphs`、`audits`；
 - Task Discussion：`organizationAccess`、`taskDiscussions`、`audits`。
 
-PostgreSQL 和内存实现分别提供 Adapter。内存事务在操作失败时恢复完整状态，用于单元和 HTTP 测试；PostgreSQL Adapter 使用绑定到同一事务连接的数据库 Provider。
+运行时只提供 PostgreSQL Adapter，并使用绑定到同一事务连接的数据库 Provider。Service 测试
+按场景 mock 所需 port，HTTP 测试注入 mock Service；不再为测试维护平行的内存事务和完整
+Repository 实现。PostgreSQL 事务语义由独立契约测试覆盖。
 
 ## 10. HTTP 接口
 
@@ -462,7 +464,7 @@ Module 拆分不改变公开接口。
 ### 2026-10-19 / 数据库驱动 MVP
 
 - 建立 Task Group、Delivery Request、Revision、Task Node、Dependency Edge、Graph Mutation 和 Task Node Comment；
-- 实现 Hub/Admin API、OpenAPI、内存 Adapter 和 PostgreSQL Adapter；
+- 实现 Hub/Admin API、OpenAPI、PostgreSQL Adapter 和测试用 port mock；
 - 实现 Graph Mutation revision、幂等、预览和事务审计。
 
 ### 2026-10-19 / Module 深化

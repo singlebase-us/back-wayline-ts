@@ -1,6 +1,7 @@
+import { mockPort } from "@wayline/testing";
 import { describe, expect, it } from "vitest";
-import { InMemoryAgentPromptRepository } from "../../module/agent-prompt/infra/in-memory-agent-prompt-repository";
-import { InMemoryAgentAnalysisResultRepository } from "../../module/analysis-result/infra/in-memory-agent-analysis-result-repository";
+import type { AgentPromptService } from "../../module/agent-prompt/service/agent-prompt-service";
+import type { AgentAnalysisResultService } from "../../module/analysis-result/service/agent-analysis-result-service";
 import { createAiApp } from "./app";
 
 describe("ai worker", () => {
@@ -32,7 +33,7 @@ describe("ai worker", () => {
 function testApp(readiness: { check(): Promise<void> }) {
   return createAiApp({
     readiness,
-    prompts: new InMemoryAgentPromptRepository(),
-    analysisResults: new InMemoryAgentAnalysisResultRepository(),
+    promptService: mockPort<AgentPromptService>(),
+    analysisResultService: mockPort<AgentAnalysisResultService>(),
   });
 }
