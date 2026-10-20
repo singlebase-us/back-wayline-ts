@@ -6,7 +6,7 @@ import type {
   SignedDownload,
   SignedUpload,
 } from "../../module/object/domain/object-storage";
-import { createOssApp } from "./app";
+import { configFromBindings, createOssApp, type OssBindings } from "./app";
 
 const internalApiKey = "test-internal-api-key-at-least-32-chars";
 
@@ -55,6 +55,33 @@ function fixture() {
 }
 
 describe("oss worker", () => {
+  it("reads the object browser cache lifetime from bindings", () => {
+    const bindings = {
+      OSS_SUPABASE_URL: "https://project.supabase.co",
+      OSS_SUPABASE_SECRET_KEY: "sb_secret_test",
+      OSS_INTERNAL_API_KEY: internalApiKey,
+      OSS_BUCKET: "wayline",
+      OSS_OBJECT_CACHE_MAX_AGE_SECONDS: "7200",
+      OSS_SIGNED_URL_TTL_SECONDS: "3600",
+      OSS_MAX_SIGNED_URL_TTL_SECONDS: "86400",
+    } satisfies OssBindings;
+
+    expect(configFromBindings(bindings).objectCacheMaxAgeSeconds).toBe(7200);
+  });
+
+  it("defaults the object browser cache lifetime for existing deployments", () => {
+    const bindings = {
+      OSS_SUPABASE_URL: "https://project.supabase.co",
+      OSS_SUPABASE_SECRET_KEY: "sb_secret_test",
+      OSS_INTERNAL_API_KEY: internalApiKey,
+      OSS_BUCKET: "wayline",
+      OSS_SIGNED_URL_TTL_SECONDS: "3600",
+      OSS_MAX_SIGNED_URL_TTL_SECONDS: "86400",
+    } satisfies OssBindings;
+
+    expect(configFromBindings(bindings).objectCacheMaxAgeSeconds).toBe(3600);
+  });
+
   it("reports health without accessing Supabase", async () => {
     const response = await fixture().app.request("http://oss/readyz");
     expect(response.status).toBe(200);

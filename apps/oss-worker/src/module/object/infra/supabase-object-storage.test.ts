@@ -11,6 +11,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       "sb_secret_test",
       "wayline",
+      3600,
       fetcher,
     );
 
@@ -28,6 +29,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       "sb_secret_test",
       "wayline",
+      3600,
       async (input, init) => {
         requests.push(new Request(input, init));
         return Response.json({ Key: "avatar/user/id/file.png" });
@@ -44,6 +46,7 @@ describe("SupabaseObjectStorage", () => {
       "/storage/v1/object/wayline/avatar/user/id/file.png",
     );
     expect(requests[0]?.headers.get("content-type")).toBe("image/png");
+    expect(requests[0]?.headers.get("cache-control")).toBe("max-age=3600");
     expect(requests[0]?.headers.get("x-upsert")).toBe("false");
     expect(new Uint8Array(await requests[0]!.arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3));
   });
@@ -54,6 +57,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       "sb_secret_test",
       "wayline",
+      3600,
       async (input, init) => {
         requests.push(new Request(input, init));
         return Response.json({ Key: "avatar/hash.jpg" });
@@ -75,6 +79,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       "sb_secret_test",
       "wayline",
+      3600,
       async (input, init) => {
         requests.push(new Request(input, init));
         return Response.json({
@@ -98,6 +103,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       legacyKey,
       "wayline",
+      3600,
       async (input, init) => {
         requests.push(new Request(input, init));
         return new Response("missing", { status: 404 });
@@ -116,6 +122,7 @@ describe("SupabaseObjectStorage", () => {
       "https://project.supabase.co",
       "sb_secret_test",
       "wayline",
+      3600,
       async (input, init) => {
         requests.push(new Request(input, init));
         return Response.json([]);

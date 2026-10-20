@@ -8,11 +8,13 @@ import { SupabaseObjectStorage } from "./module/object/infra/supabase-object-sto
 import { createOssApp } from "./platform/bootstrap/app";
 
 const bucket = environment("OSS_BUCKET", "wayline");
+const objectCacheMaxAgeSeconds = integerEnvironment("OSS_OBJECT_CACHE_MAX_AGE_SECONDS", 3600);
 const app = createOssApp(
   new SupabaseObjectStorage(
     requiredEnvironment("OSS_SUPABASE_URL"),
     requiredEnvironment("OSS_SUPABASE_SECRET_KEY"),
     bucket,
+    objectCacheMaxAgeSeconds,
   ),
   {
     bucket,

@@ -43,6 +43,7 @@ OSS_SUPABASE_URL="https://<project-ref>.supabase.co"
 OSS_SUPABASE_SECRET_KEY="sb_secret_..."
 OSS_INTERNAL_API_KEY="使用 openssl rand -hex 32 生成"
 OSS_BUCKET="wayline"
+OSS_OBJECT_CACHE_MAX_AGE_SECONDS="3600"
 OSS_SIGNED_URL_TTL_SECONDS="3600"
 OSS_MAX_SIGNED_URL_TTL_SECONDS="86400"
 ```
@@ -104,7 +105,9 @@ upsert=true
 `file` 最大 10 MiB。`compress_image` 可省略，默认不压缩；设为 `true` 时，OSS 将可解码图片
 按比例缩放到最长边不超过 512px、透明区域铺白，并以质量 82 输出 JPEG。响应只返回最终
 `object.bucket`、`object.path` 和 `object.filename`。压缩后的文件扩展名为 `.jpg`，不会附加
-`_preview`。`upsert` 可省略，默认禁止覆盖；设为 `true` 时允许同一路径重复上传。
+`_preview`。`upsert` 可省略，默认禁止覆盖；设为 `true` 时允许同一路径重复上传。OSS 上传到
+Supabase 时会按 `OSS_OBJECT_CACHE_MAX_AGE_SECONDS` 写入对象的 `Cache-Control: max-age=<秒数>`；
+默认缓存一小时。该配置只影响新上传或重新上传的对象，不会回写已有对象的元数据。
 
 业务服务通过 `OssClient.uploadObject()` 调用该接口，并以 `compressImage` 控制是否压缩。User
 头像固定使用 `avatar/<原图内容 MD5>.jpg`、启用压缩和 upsert，因此重复上传同一原图是幂等的；

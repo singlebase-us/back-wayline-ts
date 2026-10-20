@@ -17,11 +17,15 @@ export class SupabaseObjectStorage implements ObjectStorage {
     projectUrl: string,
     private readonly secretKey: string,
     private readonly bucket: string,
+    private readonly cacheMaxAgeSeconds = 3600,
     fetcher: Fetcher = fetch,
   ) {
     const url = new URL(projectUrl);
     if (url.protocol !== "https:" && !isLocalhost(url)) {
       throw new Error("OSS_SUPABASE_URL must use https outside localhost");
+    }
+    if (!Number.isSafeInteger(cacheMaxAgeSeconds) || cacheMaxAgeSeconds <= 0) {
+      throw new Error("OSS_OBJECT_CACHE_MAX_AGE_SECONDS must be a positive integer");
     }
     this.storageUrl = `${url.toString().replace(/\/$/, "")}/storage/v1`;
     this.fetcher = (input, init) => fetcher(input, init);
@@ -30,6 +34,7 @@ export class SupabaseObjectStorage implements ObjectStorage {
   async upload(path: string, content: ObjectContent): Promise<void> {
     const headers = this.authHeaders();
     headers.set("Content-Type", content.contentType || "application/octet-stream");
+    headers.set("Cache-Control", `max-age=${this.cacheMaxAgeSeconds}`);
     headers.set("x-upsert", String(content.upsert ?? false));
     await this.fetchResponse("POST", `/object/${storagePath(this.bucket, path)}`, {
       headers,

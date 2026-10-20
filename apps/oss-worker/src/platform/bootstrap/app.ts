@@ -14,6 +14,7 @@ export interface OssBindings {
   OSS_SUPABASE_SECRET_KEY: string;
   OSS_INTERNAL_API_KEY: string;
   OSS_BUCKET: string;
+  OSS_OBJECT_CACHE_MAX_AGE_SECONDS?: string;
   OSS_SIGNED_URL_TTL_SECONDS: string;
   OSS_MAX_SIGNED_URL_TTL_SECONDS: string;
 }
@@ -23,6 +24,10 @@ export interface OssAppConfig {
   internalApiKey: string;
   signedUrlTtlSeconds: number;
   maxSignedUrlTtlSeconds: number;
+}
+
+export interface OssRuntimeConfig extends OssAppConfig {
+  objectCacheMaxAgeSeconds: number;
 }
 
 export function createOssApp(
@@ -67,7 +72,12 @@ export async function fetchOssWorker(
     cached = {
       key,
       app: createOssApp(
-        new SupabaseObjectStorage(env.OSS_SUPABASE_URL, env.OSS_SUPABASE_SECRET_KEY, config.bucket),
+        new SupabaseObjectStorage(
+          env.OSS_SUPABASE_URL,
+          env.OSS_SUPABASE_SECRET_KEY,
+          config.bucket,
+          config.objectCacheMaxAgeSeconds,
+        ),
         config,
       ),
     };
@@ -75,7 +85,11 @@ export async function fetchOssWorker(
   return await cached.app.fetch(request, env, executionContext);
 }
 
-export function configFromBindings(env: OssBindings): OssAppConfig {
+export function configFromBindings(env: OssBindings): OssRuntimeConfig {
+  const objectCacheMaxAgeSeconds =
+    env.OSS_OBJECT_CACHE_MAX_AGE_SECONDS === undefined
+      ? 3600
+      : positiveInteger(env.OSS_OBJECT_CACHE_MAX_AGE_SECONDS, "OSS_OBJECT_CACHE_MAX_AGE_SECONDS");
   const signedUrlTtlSeconds = positiveInteger(
     env.OSS_SIGNED_URL_TTL_SECONDS,
     "OSS_SIGNED_URL_TTL_SECONDS",
@@ -92,7 +106,13 @@ export function configFromBindings(env: OssBindings): OssAppConfig {
     throw new Error("OSS_BUCKET is invalid");
   }
   const internalApiKey = env.OSS_INTERNAL_API_KEY?.trim() ?? "";
-  return { bucket, internalApiKey, signedUrlTtlSeconds, maxSignedUrlTtlSeconds };
+  return {
+    bucket,
+    internalApiKey,
+    objectCacheMaxAgeSeconds,
+    signedUrlTtlSeconds,
+    maxSignedUrlTtlSeconds,
+  };
 }
 
 function environmentKey(env: OssBindings): string {
@@ -101,6 +121,7 @@ function environmentKey(env: OssBindings): string {
     env.OSS_SUPABASE_SECRET_KEY,
     env.OSS_INTERNAL_API_KEY,
     env.OSS_BUCKET,
+    env.OSS_OBJECT_CACHE_MAX_AGE_SECONDS,
     env.OSS_SIGNED_URL_TTL_SECONDS,
     env.OSS_MAX_SIGNED_URL_TTL_SECONDS,
   ].join("\0");
