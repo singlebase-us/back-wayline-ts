@@ -10,6 +10,7 @@ import { graphError, taskGraphErrors } from "./error";
 
 export interface TaskAttributes {
   title: string;
+  description: string;
   status: TaskNodeStatus;
   priority: TaskPriority;
   assignee_developer_profile_id: string | null;
@@ -277,6 +278,7 @@ export function taskNodeToDocumentNode(node: TaskNode): GraphDocumentNode {
         ? { title: node.title }
         : {
             title: node.title,
+            description: node.description,
             status: node.status,
             priority: node.priority,
             assignee_developer_profile_id: node.assigneeDeveloperProfileId,
@@ -380,6 +382,7 @@ function attributesToPatch(type: "task" | "summary", attributes: NodeAttributes)
   const task = attributes as TaskAttributes;
   return {
     title: task.title,
+    description: task.description,
     status: task.status,
     priority: task.priority,
     assigneeDeveloperProfileId: task.assignee_developer_profile_id,
@@ -468,6 +471,7 @@ function fromTaskNode(node: TaskNode): PlannedNode {
         ? { title: node.title }
         : {
             title: node.title,
+            description: node.description,
             status: node.status ?? "not_started",
             priority: node.priority ?? "medium",
             assignee_developer_profile_id: node.assigneeDeveloperProfileId,

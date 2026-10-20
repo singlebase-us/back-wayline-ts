@@ -48,6 +48,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
       "type": "task",
       "attributes": {
         "title": "设计认证方案",
+        "description": "明确认证流程、Token 生命周期和安全边界。",
         "status": "not_started",
         "priority": "high",
         "assignee_developer_profile_id": null,
@@ -61,6 +62,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
       "type": "task",
       "attributes": {
         "title": "实现认证接口",
+        "description": "实现登录、Token 刷新和退出接口。",
         "status": "not_started",
         "priority": "high",
         "assignee_developer_profile_id": null,
@@ -74,6 +76,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
       "type": "task",
       "attributes": {
         "title": "编写认证测试",
+        "description": "覆盖认证成功、失败、过期和撤销场景。",
         "status": "not_started",
         "priority": "medium",
         "assignee_developer_profile_id": null,
@@ -133,7 +136,8 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
   "ref": "n_4D5E6F",
   "type": "task",
   "attributes": {
-    "title": "实现认证接口"
+    "title": "实现认证接口",
+    "description": "实现登录、Token 刷新和退出接口。"
   }
 }
 ```
@@ -194,6 +198,7 @@ Graph Mutation 是针对某一基础 revision 的原子 Change Set。它明确�
       "node_type": "task",
       "attributes": {
         "title": "执行安全审查",
+        "description": "检查认证边界、密钥管理和 Token 撤销行为。",
         "status": "not_started",
         "priority": "high",
         "assignee_developer_profile_id": null,
@@ -267,7 +272,8 @@ Graph Mutation 是针对某一基础 revision 的原子 Change Set。它明确�
   "local_ref": "$node_1",
   "node_type": "task",
   "attributes": {
-    "title": "执行安全审查"
+    "title": "执行安全审查",
+    "description": "检查认证边界、密钥管理和 Token 撤销行为。"
   }
 }
 ```
@@ -486,6 +492,7 @@ POST /api/v1/delivery-requests/{id}/task-graph/mutations
   "type": "task",
   "attributes": {
     "title": "实现认证接口",
+    "description": "实现登录、Token 刷新和退出接口。",
     "status": "not_started",
     "priority": "high",
     "assignee_developer_profile_id": null,
@@ -499,6 +506,7 @@ POST /api/v1/delivery-requests/{id}/task-graph/mutations
 | 属性                            | 类型               | 说明                                                      |
 | ------------------------------- | ------------------ | --------------------------------------------------------- |
 | `title`                         | `string`           | 非空白任务标题                                            |
+| `description`                   | `string`           | 非空白任务描述，最大 20000 字符                           |
 | `status`                        | `string`           | `not_started`、`designing`、`implementing` 或 `completed` |
 | `priority`                      | `string`           | `low`、`medium`、`high` 或 `urgent`                       |
 | `assignee_developer_profile_id` | `UUID \| null`     | 负责人 Developer Profile                                  |
@@ -518,7 +526,9 @@ POST /api/v1/delivery-requests/{id}/task-graph/mutations
 }
 ```
 
-Summary Node 是每张 Task Graph 唯一的汇总终点，不拥有状态、优先级、负责人、计划开始时间或预计工时。
+Summary Node 是每张 Task Graph 唯一的汇总终点，只拥有标题，不拥有描述、状态、优先级、负责人、
+计划开始时间或预计工时。Task Node 的 `description` 创建时必填、可通过 `set_attributes` 更新，
+但不能通过 `unset_attributes` 清空。
 
 ### 7.3 Dependency Edge
 

@@ -139,6 +139,9 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
         expect(graph?.request.graphRevision).toBe(1);
         expect(graph?.nodes).toHaveLength(2);
         expect(graph?.edges).toHaveLength(1);
+        expect(graph?.nodes.find((node) => node.nodeType === "task")?.description).toBe(
+          "Implement login and token refresh.",
+        );
         expect(await taskGraphs.findMutation(ids.graphMutation)).toMatchObject({
           deliveryRequestId: request.id,
           resultingRevision: 1,
@@ -232,6 +235,7 @@ function initialGraphMutation(): {
         node_type: "task",
         attributes: {
           title: "Implement authentication",
+          description: "Implement login and token refresh.",
           status: "not_started",
           priority: "medium",
           assignee_developer_profile_id: null,

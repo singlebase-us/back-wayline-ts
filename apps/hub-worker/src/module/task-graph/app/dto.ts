@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { edgeRefPattern, nodeRefPattern } from "../domain/ref";
-import { estimateSources, taskNodeStatuses, taskPriorities } from "../domain/task-graph";
+import {
+  estimateSources,
+  taskNodeDescriptionMaxLength,
+  taskNodeStatuses,
+  taskPriorities,
+} from "../domain/task-graph";
 
 export const nodeRefSchema = z.string().regex(nodeRefPattern);
 const edgeRefSchema = z.string().regex(edgeRefPattern);
@@ -13,6 +18,7 @@ export const graphMutationPathSchema = z.object({ id: z.uuid(), mutationId: z.uu
 const taskAttributesSchema = z
   .object({
     title: z.string().trim().min(1).max(255),
+    description: z.string().trim().min(1).max(taskNodeDescriptionMaxLength),
     status: z.enum(taskNodeStatuses),
     priority: z.enum(taskPriorities),
     assignee_developer_profile_id: z.uuid().nullable(),
@@ -31,6 +37,7 @@ const summaryAttributesSchema = z.object({ title: z.string().trim().min(1).max(2
 const mutableNodeAttributesSchema = z
   .object({
     title: z.string().trim().min(1).max(255).optional(),
+    description: z.string().trim().min(1).max(taskNodeDescriptionMaxLength).optional(),
     status: z.enum(taskNodeStatuses).optional(),
     priority: z.enum(taskPriorities).optional(),
     assignee_developer_profile_id: z.uuid().nullable().optional(),

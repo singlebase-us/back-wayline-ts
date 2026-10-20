@@ -164,7 +164,10 @@ describe("task system HTTP API", () => {
     expect(conflictResponse.status).toBe(409);
     expect(await conflictResponse.json()).toMatchObject({ code: "GRAPH_MUTATION_ID_CONFLICT" });
 
-    const graph = await requestJson<{ revision: number; nodes: Array<{ ref: string }> }>(
+    const graph = await requestJson<{
+      revision: number;
+      nodes: Array<{ ref: string; type: string; attributes: Record<string, unknown> }>;
+    }>(
       app,
       `/api/v1/delivery-requests/${delivery.id}/task-graph`,
       "GET",
@@ -174,6 +177,13 @@ describe("task system HTTP API", () => {
     );
     expect(graph).toMatchObject({ revision: 1 });
     expect(graph.nodes).toHaveLength(2);
+    expect(graph.nodes.find((node) => node.type === "task")?.attributes).toMatchObject({
+      title: "Implement authentication",
+      description: "Implement login, refresh-token rotation, and logout endpoints.",
+    });
+    expect(graph.nodes.find((node) => node.type === "summary")?.attributes).not.toHaveProperty(
+      "description",
+    );
 
     const comment = await requestJson<{ node_ref: string; content: string }>(
       app,
@@ -219,6 +229,7 @@ function initialGraphMutation(graphId: string) {
         node_type: "task",
         attributes: {
           title: "Implement authentication",
+          description: "Implement login, refresh-token rotation, and logout endpoints.",
           status: "not_started",
           priority: "high",
           assignee_developer_profile_id: null,

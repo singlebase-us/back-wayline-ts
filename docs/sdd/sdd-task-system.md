@@ -261,6 +261,7 @@ TaskNode
 ├── nodeRef: stable string
 ├── nodeType: task | summary
 ├── title: string
+├── description: string（task 非空且最大 20000；summary 内部为空）
 ├── status: not_started | designing | implementing | completed | null
 ├── priority: low | medium | high | urgent | null
 ├── assigneeDeveloperProfileId: UUID | null
@@ -283,6 +284,7 @@ DependencyEdge
 ```
 
 - 每张正式图必须恰好存在一个 Summary Node；
+- 普通 Task Node 必须包含非空描述；Summary Node 不暴露描述属性；
 - Summary Node 没有出边；
 - 图必须无环；
 - 所有普通节点最终可达 Summary Node；

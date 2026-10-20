@@ -313,6 +313,7 @@ TaskNode
 ├── nodeRef: string（服务端生成、稳定、删除后不复用）
 ├── nodeType: task | summary
 ├── title: string
+├── description: string（task 非空且最大 20000；summary 内部为空）
 ├── status: not_started | designing | implementing | completed | null
 ├── priority: low | medium | high | urgent | null
 ├── assigneeDeveloperProfileId: UUID | null
@@ -335,6 +336,9 @@ DependencyEdge
 ```
 
 依赖边方向是“前置节点指向后继节点”，Summary Node 是唯一终点。复合外键保证边的两端属于同一个 Delivery Request；数据库同时禁止自环和重复的有效边，并通过部分唯一索引保证每张图至多一个有效 Summary Node。节点和边的持久 `ref` 在所属 Delivery Request 内使用覆盖软删除记录的唯一约束，保证删除后不能复用。
+
+普通 Task Node 的 `description` 是执行范围与验收要求的一部分，创建时非空、可更新但不可清空；
+Summary Node 在 Graph Document 中只暴露 `title`。
 
 “必须存在 Summary Node”、无环、所有普通节点最终可达 Summary Node、末端节点直接汇聚、任务图软删除完整性，以及不同节点类型允许使用哪些执行属性，均由 Task Graph domain 在单次事务中校验。数据库不通过递归函数、触发器或跨字段 CHECK 实现这些业务规则。
 

@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgSchema,
+  text,
   timestamp,
   uniqueIndex,
   uuid,
@@ -16,6 +17,7 @@ export const taskNodeTypes = ["task", "summary"] as const;
 export const taskNodeStatuses = ["not_started", "designing", "implementing", "completed"] as const;
 export const taskPriorities = ["low", "medium", "high", "urgent"] as const;
 export const estimateSources = ["manual", "ai"] as const;
+export const taskNodeDescriptionMaxLength = 20_000;
 
 export type TaskNodeType = (typeof taskNodeTypes)[number];
 export type TaskNodeStatus = (typeof taskNodeStatuses)[number];
@@ -34,6 +36,7 @@ export const taskNodes = hubSchema.table(
     nodeRef: varchar("node_ref", { length: 64 }).notNull(),
     nodeType: varchar("node_type", { length: 32 }).$type<TaskNodeType>().notNull(),
     title: varchar("title", { length: 255 }).notNull(),
+    description: text("description").notNull().default(""),
     status: varchar("status", { length: 32 }).$type<TaskNodeStatus>(),
     priority: varchar("priority", { length: 32 }).$type<TaskPriority>(),
     assigneeDeveloperProfileId: uuid("assignee_developer_profile_id").references(
@@ -113,6 +116,7 @@ export type TaskNodePatch = Partial<
   Pick<
     TaskNode,
     | "title"
+    | "description"
     | "status"
     | "priority"
     | "assigneeDeveloperProfileId"

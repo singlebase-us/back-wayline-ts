@@ -74,6 +74,7 @@ describe("task graph domain", () => {
 function taskAttributes(title: string): TaskAttributes {
   return {
     title,
+    description: `Description for ${title}`,
     status: "not_started",
     priority: "medium",
     assignee_developer_profile_id: null,
@@ -99,6 +100,7 @@ function node(id: string, nodeRef: string, nodeType: "task" | "summary"): TaskNo
     nodeRef,
     nodeType,
     title: nodeType === "summary" ? "Done" : "Task",
+    description: nodeType === "summary" ? "" : "Task description",
     status: nodeType === "task" ? "not_started" : null,
     priority: nodeType === "task" ? "medium" : null,
     assigneeDeveloperProfileId: null,
