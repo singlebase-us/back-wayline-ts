@@ -379,6 +379,16 @@ apps/user-worker/
 `USER_BOOTSTRAP_ADMIN_EMAIL` 和 `USER_BOOTSTRAP_ADMIN_PASSWORD`，避免误连接真实数据库后
 写入，并遵循 `S_E` 命名规则。
 
+DEV 首个管理员使用交互命令创建：
+
+```bash
+make admin-create dev
+```
+
+命令会先补齐 User migration，从 `.env.dev` 读取数据库连接，然后提示输入用户名、邮箱和两次
+隐藏密码。这个便捷入口只接受 `dev`，不会连接 PROD；底层脚本原有的显式环境变量模式仍可用于
+受控的非交互流程。
+
 ## 10. 测试策略
 
 必须覆盖：

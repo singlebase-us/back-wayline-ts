@@ -1,9 +1,27 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import process from "node:process";
+import { emitKeypressEvents } from "node:readline";
+import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { createAdmin } from "../src/platform/bootstrap/create-admin-app";
 
 const writeConfirmation = "I_UNDERSTAND_THIS_WRITES_TO_THE_DATABASE";
+const root = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+
+interface Keypress {
+  ctrl?: boolean;
+  meta?: boolean;
+  name?: string;
+}
 
 async function main(): Promise<void> {
+  if (process.argv[2] === "dev") {
+    await createDevelopmentAdmin();
+    return;
+  }
+
   if (process.env.USER_ALLOW_DATABASE_WRITE !== writeConfirmation) {
     throw new Error(`Refusing database write: set USER_ALLOW_DATABASE_WRITE=${writeConfirmation}`);
   }
@@ -24,10 +42,91 @@ async function main(): Promise<void> {
   process.stdout.write(`created admin ${user.id} (${user.email})\n`);
 }
 
+async function createDevelopmentAdmin(): Promise<void> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error("make admin-create dev requires an interactive terminal");
+  }
+
+  const environmentPath = resolve(root, ".env.dev");
+  const environment = parseEnv(readFileSync(environmentPath, "utf8"));
+  const input = createInterface({ input: process.stdin, output: process.stdout });
+  let username: string;
+  let email: string;
+
+  try {
+    username = (await input.question("Admin username [admin]: ")).trim() || "admin";
+    email = (await input.question("Admin email: ")).trim();
+  } finally {
+    input.close();
+  }
+
+  if (!email) throw new Error("Admin email is required");
+  const password = await secretQuestion("Admin password (5-32 characters): ");
+  const confirmation = await secretQuestion("Confirm password: ");
+  if (password !== confirmation) throw new Error("Passwords do not match");
+
+  const user = await createAdmin({
+    connectionString: requiredValue(
+      environment.SUPABASE_MIGRATION_DATABASE_URL,
+      ".env.dev: SUPABASE_MIGRATION_DATABASE_URL",
+    ),
+    schema: environment.USER_DATABASE_SCHEMA?.trim() || "user",
+    bcryptCost: environment.USER_BCRYPT_COST?.trim() || "12",
+    username,
+    email,
+    password,
+  });
+  process.stdout.write(`created DEV admin ${user.id} (${user.email})\n`);
+}
+
+async function secretQuestion(message: string): Promise<string> {
+  const input = process.stdin;
+  const previousRawMode = input.isRaw;
+  process.stdout.write(message);
+  emitKeypressEvents(input);
+  input.setRawMode(true);
+  input.resume();
+
+  return await new Promise<string>((resolvePromise, reject) => {
+    let value = "";
+
+    const finish = (error?: Error): void => {
+      input.off("keypress", onKeypress);
+      input.setRawMode(previousRawMode);
+      input.pause();
+      process.stdout.write("\n");
+      if (error) reject(error);
+      else resolvePromise(value);
+    };
+
+    const onKeypress = (character: string, key: Keypress): void => {
+      if (key.ctrl && (key.name === "c" || key.name === "d")) {
+        finish(new Error("Admin creation cancelled"));
+        return;
+      }
+      if (key.name === "return" || key.name === "enter") {
+        finish();
+        return;
+      }
+      if (key.name === "backspace") {
+        value = Array.from(value).slice(0, -1).join("");
+        return;
+      }
+      if (!key.ctrl && !key.meta && character) value += character;
+    };
+
+    input.on("keypress", onKeypress);
+  });
+}
+
 function required(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} is required`);
-  return value;
+  return requiredValue(process.env[name], name);
+}
+
+function requiredValue(value: string | undefined, name: string): string {
+  const normalized = value?.trim();
+  if (!normalized) throw new Error(`${name} is required`);
+  return normalized;
 }
 
 main().catch((error: unknown) => {

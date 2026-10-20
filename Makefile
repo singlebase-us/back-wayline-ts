@@ -1,4 +1,4 @@
-.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai api-oss docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-oss cloud-deploy-gateway cloud-deploy
+.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai api-oss docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install admin-create dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-oss cloud-deploy-gateway cloud-deploy
 
 PNPM ?= pnpm
 DOCKER ?= docker
@@ -55,6 +55,7 @@ help:
 	@printf '%s\n' \
 		'make cf-config                                      Generate ignored Wrangler configs from .env' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
+		'make admin-create dev                                Interactively create a DEV admin' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
 		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload User JWT and OSS client secrets'
@@ -159,6 +160,11 @@ db-migrate:
 	@case "$(word 3,$(MAKECMDGOALS))" in docker|dev|prod) ;; *) printf '%s\n' 'usage: make db-migrate <folder> <docker|dev|prod>'; exit 2;; esac
 	@$(MAKE) --no-print-directory migrate-install
 	@WAYLINE_ENV_FILE="$(ENV_FILE)" bash scripts/db-migrate.sh $(word 2,$(MAKECMDGOALS)) $(word 3,$(MAKECMDGOALS)) "$(MIGRATE)"
+
+admin-create:
+	@if [ "$(words $(MAKECMDGOALS))" -ne 2 ] || [ "$(word 2,$(MAKECMDGOALS))" != "dev" ]; then printf '%s\n' 'usage: make admin-create dev'; exit 2; fi
+	@$(MAKE) --no-print-directory db-migrate user dev
+	@node --import tsx apps/user-worker/scripts/create-admin.ts dev
 
 migrate-install:
 	@if [ ! -x "$(MIGRATE)" ]; then \

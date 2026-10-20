@@ -52,6 +52,7 @@ make db-migrate user dev
 make db-migrate hub dev
 make db-migrate user prod
 make db-migrate hub prod
+make admin-create dev
 make deploy dev
 make deploy prod
 ```
