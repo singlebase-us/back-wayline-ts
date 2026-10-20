@@ -51,7 +51,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "description": "明确认证流程、Token 生命周期和安全边界。",
         "status": "not_started",
         "priority": "high",
-        "assignee_developer_profile_id": null,
+        "assignee_developer_profile_ids": [],
         "planned_start_at": null,
         "estimated_minutes": 240,
         "estimate_source": "ai"
@@ -66,7 +66,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "description": "实现登录、Token 刷新和退出接口。",
         "status": "not_started",
         "priority": "high",
-        "assignee_developer_profile_id": null,
+        "assignee_developer_profile_ids": [],
         "planned_start_at": null,
         "estimated_minutes": 480,
         "estimate_source": "ai"
@@ -81,7 +81,7 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "description": "覆盖认证成功、失败、过期和撤销场景。",
         "status": "not_started",
         "priority": "medium",
-        "assignee_developer_profile_id": null,
+        "assignee_developer_profile_ids": [],
         "planned_start_at": null,
         "estimated_minutes": 180,
         "estimate_source": "ai"
@@ -211,7 +211,7 @@ Graph Mutation 是针对某一基础 revision 的原子 Change Set。它明确�
         "description": "检查认证边界、密钥管理和 Token 撤销行为。",
         "status": "not_started",
         "priority": "high",
-        "assignee_developer_profile_id": null,
+        "assignee_developer_profile_ids": [],
         "planned_start_at": null,
         "estimated_minutes": 120,
         "estimate_source": "ai"
@@ -299,7 +299,7 @@ Graph Mutation 是针对某一基础 revision 的原子 Change Set。它明确�
   "node_ref": "n_4D5E6F",
   "set_attributes": {
     "priority": "urgent",
-    "assignee_developer_profile_id": null
+    "assignee_developer_profile_ids": []
   },
   "unset_attributes": []
 }
@@ -311,7 +311,7 @@ Graph Mutation 是针对某一基础 revision 的原子 Change Set。它明确�
 - `ref` 和 `type` 不是 attributes，不可修改；
 - 嵌套对象以整个顶层属性为更新单位，不支持数组下标或任意 JSON Pointer 修改。
 
-Profile 决定属性是必填、可选还是可空。例如，Task Graph 清空负责人应使用 `set_attributes: { "assignee_developer_profile_id": null }`，而不是 unset。
+Profile 决定属性是必填、可选还是可空。例如，Task Graph 清空负责人应使用 `set_attributes: { "assignee_developer_profile_ids": [] }`，而不是 unset。负责人数组不允许重复，每个任务节点最多可指派 20 个 Developer。
 
 #### delete_node
 
@@ -505,7 +505,7 @@ POST /api/v1/delivery-requests/{id}/task-graph/mutations
     "description": "实现登录、Token 刷新和退出接口。",
     "status": "not_started",
     "priority": "high",
-    "assignee_developer_profile_id": null,
+    "assignee_developer_profile_ids": [],
     "planned_start_at": null,
     "estimated_minutes": 480,
     "estimate_source": "ai"
@@ -513,16 +513,16 @@ POST /api/v1/delivery-requests/{id}/task-graph/mutations
 }
 ```
 
-| 属性                            | 类型               | 说明                                                      |
-| ------------------------------- | ------------------ | --------------------------------------------------------- |
-| `title`                         | `string`           | 非空白任务标题                                            |
-| `description`                   | `string`           | 非空白任务描述，最大 20000 字符                           |
-| `status`                        | `string`           | `not_started`、`designing`、`implementing` 或 `completed` |
-| `priority`                      | `string`           | `low`、`medium`、`high` 或 `urgent`                       |
-| `assignee_developer_profile_id` | `UUID \| null`     | 负责人 Developer Profile                                  |
-| `planned_start_at`              | `datetime \| null` | ISO 8601 时间                                             |
-| `estimated_minutes`             | `integer \| null`  | 非负预计分钟数                                            |
-| `estimate_source`               | `string \| null`   | `manual` 或 `ai`；必须与预计时间同时为空或同时存在        |
+| 属性                             | 类型               | 说明                                                      |
+| -------------------------------- | ------------------ | --------------------------------------------------------- |
+| `title`                          | `string`           | 非空白任务标题                                            |
+| `description`                    | `string`           | 非空白任务描述，最大 20000 字符                           |
+| `status`                         | `string`           | `not_started`、`designing`、`implementing` 或 `completed` |
+| `priority`                       | `string`           | `low`、`medium`、`high` 或 `urgent`                       |
+| `assignee_developer_profile_ids` | `UUID[]`           | 负责人 Developer Profile ID 列表，最多 20 个且不可重复    |
+| `planned_start_at`               | `datetime \| null` | ISO 8601 时间                                             |
+| `estimated_minutes`              | `integer \| null`  | 非负预计分钟数                                            |
+| `estimate_source`                | `string \| null`   | `manual` 或 `ai`；必须与预计时间同时为空或同时存在        |
 
 ### 7.2 Summary Node
 

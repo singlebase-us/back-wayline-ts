@@ -266,13 +266,18 @@ TaskNode
 ├── description: string（task 非空且最大 20000；summary 内部为空）
 ├── status: not_started | designing | implementing | completed | null
 ├── priority: low | medium | high | urgent | null
-├── assigneeDeveloperProfileId: UUID | null
+├── assigneeDeveloperProfileIds: UUID[]
 ├── plannedStartAt: timestamptz | null
 ├── estimatedMinutes: integer | null
 ├── estimateSource: manual | ai | null
 ├── isDeleted: boolean
 ├── createdAt: timestamptz
 └── updatedAt: timestamptz
+
+TaskNodeDeveloperAssignment
+├── taskNodeId: UUID
+├── developerProfileId: UUID
+└── createdAt: timestamptz
 
 DependencyEdge
 ├── id: UUID
@@ -287,6 +292,7 @@ DependencyEdge
 
 - 每张正式图必须恰好存在一个 Summary Node；
 - 普通 Task Node 必须包含非空描述；Summary Node 不暴露描述属性；
+- 负责人通过关联表存储；每个普通节点最多 20 人，列表不可重复，清空时提交空数组；
 - Summary Node 没有出边；
 - 图必须无环；
 - 所有普通节点最终可达 Summary Node；
@@ -392,6 +398,10 @@ Graph Mutation Store 在内部执行：
 初始值。该字段是 Task Discussion 维护的派生投影，不属于 Graph Mutation 可编辑属性。
 Task Graph 将其输出为 `metadata.comment_count`；计数变化不修改节点业务 `updated_at` 或
 `graph_revision`。
+
+`000011_add-task-node-developer-assignments` 新增 `task_node_developer_assignments` 关联表，
+把已有单负责人数据回填后移除 `task_nodes.assignee_developer_profile_id`。负责人变更继续作为
+节点属性通过 Graph Mutation 整体替换，不新增独立指派接口。
 
 ## 9. 事务与 Adapter
 

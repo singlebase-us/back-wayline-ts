@@ -65,7 +65,7 @@ describe("task system HTTP API", () => {
             description: "Implement login, token refresh, and logout.",
             status: "not_started",
             priority: "high",
-            assignee_developer_profile_id: null,
+            assignee_developer_profile_ids: [],
             planned_start_at: null,
             estimated_minutes: 120,
             estimate_source: "manual",

@@ -6,6 +6,7 @@ import type { DeveloperEligibility } from "../../developer-profile/domain/eligib
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
 import type { TaskGraphRepositories, TaskGraphTransaction } from "../../shared/app/transaction";
 import type { GraphMutationRequest } from "../app/dto";
+import { taskGraphErrors } from "../domain/error";
 import type { GraphMutationStore, TaskGraphSnapshot } from "../domain/store";
 import type { TaskGraphDraft } from "../domain/task-graph";
 import { GraphMutationService } from "./graph-mutation-service";
@@ -26,6 +27,7 @@ describe("GraphMutationService drafts", () => {
   let deleteDraft: Mock<GraphMutationStore["deleteDraft"]>;
   let persistMutation: Mock<GraphMutationStore["persistMutation"]>;
   let appendAudit: Mock<AuditRepository["append"]>;
+  let allAssignable: Mock<DeveloperEligibility["allAssignable"]>;
 
   beforeEach(() => {
     loadGraph = vi.fn<GraphMutationStore["loadGraph"]>().mockResolvedValue(graph());
@@ -33,6 +35,7 @@ describe("GraphMutationService drafts", () => {
     deleteDraft = vi.fn<GraphMutationStore["deleteDraft"]>().mockResolvedValue(true);
     persistMutation = vi.fn<GraphMutationStore["persistMutation"]>().mockResolvedValue(undefined);
     appendAudit = vi.fn<AuditRepository["append"]>().mockResolvedValue(undefined);
+    allAssignable = vi.fn<DeveloperEligibility["allAssignable"]>().mockResolvedValue(true);
     taskGraphs = mockPort<GraphMutationStore>({
       loadGraph,
       lockGraph: vi.fn().mockResolvedValue(graph()),
@@ -48,7 +51,7 @@ describe("GraphMutationService drafts", () => {
         exists: vi.fn().mockResolvedValue(true),
       }),
       developerEligibility: mockPort<DeveloperEligibility>({
-        allAssignable: vi.fn().mockResolvedValue(true),
+        allAssignable,
       }),
       taskGraphs,
       audits: mockPort<AuditRepository>({ append: appendAudit }),
@@ -69,7 +72,10 @@ describe("GraphMutationService drafts", () => {
 
     expect(document.nodes[0]).toMatchObject({
       ref: taskNode.nodeRef,
-      attributes: { title: taskNode.title },
+      attributes: {
+        title: taskNode.title,
+        assignee_developer_profile_ids: taskNode.assigneeDeveloperProfileIds,
+      },
       metadata: { comment_count: 2 },
     });
     expect(document.revision).toBe(0);
@@ -101,6 +107,10 @@ describe("GraphMutationService drafts", () => {
     expect(preview.graph.nodes).toHaveLength(2);
     expect(preview.graph.nodes.every((node) => node.metadata.comment_count === 0)).toBe(true);
     expect(preview.graph.edges).toHaveLength(1);
+    expect(allAssignable).toHaveBeenCalledWith([
+      "80000000-0000-4000-8000-000000000001",
+      "80000000-0000-4000-8000-000000000002",
+    ]);
   });
 
   it("applies the stored mutation and deletes the draft in the transaction", async () => {
@@ -115,6 +125,14 @@ describe("GraphMutationService drafts", () => {
     expect(persistMutation).toHaveBeenCalledOnce();
     expect(deleteDraft).toHaveBeenCalledWith(deliveryRequestId);
     expect(appendAudit).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a draft preview when any assignee is unavailable", async () => {
+    allAssignable.mockResolvedValueOnce(false);
+
+    await expect(service.previewDraft(admin, deliveryRequestId)).rejects.toBe(
+      taskGraphErrors.graphInvalid,
+    );
   });
 });
 
@@ -162,7 +180,7 @@ function existingTaskNode(): TaskGraphSnapshot["nodes"][number] {
     commentCount: 2,
     status: "not_started",
     priority: "medium",
-    assigneeDeveloperProfileId: null,
+    assigneeDeveloperProfileIds: ["80000000-0000-4000-8000-000000000001"],
     plannedStartAt: null,
     estimatedMinutes: null,
     estimateSource: null,
@@ -191,7 +209,10 @@ function mutation(): GraphMutationRequest {
           description: "Implement login and token refresh.",
           status: "not_started",
           priority: "medium",
-          assignee_developer_profile_id: null,
+          assignee_developer_profile_ids: [
+            "80000000-0000-4000-8000-000000000001",
+            "80000000-0000-4000-8000-000000000002",
+          ],
           planned_start_at: null,
           estimated_minutes: null,
           estimate_source: null,

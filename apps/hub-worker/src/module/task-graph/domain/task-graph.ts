@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -40,10 +41,6 @@ export const taskNodes = hubSchema.table(
     commentCount: integer("comment_count").notNull().default(0),
     status: varchar("status", { length: 32 }).$type<TaskNodeStatus>(),
     priority: varchar("priority", { length: 32 }).$type<TaskPriority>(),
-    assigneeDeveloperProfileId: uuid("assignee_developer_profile_id").references(
-      () => developerProfiles.id,
-      { onDelete: "restrict" },
-    ),
     plannedStartAt: timestamp("planned_start_at", { withTimezone: true, mode: "date" }),
     estimatedMinutes: integer("estimated_minutes"),
     estimateSource: varchar("estimate_source", { length: 32 }).$type<EstimateSource>(),
@@ -52,6 +49,29 @@ export const taskNodes = hubSchema.table(
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex("task_nodes_ref_unique").on(table.deliveryRequestId, table.nodeRef)],
+);
+
+export const taskNodeDeveloperAssignments = hubSchema.table(
+  "task_node_developer_assignments",
+  {
+    taskNodeId: uuid("task_node_id")
+      .notNull()
+      .references(() => taskNodes.id, { onDelete: "cascade" }),
+    developerProfileId: uuid("developer_profile_id")
+      .notNull()
+      .references(() => developerProfiles.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "task_node_developer_assignments_pk",
+      columns: [table.taskNodeId, table.developerProfileId],
+    }),
+    index("task_node_developer_assignments_developer_idx").on(
+      table.developerProfileId,
+      table.taskNodeId,
+    ),
+  ],
 );
 
 export const dependencyEdges = hubSchema.table(
@@ -121,7 +141,8 @@ export const taskGraphDrafts = hubSchema.table("task_graph_drafts", {
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
 
-export type TaskNode = typeof taskNodes.$inferSelect;
+export type TaskNodeRecord = typeof taskNodes.$inferSelect;
+export type TaskNode = TaskNodeRecord & { assigneeDeveloperProfileIds: string[] };
 export type DependencyEdge = typeof dependencyEdges.$inferSelect;
 export type GraphMutationRecord = typeof graphMutations.$inferSelect;
 export type TaskGraphDraft = typeof taskGraphDrafts.$inferSelect;
@@ -133,10 +154,9 @@ export type TaskNodePatch = Partial<
     | "description"
     | "status"
     | "priority"
-    | "assigneeDeveloperProfileId"
     | "plannedStartAt"
     | "estimatedMinutes"
     | "estimateSource"
     | "isDeleted"
   >
->;
+> & { assigneeDeveloperProfileIds?: string[] };

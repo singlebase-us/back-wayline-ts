@@ -316,13 +316,18 @@ TaskNode
 ├── description: string（task 非空且最大 20000；summary 内部为空）
 ├── status: not_started | designing | implementing | completed | null
 ├── priority: low | medium | high | urgent | null
-├── assigneeDeveloperProfileId: UUID | null
+├── assigneeDeveloperProfileIds: UUID[]
 ├── plannedStartAt: timestamptz | null
 ├── estimatedMinutes: integer | null
 ├── estimateSource: manual | ai | null
 ├── isDeleted: boolean
 ├── createdAt: timestamptz
 └── updatedAt: timestamptz
+
+TaskNodeDeveloperAssignment
+├── taskNodeId: UUID
+├── developerProfileId: UUID
+└── createdAt: timestamptz
 
 DependencyEdge
 ├── id: UUID
@@ -339,6 +344,10 @@ DependencyEdge
 
 普通 Task Node 的 `description` 是执行范围与验收要求的一部分，创建时非空、可更新但不可清空；
 Summary Node 在 Graph Document 中只暴露 `title`。
+
+Task Node 负责人使用关联表持久化，Graph Document 和 Graph Mutation 统一暴露
+`assignee_developer_profile_ids`。数组最多包含 20 个不可重复的有效 Developer Profile ID；
+清空负责人时提交空数组，指派变更不提供绕开 Graph Mutation 的独立接口。
 
 “必须存在 Summary Node”、无环、所有普通节点最终可达 Summary Node、末端节点直接汇聚、任务图软删除完整性，以及不同节点类型允许使用哪些执行属性，均由 Task Graph domain 在单次事务中校验。数据库不通过递归函数、触发器或跨字段 CHECK 实现这些业务规则。
 

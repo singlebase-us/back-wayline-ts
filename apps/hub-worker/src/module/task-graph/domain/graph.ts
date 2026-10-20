@@ -13,7 +13,7 @@ export interface TaskAttributes {
   description: string;
   status: TaskNodeStatus;
   priority: TaskPriority;
-  assignee_developer_profile_id: string | null;
+  assignee_developer_profile_ids: string[];
   planned_start_at: string | null;
   estimated_minutes: number | null;
   estimate_source: EstimateSource | null;
@@ -287,7 +287,7 @@ export function taskNodeToDocumentNode(node: TaskNode): GraphDocumentNode {
             description: node.description,
             status: node.status,
             priority: node.priority,
-            assignee_developer_profile_id: node.assigneeDeveloperProfileId,
+            assignee_developer_profile_ids: node.assigneeDeveloperProfileIds,
             planned_start_at: node.plannedStartAt?.toISOString() ?? null,
             estimated_minutes: node.estimatedMinutes,
             estimate_source: node.estimateSource,
@@ -391,7 +391,7 @@ function attributesToPatch(type: "task" | "summary", attributes: NodeAttributes)
     description: task.description,
     status: task.status,
     priority: task.priority,
-    assigneeDeveloperProfileId: task.assignee_developer_profile_id,
+    assigneeDeveloperProfileIds: task.assignee_developer_profile_ids,
     plannedStartAt: task.planned_start_at ? new Date(task.planned_start_at) : null,
     estimatedMinutes: task.estimated_minutes,
     estimateSource: task.estimate_source,
@@ -480,7 +480,7 @@ function fromTaskNode(node: TaskNode): PlannedNode {
             description: node.description,
             status: node.status ?? "not_started",
             priority: node.priority ?? "medium",
-            assignee_developer_profile_id: node.assigneeDeveloperProfileId,
+            assignee_developer_profile_ids: node.assigneeDeveloperProfileIds,
             planned_start_at: node.plannedStartAt?.toISOString() ?? null,
             estimated_minutes: node.estimatedMinutes,
             estimate_source: node.estimateSource,

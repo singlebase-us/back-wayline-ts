@@ -11,6 +11,10 @@ export const nodeRefSchema = z.string().regex(nodeRefPattern);
 const edgeRefSchema = z.string().regex(edgeRefPattern);
 const localNodeRefSchema = z.string().regex(/^\$node_[A-Za-z0-9_-]{1,48}$/);
 const localEdgeRefSchema = z.string().regex(/^\$edge_[A-Za-z0-9_-]{1,48}$/);
+const assigneeDeveloperProfileIdsSchema = z
+  .array(z.uuid())
+  .max(20)
+  .refine((ids) => new Set(ids).size === ids.length, "assignee Developer IDs must be unique");
 
 export const graphPathSchema = z.object({ id: z.uuid() });
 export const graphMutationPathSchema = z.object({ id: z.uuid(), mutationId: z.uuid() });
@@ -21,7 +25,7 @@ const taskAttributesSchema = z
     description: z.string().trim().min(1).max(taskNodeDescriptionMaxLength),
     status: z.enum(taskNodeStatuses),
     priority: z.enum(taskPriorities),
-    assignee_developer_profile_id: z.uuid().nullable(),
+    assignee_developer_profile_ids: assigneeDeveloperProfileIdsSchema,
     planned_start_at: z.iso.datetime({ offset: true }).nullable(),
     estimated_minutes: z.number().int().nonnegative().nullable(),
     estimate_source: z.enum(estimateSources).nullable(),
@@ -40,7 +44,7 @@ const mutableNodeAttributesSchema = z
     description: z.string().trim().min(1).max(taskNodeDescriptionMaxLength).optional(),
     status: z.enum(taskNodeStatuses).optional(),
     priority: z.enum(taskPriorities).optional(),
-    assignee_developer_profile_id: z.uuid().nullable().optional(),
+    assignee_developer_profile_ids: assigneeDeveloperProfileIdsSchema.optional(),
     planned_start_at: z.iso.datetime({ offset: true }).nullable().optional(),
     estimated_minutes: z.number().int().nonnegative().nullable().optional(),
     estimate_source: z.enum(estimateSources).nullable().optional(),

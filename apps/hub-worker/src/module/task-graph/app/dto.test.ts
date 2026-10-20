@@ -30,9 +30,28 @@ describe("task graph mutation DTO", () => {
     });
     expect(graphMutationRequestSchema.safeParse(unsetDescription).success).toBe(false);
   });
+
+  it("accepts up to 20 unique assignees and rejects duplicate or legacy values", () => {
+    const assignees = Array.from(
+      { length: 20 },
+      (_, index) => `10000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+    );
+    expect(parseCreateTask("Task", assignees).success).toBe(true);
+    expect(parseCreateTask("Task", [...assignees, graphId]).success).toBe(false);
+    expect(parseCreateTask("Task", [graphId, graphId]).success).toBe(false);
+
+    const legacy = request({
+      op_id: "update_task",
+      op: "update_node",
+      node_ref: "n_ABCDEF",
+      set_attributes: { assignee_developer_profile_id: graphId },
+      unset_attributes: [],
+    });
+    expect(graphMutationRequestSchema.safeParse(legacy).success).toBe(false);
+  });
 });
 
-function parseCreateTask(description: string | undefined) {
+function parseCreateTask(description: string | undefined, assigneeIds: string[] = []) {
   return graphMutationRequestSchema.safeParse(
     request({
       op_id: "create_task",
@@ -44,7 +63,7 @@ function parseCreateTask(description: string | undefined) {
         ...(description === undefined ? {} : { description }),
         status: "not_started",
         priority: "medium",
-        assignee_developer_profile_id: null,
+        assignee_developer_profile_ids: assigneeIds,
         planned_start_at: null,
         estimated_minutes: null,
         estimate_source: null,

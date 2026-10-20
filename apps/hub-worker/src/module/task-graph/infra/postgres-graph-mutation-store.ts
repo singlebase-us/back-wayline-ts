@@ -1,10 +1,11 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { deliveryRequests } from "../../delivery-request/domain/delivery-request";
 import {
   dependencyEdges,
   graphMutations,
   taskGraphDrafts,
+  taskNodeDeveloperAssignments,
   taskNodes,
   type GraphMutationRecord,
   type TaskGraphDraft,
@@ -55,12 +56,45 @@ export class PostgresGraphMutationStore implements GraphMutationStore {
           .where(and(eq(taskNodes.id, node.id), eq(taskNodes.isDeleted, false)));
       }
       for (const update of input.plan.updatedNodes) {
+        const { assigneeDeveloperProfileIds, ...nodePatch } = update.patch;
         await database
           .update(taskNodes)
-          .set({ ...update.patch, updatedAt: input.updatedAt })
+          .set({ ...nodePatch, updatedAt: input.updatedAt })
           .where(and(eq(taskNodes.id, update.node.id), eq(taskNodes.isDeleted, false)));
+        if (assigneeDeveloperProfileIds !== undefined) {
+          await database
+            .delete(taskNodeDeveloperAssignments)
+            .where(eq(taskNodeDeveloperAssignments.taskNodeId, update.node.id));
+          if (assigneeDeveloperProfileIds.length > 0) {
+            await database.insert(taskNodeDeveloperAssignments).values(
+              assigneeDeveloperProfileIds.map((developerProfileId) => ({
+                taskNodeId: update.node.id,
+                developerProfileId,
+                createdAt: input.updatedAt,
+              })),
+            );
+          }
+        }
       }
-      if (creates.nodes.length > 0) await database.insert(taskNodes).values(creates.nodes);
+      if (creates.nodes.length > 0) {
+        await database.insert(taskNodes).values(
+          creates.nodes.map((node) => {
+            const { assigneeDeveloperProfileIds, ...record } = node;
+            void assigneeDeveloperProfileIds;
+            return record;
+          }),
+        );
+        const assignments = creates.nodes.flatMap((node) =>
+          node.assigneeDeveloperProfileIds.map((developerProfileId) => ({
+            taskNodeId: node.id,
+            developerProfileId,
+            createdAt: input.updatedAt,
+          })),
+        );
+        if (assignments.length > 0) {
+          await database.insert(taskNodeDeveloperAssignments).values(assignments);
+        }
+      }
       if (creates.edges.length > 0) await database.insert(dependencyEdges).values(creates.edges);
       await database
         .update(deliveryRequests)
@@ -145,13 +179,42 @@ export class PostgresGraphMutationStore implements GraphMutationStore {
         : await requestQuery.limit(1);
       const request = requestRows[0];
       if (!request) return null;
-      const nodes = await database
+      const nodeRecords = await database
         .select()
         .from(taskNodes)
         .where(
           and(eq(taskNodes.deliveryRequestId, deliveryRequestId), eq(taskNodes.isDeleted, false)),
         )
         .orderBy(asc(taskNodes.nodeRef));
+      const assignments =
+        nodeRecords.length === 0
+          ? []
+          : await database
+              .select({
+                taskNodeId: taskNodeDeveloperAssignments.taskNodeId,
+                developerProfileId: taskNodeDeveloperAssignments.developerProfileId,
+              })
+              .from(taskNodeDeveloperAssignments)
+              .where(
+                inArray(
+                  taskNodeDeveloperAssignments.taskNodeId,
+                  nodeRecords.map((node) => node.id),
+                ),
+              )
+              .orderBy(
+                asc(taskNodeDeveloperAssignments.taskNodeId),
+                asc(taskNodeDeveloperAssignments.developerProfileId),
+              );
+      const assigneeIdsByNodeId = new Map<string, string[]>();
+      for (const assignment of assignments) {
+        const ids = assigneeIdsByNodeId.get(assignment.taskNodeId) ?? [];
+        ids.push(assignment.developerProfileId);
+        assigneeIdsByNodeId.set(assignment.taskNodeId, ids);
+      }
+      const nodes = nodeRecords.map((node) => ({
+        ...node,
+        assigneeDeveloperProfileIds: assigneeIdsByNodeId.get(node.id) ?? [],
+      }));
       const edges = await database
         .select()
         .from(dependencyEdges)

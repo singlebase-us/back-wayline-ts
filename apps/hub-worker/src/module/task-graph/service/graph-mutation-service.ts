@@ -440,15 +440,14 @@ async function validateAssignees(
   const ids: string[] = [];
   for (const node of plan.createdNodes) {
     if (node.type !== "task") continue;
-    const assigneeId = (node.attributes as TaskAttributes).assignee_developer_profile_id;
-    if (assigneeId !== null) ids.push(assigneeId);
+    ids.push(...(node.attributes as TaskAttributes).assignee_developer_profile_ids);
   }
   for (const update of plan.updatedNodes) {
-    if (typeof update.patch.assigneeDeveloperProfileId === "string") {
-      ids.push(update.patch.assigneeDeveloperProfileId);
-    }
+    ids.push(...(update.patch.assigneeDeveloperProfileIds ?? []));
   }
-  if (!(await developerEligibility.allAssignable(ids))) throw taskGraphErrors.graphInvalid;
+  if (!(await developerEligibility.allAssignable([...new Set(ids)]))) {
+    throw taskGraphErrors.graphInvalid;
+  }
 }
 
 async function requireOrganization(
