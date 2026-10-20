@@ -22,7 +22,7 @@ export const developerProfileSchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
-    avatar_url: z.string().max(developerProfileLimits.avatarUrl).nullable(),
+    avatar_uri: z.string().max(developerProfileLimits.avatarUrl).nullable(),
     bio: z.string(),
     technology_stack: z.string(),
     strengths: z.string(),
@@ -30,6 +30,20 @@ export const developerProfileSchema = z
     updated_at: z.iso.datetime({ offset: true }),
   })
   .meta({ id: "DeveloperProfileView" });
+
+export const maxBatchDeveloperProfileIds = 200;
+
+export const batchGetDeveloperProfilesRequestSchema = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(maxBatchDeveloperProfileIds),
+  })
+  .strict()
+  .transform(({ ids }) => ({ ids: [...new Set(ids)] }))
+  .meta({ id: "BatchGetDeveloperProfilesRequest" });
+
+export const developerProfileBatchSchema = z
+  .object({ items: z.array(developerProfileSchema) })
+  .meta({ id: "DeveloperProfileBatch" });
 
 export const createDeveloperProfileRequestSchema = z
   .object(profileRequestFields)
@@ -71,6 +85,9 @@ export const developerAvatarUploadResponseSchema = z
 
 export type CreateDeveloperProfileRequest = z.output<typeof createDeveloperProfileRequestSchema>;
 export type UpdateDeveloperProfileRequest = z.output<typeof updateDeveloperProfileRequestSchema>;
+export type BatchGetDeveloperProfilesRequest = z.output<
+  typeof batchGetDeveloperProfilesRequestSchema
+>;
 export type ListDeveloperProfilesRequest = PageRequest;
 export type DeveloperProfilePage = Page<DeveloperProfile>;
 export type DeveloperProfileView = z.output<typeof developerProfileSchema>;

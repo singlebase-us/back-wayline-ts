@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import {
   developerProfiles,
@@ -24,6 +24,16 @@ export class PostgresDeveloperProfileRepository implements DeveloperProfileRepos
         .where(and(eq(developerProfiles.id, id), eq(developerProfiles.isDeleted, false)))
         .limit(1);
       return rows[0] ?? null;
+    });
+  }
+
+  async findByIds(ids: string[]): Promise<DeveloperProfile[]> {
+    if (ids.length === 0) return [];
+    return await this.database.withDatabase(async (database) => {
+      return await database
+        .select()
+        .from(developerProfiles)
+        .where(and(inArray(developerProfiles.id, ids), eq(developerProfiles.isDeleted, false)));
     });
   }
 

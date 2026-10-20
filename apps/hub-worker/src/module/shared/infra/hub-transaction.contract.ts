@@ -101,13 +101,20 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
     it("round-trips Developer Profile persistence", async () => {
       await transaction.run(async ({ developerProfiles }) => {
         await developerProfiles.create(profile());
+        await developerProfiles.create(profile(ids.organizationC, "Second Developer"));
+        await developerProfiles.create(profile(ids.organizationB, "Deleted Developer", true));
         expect(await developerProfiles.findById(ids.profile)).toMatchObject({
           name: "Developer",
         });
         expect(
+          (await developerProfiles.findByIds([ids.organizationC, ids.organizationB, ids.profile]))
+            .map(({ id }) => id)
+            .sort(),
+        ).toEqual([ids.organizationC, ids.profile].sort());
+        expect(
           await developerProfiles.update(ids.profile, { bio: "Updated" }, later(1)),
         ).toMatchObject({ bio: "Updated" });
-        expect(await developerProfiles.list({ limit: 10 })).toHaveLength(1);
+        expect(await developerProfiles.list({ limit: 10 })).toHaveLength(2);
       });
     });
 
@@ -175,15 +182,19 @@ function membership(organizationId: string): OrganizationMembership {
   };
 }
 
-function profile(): DeveloperProfile {
+function profile(
+  id: string = ids.profile,
+  name = "Developer",
+  isDeleted = false,
+): DeveloperProfile {
   return {
-    id: ids.profile,
-    name: "Developer",
+    id,
+    name,
     avatarUrl: null,
     bio: "",
     technologyStack: "TypeScript",
     strengths: "Architecture",
-    isDeleted: false,
+    isDeleted,
     createdAt,
     updatedAt: createdAt,
   };

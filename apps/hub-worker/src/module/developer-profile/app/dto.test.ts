@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  batchGetDeveloperProfilesRequestSchema,
   createDeveloperProfileRequestSchema,
   setDeveloperAvatarRequestSchema,
   updateDeveloperProfileRequestSchema,
 } from "./dto";
 
 describe("developer profile HTTP contracts", () => {
+  it("validates and deduplicates batch profile ids", () => {
+    const first = "11111111-1111-4111-8111-111111111111";
+    const second = "22222222-2222-4222-8222-222222222222";
+
+    expect(batchGetDeveloperProfilesRequestSchema.parse({ ids: [first, second, first] })).toEqual({
+      ids: [first, second],
+    });
+    expect(batchGetDeveloperProfilesRequestSchema.safeParse({ ids: [] }).success).toBe(false);
+    expect(batchGetDeveloperProfilesRequestSchema.safeParse({ ids: ["not-a-uuid"] }).success).toBe(
+      false,
+    );
+  });
+
   it("translates create request fields for the service boundary", () => {
     expect(
       createDeveloperProfileRequestSchema.parse({

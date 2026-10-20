@@ -87,6 +87,21 @@ describe("developer profile service", () => {
     ).rejects.toBe(developerProfileErrors.adminRequired);
   });
 
+  it("loads profiles in requested order while omitting duplicate and missing ids", async () => {
+    const transaction = new InMemoryHubTransaction();
+    const service = new DeveloperProfileService(transaction, null, () => fixedNow);
+    const admin = { type: ActorType.AdminUser, id: adminId };
+    const user = { type: ActorType.HubUser, id: userId };
+    const first = await service.create(admin, { name: "Alice" }, "request-1");
+    const second = await service.create(admin, { name: "Bob" }, "request-2");
+
+    await expect(
+      service.batchGet(user, {
+        ids: [second.id, first.id, second.id, "33333333-3333-4333-8333-333333333333"],
+      }),
+    ).resolves.toMatchObject([{ id: second.id }, { id: first.id }]);
+  });
+
   it("validates names, description lengths and avatar protocols", async () => {
     const service = new DeveloperProfileService(new InMemoryHubTransaction(), null, () => fixedNow);
 

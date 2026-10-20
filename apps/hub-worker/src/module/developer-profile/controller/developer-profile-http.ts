@@ -6,7 +6,7 @@ export function presentDeveloperProfile(profile: DeveloperProfile): DeveloperPro
   return {
     id: profile.id,
     name: profile.name,
-    avatar_url: profile.avatarUrl,
+    avatar_uri: profile.avatarUrl,
     bio: profile.bio,
     technology_stack: profile.technologyStack,
     strengths: profile.strengths,

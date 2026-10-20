@@ -188,7 +188,7 @@ Admin 软删除成功时返回：
 {
   "id": "44c59239-2919-4d63-bbd7-e3feffb4a9bc",
   "name": "Alex",
-  "avatar_url": "https://cdn.example.com/alex.png",
+  "avatar_uri": "avatar/5d41402abc4b2a76b9719d911017c592.jpg",
   "bio": "Backend engineer",
   "technology_stack": "TypeScript, Go, PostgreSQL",
   "strengths": "Distributed systems and API design",
@@ -203,14 +203,15 @@ Developer Profile 是展示实体，不代表登录身份、Admin 权限、Organ
 
 ### 4.1 对外 API
 
-| 方法    | 客户端路径                            | Hub User | 说明                   |
-| ------- | ------------------------------------- | -------- | ---------------------- |
-| `POST`  | `/hub/api/v1/organizations`           | 是       | 创建组织并成为 Owner   |
-| `GET`   | `/hub/api/v1/organizations`           | 是       | 列出自己的成员组织     |
-| `GET`   | `/hub/api/v1/organizations/{id}`      | Member   | 获取组织详情           |
-| `PATCH` | `/hub/api/v1/organizations/{id}`      | Owner    | 重命名或变更组织状态   |
-| `GET`   | `/hub/api/v1/developer-profiles`      | 是       | 列出 Developer Profile |
-| `GET`   | `/hub/api/v1/developer-profiles/{id}` | 是       | 获取 Developer Profile |
+| 方法    | 客户端路径                             | Hub User | 说明                       |
+| ------- | -------------------------------------- | -------- | -------------------------- |
+| `POST`  | `/hub/api/v1/organizations`            | 是       | 创建组织并成为 Owner       |
+| `GET`   | `/hub/api/v1/organizations`            | 是       | 列出自己的成员组织         |
+| `GET`   | `/hub/api/v1/organizations/{id}`       | Member   | 获取组织详情               |
+| `PATCH` | `/hub/api/v1/organizations/{id}`       | Owner    | 重命名或变更组织状态       |
+| `GET`   | `/hub/api/v1/developer-profiles`       | 是       | 列出 Developer Profile     |
+| `POST`  | `/hub/api/v1/developer-profiles/batch` | 是       | 批量获取 Developer Profile |
+| `GET`   | `/hub/api/v1/developer-profiles/{id}`  | 是       | 获取 Developer Profile     |
 
 ### 4.2 后台 API
 
@@ -459,6 +460,52 @@ Authorization: Bearer <hub-user-token>
 - 不存在或已软删除返回 `420004`。
 
 可能状态：`200`, `400`, `401`, `403`, `404`, `500`, `503`。
+
+### 7.3 批量获取 Developer Profile
+
+```http
+POST /hub/api/v1/developer-profiles/batch
+Authorization: Bearer <hub-user-token>
+Content-Type: application/json
+
+{
+  "ids": [
+    "44c59239-2919-4d63-bbd7-e3feffb4a9bc",
+    "55d69249-3a2a-4bf8-9e6f-0f2c294e142d"
+  ]
+}
+```
+
+- 一次可提交 `1..200` 个 UUID；
+- 重复 ID 按首次出现的位置去重；
+- `data.items` 按请求 ID 首次出现的顺序返回；
+- 不存在或已软删除的资料不会出现在结果中；
+- 服务端使用单次批量查询，不逐个读取资料。
+
+成功 `200 OK`：
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "items": [
+      {
+        "id": "44c59239-2919-4d63-bbd7-e3feffb4a9bc",
+        "name": "Alex",
+        "avatar_uri": "avatar/5d41402abc4b2a76b9719d911017c592.jpg",
+        "bio": "Backend engineer",
+        "technology_stack": "TypeScript, Go, PostgreSQL",
+        "strengths": "Distributed systems and API design",
+        "created_at": "2026-10-19T08:00:00.000Z",
+        "updated_at": "2026-10-19T08:00:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+可能状态：`200`, `400`, `401`, `403`, `500`, `503`。
 
 ## 8. Developer Profile 后台 API
 

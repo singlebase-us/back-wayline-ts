@@ -16,6 +16,13 @@ export class InMemoryDeveloperProfileRepository implements DeveloperProfileRepos
     return profile ? structuredClone(profile) : null;
   }
 
+  async findByIds(ids: string[]): Promise<DeveloperProfile[]> {
+    const requestedIds = new Set(ids);
+    return this.state.developerProfiles
+      .filter((profile) => requestedIds.has(profile.id) && !profile.isDeleted)
+      .map((profile) => structuredClone(profile));
+  }
+
   async list(query: DeveloperProfileListQuery): Promise<DeveloperProfile[]> {
     return this.state.developerProfiles
       .filter((profile) => !profile.isDeleted && beforeCursor(profile, query.cursor))

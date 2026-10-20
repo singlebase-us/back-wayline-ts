@@ -9,6 +9,7 @@ export interface DeveloperProfileListQuery {
 export interface DeveloperProfileRepository {
   create(profile: DeveloperProfile): Promise<void>;
   findById(id: string): Promise<DeveloperProfile | null>;
+  findByIds(ids: string[]): Promise<DeveloperProfile[]>;
   list(query: DeveloperProfileListQuery): Promise<DeveloperProfile[]>;
   update(
     id: string,

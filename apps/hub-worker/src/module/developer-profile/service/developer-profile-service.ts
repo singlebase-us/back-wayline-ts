@@ -4,13 +4,14 @@ import { paginateByCursor } from "../../shared/app/pagination";
 import type { DeveloperProfileTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
+  BatchGetDeveloperProfilesRequest,
   CreateDeveloperProfileRequest,
   DeveloperProfilePage,
   ListDeveloperProfilesRequest,
   SetDeveloperAvatarRequest,
   UpdateDeveloperProfileRequest,
 } from "../app/dto";
-import { maxAvatarUploadBytes } from "../app/dto";
+import { maxAvatarUploadBytes, maxBatchDeveloperProfileIds } from "../app/dto";
 import {
   avatarBusinessCode,
   avatarObjectName,
@@ -136,6 +137,29 @@ export class DeveloperProfileService {
       const profile = await developerProfiles.findById(id);
       if (!profile) throw developerProfileErrors.notFound;
       return profile;
+    });
+  }
+
+  async batchGet(
+    actor: ActorContext | null,
+    request: BatchGetDeveloperProfilesRequest,
+  ): Promise<DeveloperProfile[]> {
+    requireAuthenticatedActor(actor);
+    if (
+      request.ids.length < 1 ||
+      request.ids.length > maxBatchDeveloperProfileIds ||
+      request.ids.some((id) => !isUuid(id))
+    ) {
+      throw developerProfileErrors.invalidInput;
+    }
+    const ids = [...new Set(request.ids)];
+    const profiles = await this.transaction.run(({ developerProfiles }) =>
+      developerProfiles.findByIds(ids),
+    );
+    const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+    return ids.flatMap((id) => {
+      const profile = profileById.get(id);
+      return profile ? [profile] : [];
     });
   }
 

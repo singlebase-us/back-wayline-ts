@@ -443,10 +443,11 @@ Owner 身份来自当前 Membership，不允许通过 PATCH 修改。Collaborato
 
 ### 6.3 Hub User Developer Profile API
 
-| 方法  | 内部路径                          | 说明                                   |
-| ----- | --------------------------------- | -------------------------------------- |
-| `GET` | `/api/v1/developer-profiles`      | 对外分页列出未软删除 Developer Profile |
-| `GET` | `/api/v1/developer-profiles/{id}` | 对外按 ID 读取 Developer Profile       |
+| 方法   | 内部路径                           | 说明                                   |
+| ------ | ---------------------------------- | -------------------------------------- |
+| `GET`  | `/api/v1/developer-profiles`       | 对外分页列出未软删除 Developer Profile |
+| `POST` | `/api/v1/developer-profiles/batch` | 按多个 ID 批量读取 Developer Profile   |
+| `GET`  | `/api/v1/developer-profiles/{id}`  | 对外按 ID 读取 Developer Profile       |
 
 Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admin、Organization 或任务权限。
 

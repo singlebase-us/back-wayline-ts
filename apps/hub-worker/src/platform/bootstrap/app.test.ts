@@ -242,8 +242,64 @@ describe("hub worker", () => {
       jsonRequest("PATCH", adminHeader, { avatar_uri: avatarUri }),
     );
     expect(avatarUpdated.status).toBe(200);
-    expect(await avatarUpdated.json()).toMatchObject({ data: { avatar_url: avatarUri } });
+    const avatarUpdatedBody = await avatarUpdated.json<{
+      data: { avatar_uri: string; avatar_url?: string };
+    }>();
+    expect(avatarUpdatedBody).toMatchObject({ data: { avatar_uri: avatarUri } });
+    expect(avatarUpdatedBody.data).not.toHaveProperty("avatar_url");
     expect(avatarStorage.verifiedUri).toBe(avatarUri);
+
+    const adminList = await app.request("http://hub/api/v1/admin/developer-profiles", {
+      headers: adminHeader,
+    });
+    expect(adminList.status).toBe(200);
+    const adminListBody = await adminList.json<{
+      data: { items: Array<{ id: string; avatar_uri: string | null; avatar_url?: string }> };
+    }>();
+    expect(adminListBody).toMatchObject({
+      data: { items: [{ id: createdBody.data.id, avatar_uri: avatarUri }] },
+    });
+    expect(adminListBody.data.items[0]).not.toHaveProperty("avatar_url");
+  });
+
+  it("batch loads developer profiles for task graph consumers", async () => {
+    const { app } = businessTestApp();
+    const userHeader = { "X-User-ID": ownerId };
+    const adminHeader = { "X-Admin-ID": adminId };
+
+    const aliceResponse = await app.request(
+      "http://hub/api/v1/admin/developer-profiles",
+      jsonRequest("POST", adminHeader, { name: "Alice" }),
+    );
+    const bobResponse = await app.request(
+      "http://hub/api/v1/admin/developer-profiles",
+      jsonRequest("POST", adminHeader, { name: "Bob" }),
+    );
+    const alice = await aliceResponse.json<{ data: { id: string } }>();
+    const bob = await bobResponse.json<{ data: { id: string } }>();
+
+    const response = await app.request(
+      "http://hub/api/v1/developer-profiles/batch",
+      jsonRequest("POST", userHeader, {
+        ids: [bob.data.id, alice.data.id, bob.data.id, otherUserId],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: {
+        items: [
+          { id: bob.data.id, name: "Bob", avatar_uri: null },
+          { id: alice.data.id, name: "Alice", avatar_uri: null },
+        ],
+      },
+    });
+
+    const invalid = await app.request(
+      "http://hub/api/v1/developer-profiles/batch",
+      jsonRequest("POST", userHeader, { ids: [] }),
+    );
+    expect(invalid.status).toBe(400);
   });
 });
 
