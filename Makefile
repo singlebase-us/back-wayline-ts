@@ -10,6 +10,8 @@ WAYLINE_CLOUD_ENV ?= dev
 USER_CLOUD_JWT_PRIVATE_KEY_FILE ?= secrets/jwt_private_key.$(WAYLINE_CLOUD_ENV).pem
 COMPOSE = WAYLINE_ENV_FILE=$(ENV_FILE) $(DOCKER) compose --env-file $(ENV_FILE)
 CLOUD_WRANGLER = $(PNPM) exec wrangler
+DEPLOY_FORCE ?= 0
+DEPLOY_WORKER = WAYLINE_DEPLOY_FORCE=$(DEPLOY_FORCE) node --import tsx scripts/deploy-worker.ts
 MIGRATE_VERSION ?= v4.20.1
 TOOLS_DIR ?= $(CURDIR)/.tools
 MIGRATE ?= $(TOOLS_DIR)/migrate
@@ -55,6 +57,7 @@ help:
 	@printf '%s\n' \
 		'make cf-config                                      Generate ignored Wrangler configs from .env' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
+		'make deploy dev DEPLOY_FORCE=1                       Force redeploy all Workers' \
 		'make admin-create dev                                Interactively create a DEV admin' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
@@ -191,19 +194,19 @@ cloud-secret: cf-config
 	node --import tsx scripts/put-wrangler-secret.ts hub HUB_OSS_API_KEY $(WAYLINE_CLOUD_ENV) OSS_INTERNAL_API_KEY
 
 cloud-deploy-user: $(USER_WRANGLER_CONFIG)
-	$(CLOUD_WRANGLER) deploy --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+	$(DEPLOY_WORKER) user $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-hub: $(HUB_WRANGLER_CONFIG)
-	$(CLOUD_WRANGLER) deploy --config apps/hub-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+	$(DEPLOY_WORKER) hub $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-ai: $(AI_WRANGLER_CONFIG)
-	$(CLOUD_WRANGLER) deploy --config apps/ai-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+	$(DEPLOY_WORKER) ai $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-oss: $(OSS_WRANGLER_CONFIG)
-	$(CLOUD_WRANGLER) deploy --config apps/oss-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+	$(DEPLOY_WORKER) oss $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-gateway: $(GATEWAY_WRANGLER_CONFIG)
-	$(CLOUD_WRANGLER) deploy --config apps/gateway-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV)
+	$(DEPLOY_WORKER) gateway $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy:
 	$(MAKE) cloud-deploy-user WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)

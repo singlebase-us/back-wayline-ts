@@ -66,6 +66,19 @@ make cf-config
 - Gateway 超时、版本号、Service Binding 目标；
 - User Worker 的数据库 schema 与 bcrypt cost。
 
+日常部署是幂等的。命令会先用 Wrangler dry-run 构建每个 Worker，以构建产物和目标环境配置
+计算 SHA-256，并与 Cloudflare 当前承载 100% 流量的 Worker Version tag 比较。指纹一致时会显示
+`unchanged` 并跳过上传；代码、依赖或该环境配置发生变化时才创建新版本。指纹保存在 Cloudflare，
+不依赖本机缓存，因此换机器后仍能正确判断。首次启用该机制时，旧版本没有指纹 tag，会正常部署
+一次；需要忽略指纹强制重发时使用：
+
+```bash
+make deploy dev DEPLOY_FORCE=1
+```
+
+Source map 和 Wrangler 自动生成的带时间戳 README 不参与指纹；它们不改变 Worker 运行行为。
+如果当前是多版本流量拆分，命令也不会判定为 unchanged，而会恢复为单版本完整部署。
+
 `CLOUDFLARE_API_TOKEN`、Supabase migration URL 等敏感值不会写入 Wrangler。JWT 私钥通过
 Cloudflare Secret 单独上传。生成脚本拒绝把名称包含 `PASSWORD`、`TOKEN`、`SECRET`、
 `PRIVATE_KEY`、`API_KEY` 或 `DATABASE_URL` 的变量写入 `vars`。
