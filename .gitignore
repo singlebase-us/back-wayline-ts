@@ -12,3 +12,4 @@ openapi/
 .env.dev
 .env.prod
 apps/*/wrangler.jsonc
+tmp/
