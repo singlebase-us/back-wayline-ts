@@ -10,6 +10,7 @@ import { RouteResolver } from "../../module/routing/domain/route";
 import { routes } from "../../module/routing/infra/routes";
 import { serviceBindingFor } from "../../module/routing/infra/service-binding-upstream";
 import type { GatewayBindings } from "../cloudflare/bindings";
+import { gatewayCors } from "../http/cors";
 import type { GatewayEnvironment } from "../http/context";
 
 export { type GatewayBindings } from "../cloudflare/bindings";
@@ -19,6 +20,7 @@ export function createGatewayApp(dependencies: {
 }): OpenAPIHono<GatewayEnvironment> {
   const app = new OpenAPIHono<GatewayEnvironment>();
   app.use("*", requestId, accessLog);
+  app.use("*", gatewayCors());
   app.use("*", identityMiddleware(new IdentityService(dependencies.verifier)));
   app.route(
     "/",

@@ -273,3 +273,10 @@ make deploy prod
 
 发布 Prod 前必须完成：独立 Supabase Project、独立 Hyperdrive ID、独立 JWT 私钥、正式
 域名，以及可回滚的数据库 migration 流程。
+
+## Gateway CORS
+
+Gateway 对所有 Origin 开放 CORS，并返回 `Access-Control-Allow-Origin: *`。预检请求在身份
+解析和 Service Binding 转发前直接完成；请求声明的 Header 会回显到
+`Access-Control-Allow-Headers`，响应向浏览器暴露 `X-Request-ID`。当前前端使用 Bearer Token
+而非跨域 Cookie，因此 Gateway 不启用 `Access-Control-Allow-Credentials`。

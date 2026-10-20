@@ -17,6 +17,50 @@ function testEnv(userService: MockFetcher): GatewayBindings {
 }
 
 describe("gateway worker", () => {
+  it("answers CORS preflight requests without calling downstream services", async () => {
+    const downstream = new MockFetcher(() => new Response("unexpected"));
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const response = await app.request(
+      "http://gateway/user/api/v1/admin/login",
+      {
+        method: "OPTIONS",
+        headers: {
+          Origin: "http://localhost:5173",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "authorization,content-type",
+        },
+      },
+      testEnv(downstream),
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(response.headers.get("Access-Control-Allow-Methods")).toContain("POST");
+    expect(response.headers.get("Access-Control-Allow-Headers")).toBe("authorization,content-type");
+    expect(response.headers.get("Access-Control-Max-Age")).toBe("86400");
+    expect(response.headers.get("X-Request-ID")).toBeTruthy();
+    expect(downstream.requests).toHaveLength(0);
+  });
+
+  it("allows responses to be read from any origin", async () => {
+    const app = createGatewayApp({ verifier: rejectingVerifier() });
+    const env = testEnv(new MockFetcher(() => new Response("unexpected")));
+    const localhost = await app.request(
+      "http://gateway/api/v1/health",
+      { headers: { Origin: "http://127.0.0.1:5173" } },
+      env,
+    );
+    const externalSite = await app.request(
+      "http://gateway/api/v1/health",
+      { headers: { Origin: "https://untrusted.example" } },
+      env,
+    );
+
+    expect(localhost.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(localhost.headers.get("Access-Control-Expose-Headers")).toBe("X-Request-ID");
+    expect(externalSite.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
   it("reports health without calling a downstream service", async () => {
     const downstream = new MockFetcher(() => new Response("unexpected"));
     const app = createGatewayApp({ verifier: rejectingVerifier() });
