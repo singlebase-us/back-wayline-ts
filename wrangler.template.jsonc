@@ -12,6 +12,7 @@
     "ai": {
       "name": "back-wayline-ai",
       "main": "src/index.ts",
+      "compatibility_flags": ["nodejs_compat"],
     },
     "gateway": {
       "name": "back-wayline-gateway",

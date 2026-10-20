@@ -2,12 +2,27 @@ import { describe, expect, it } from "vitest";
 import { createAiApp } from "./app";
 
 describe("ai worker", () => {
-  it("is an independently runnable service boundary", async () => {
-    const app = createAiApp();
-    for (const path of ["/healthz", "/readyz", "/api/v1/health"]) {
-      const response = await app.request(`http://ai${path}`);
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ code: 0, message: "ok", data: { status: "ok" } });
-    }
+  it("provides live and database-backed ready health checks", async () => {
+    let pings = 0;
+    const app = createAiApp({ readiness: { check: async () => void (pings += 1) } });
+    const live = await app.request("http://ai/healthz");
+    const ready = await app.request("http://ai/readyz");
+    const api = await app.request("http://ai/api/v1/health");
+
+    expect(live.status).toBe(200);
+    expect(ready.status).toBe(200);
+    expect(api.status).toBe(200);
+    expect(pings).toBe(1);
+  });
+
+  it("keeps liveness available when PostgreSQL readiness fails", async () => {
+    const app = createAiApp({
+      readiness: { check: async () => await Promise.reject(new Error("database unavailable")) },
+    });
+    const live = await app.request("http://ai/healthz");
+    const ready = await app.request("http://ai/readyz");
+
+    expect(live.status).toBe(200);
+    expect(ready.status).toBe(503);
   });
 });

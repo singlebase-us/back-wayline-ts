@@ -1,7 +1,7 @@
 import { createAiApp } from "./platform/bootstrap/app";
 
 export function createAiOpenApiDocument() {
-  return createAiApp().getOpenAPI31Document({
+  return createAiApp({ readiness: { check: async () => undefined } }).getOpenAPI31Document({
     openapi: "3.1.0",
     info: {
       title: "Wayline AI API",

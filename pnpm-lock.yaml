@@ -55,9 +55,19 @@ importers:
       "@wayline/platform":
         specifier: workspace:*
         version: link:../../packages/platform
+      drizzle-orm:
+        specifier: latest
+        version: 0.45.4(@cloudflare/workers-types@5.20261016.1)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
         specifier: latest
         version: 4.13.13
+      pg:
+        specifier: latest
+        version: 8.23.1
+    devDependencies:
+      "@types/pg":
+        specifier: latest
+        version: 8.23.1
 
   apps/gateway-worker:
     dependencies:

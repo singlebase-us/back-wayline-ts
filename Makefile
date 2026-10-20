@@ -53,7 +53,7 @@ help:
 		'make smoke           Exercise the running stack through Gateway with curl' \
 		'make compose-config  Validate the resolved Compose model' \
 		'make clean           Stop the stack and delete its PostgreSQL volume' \
-		'make db-migrate user docker  Apply User migrations to local PostgreSQL'
+		'make db-migrate user docker  Apply one service migration folder locally'
 	@printf '%s\n' \
 		'make cf-config                                      Generate ignored Wrangler configs from .env' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
@@ -129,6 +129,7 @@ up: env key compose-config
 	$(COMPOSE) up -d --build --wait
 	$(MAKE) db-migrate user docker
 	$(MAKE) db-migrate hub docker
+	$(MAKE) db-migrate ai docker
 
 down: env
 	$(COMPOSE) down
