@@ -20,6 +20,7 @@ import type {
   DeliveryRequestRevision,
   TaskGroup,
 } from "../domain/delivery-request";
+import type { DeliveryRequestReadModel } from "../domain/repository";
 
 export class DeliveryRequestService {
   constructor(
@@ -213,7 +214,7 @@ export class DeliveryRequestService {
     actor: ActorContext | null,
     request: ListDeliveryRequestsRequest,
     organizationId?: string,
-  ): Promise<Page<DeliveryRequest>> {
+  ): Promise<Page<DeliveryRequestReadModel>> {
     const authenticated = requireAuthenticatedActor(actor);
     if (organizationId) requireUuid(organizationId);
     const filterOrganizationId = organizationId ?? request.organization_id;
@@ -228,11 +229,16 @@ export class DeliveryRequestService {
         load: (page) =>
           deliveryRequests.listDeliveryRequests({
             ...page,
+            ...(request.id ? { id: request.id } : {}),
+            ...(request.user_id ? { userId: request.user_id } : {}),
             ...(filterOrganizationId ? { organizationId: filterOrganizationId } : {}),
             ...(request.task_group_id ? { taskGroupId: request.task_group_id } : {}),
             ...(request.status ? { status: request.status } : {}),
           }),
-        cursorOf: (item) => ({ createdAt: item.createdAt, id: item.id }),
+        cursorOf: (item) => ({
+          createdAt: item.request.createdAt,
+          id: item.request.id,
+        }),
       });
     });
   }

@@ -188,7 +188,13 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         c.req.valid("query"),
         c.req.valid("param").id,
       );
-      return c.json(pageBody(page.items.map(presentDeliveryRequest), page.nextCursor), 200);
+      return c.json(
+        pageBody(
+          page.items.map((item) => presentDeliveryRequest(item.request)),
+          page.nextCursor,
+        ),
+        200,
+      );
     },
   );
 

@@ -10,6 +10,7 @@ import {
 } from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
+  adminDeliveryRequestListItemSchema,
   deliveryRequestPathSchema,
   deliveryRequestRevisionPathSchema,
   deliveryRequestRevisionSchema,
@@ -20,10 +21,17 @@ import {
 } from "../app/dto";
 import { deliveryRequestErrors as taskErrors } from "../domain/error";
 import type { DeliveryRequestService } from "../service/delivery-request-service";
-import { presentDeliveryRequest, presentRevision } from "./delivery-request-http";
+import {
+  presentAdminDeliveryRequestListItem,
+  presentDeliveryRequest,
+  presentRevision,
+} from "./delivery-request-http";
 
 const deliverySuccess = successSchema("AdminDeliveryRequestSuccess", deliveryRequestSchema);
-const deliveryPageSuccess = pageSchema("AdminDeliveryRequestPageSuccess", deliveryRequestSchema);
+const deliveryPageSuccess = pageSchema(
+  "AdminDeliveryRequestPageSuccess",
+  adminDeliveryRequestListItemSchema,
+);
 const revisionSuccess = successSchema(
   "AdminDeliveryRequestRevisionSuccess",
   deliveryRequestRevisionSchema,
@@ -62,7 +70,10 @@ export function createAdminDeliveryRequestRouter(service: DeliveryRequestService
         actorFromRequest(c.req.raw, ActorType.AdminUser),
         c.req.valid("query"),
       );
-      return c.json(pageBody(page.items.map(presentDeliveryRequest), page.nextCursor), 200);
+      return c.json(
+        pageBody(page.items.map(presentAdminDeliveryRequestListItem), page.nextCursor),
+        200,
+      );
     },
   );
 

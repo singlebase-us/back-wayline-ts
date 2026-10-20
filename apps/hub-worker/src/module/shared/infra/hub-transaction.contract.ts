@@ -128,6 +128,10 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
 
         const request = deliveryRequest(defaultGroup.id);
         await deliveryRequests.createDeliveryRequest(request, initialRevision(request));
+        const requests = await deliveryRequests.listDeliveryRequests({ limit: 10 });
+        expect(requests).toHaveLength(1);
+        expect(requests[0]?.request.id).toBe(request.id);
+        expect(requests[0]?.organizationName).toBe("Studio");
 
         const mutation = initialGraphMutation();
         const plan = planGraphMutation([], [], mutation.requestPayload, {

@@ -1,9 +1,15 @@
-import type { DeliveryRequestRevisionView, DeliveryRequestView, TaskGroupView } from "../app/dto";
+import type {
+  AdminDeliveryRequestListItemView,
+  DeliveryRequestRevisionView,
+  DeliveryRequestView,
+  TaskGroupView,
+} from "../app/dto";
 import type {
   DeliveryRequest,
   DeliveryRequestRevision,
   TaskGroup,
 } from "../domain/delivery-request";
+import type { DeliveryRequestReadModel } from "../domain/repository";
 
 export function presentTaskGroup(group: TaskGroup): TaskGroupView {
   return {
@@ -29,6 +35,15 @@ export function presentDeliveryRequest(request: DeliveryRequest): DeliveryReques
     user_id: request.userId,
     created_at: request.createdAt.toISOString(),
     updated_at: request.updatedAt.toISOString(),
+  };
+}
+
+export function presentAdminDeliveryRequestListItem(
+  result: DeliveryRequestReadModel,
+): AdminDeliveryRequestListItemView {
+  return {
+    ...presentDeliveryRequest(result.request),
+    organization_name: result.organizationName,
   };
 }
 

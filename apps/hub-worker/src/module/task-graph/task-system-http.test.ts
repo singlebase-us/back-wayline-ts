@@ -73,6 +73,60 @@ describe("task system HTTP API", () => {
       graph_revision: 0,
     });
 
+    const tasksById = await requestJson<{
+      items: Array<{ id: string; organization_name: string }>;
+    }>(
+      app,
+      `/api/v1/admin/delivery-requests?id=${delivery.id}`,
+      "GET",
+      adminHeaders,
+      undefined,
+      200,
+    );
+    expect(tasksById.items.map((item) => item.id)).toEqual([delivery.id]);
+    expect(tasksById.items[0]?.organization_name).toBe("Studio");
+
+    const userTasks = await requestJson<{ items: Array<{ id: string }> }>(
+      app,
+      `/api/v1/organizations/${organization.id}/delivery-requests`,
+      "GET",
+      userHeaders,
+      undefined,
+      200,
+    );
+    expect(userTasks.items).toEqual([expect.objectContaining({ id: delivery.id })]);
+    expect(userTasks.items[0]).not.toHaveProperty("organization_name");
+
+    const tasksByOtherId = await requestJson<{ items: Array<{ id: string }> }>(
+      app,
+      "/api/v1/admin/delivery-requests?id=44444444-4444-4444-8444-444444444444",
+      "GET",
+      adminHeaders,
+      undefined,
+      200,
+    );
+    expect(tasksByOtherId.items).toEqual([]);
+
+    const tasksByUserId = await requestJson<{ items: Array<{ user_id: string }> }>(
+      app,
+      `/api/v1/admin/delivery-requests?user_id=${ownerId}`,
+      "GET",
+      adminHeaders,
+      undefined,
+      200,
+    );
+    expect(tasksByUserId.items.map((item) => item.user_id)).toEqual([ownerId]);
+
+    const tasksByOtherUser = await requestJson<{ items: Array<{ user_id: string }> }>(
+      app,
+      "/api/v1/admin/delivery-requests?user_id=22222222-2222-4222-8222-222222222222",
+      "GET",
+      adminHeaders,
+      undefined,
+      200,
+    );
+    expect(tasksByOtherUser.items).toEqual([]);
+
     const revised = await requestJson<{ current_revision_number: number; description: string }>(
       app,
       `/api/v1/delivery-requests/${delivery.id}/revisions`,
@@ -108,6 +162,17 @@ describe("task system HTTP API", () => {
       200,
     );
     expect(moved.task_group_id).toBe(defaultGroup?.id);
+
+    const adminDetail = await requestJson<{ id: string }>(
+      app,
+      `/api/v1/admin/delivery-requests/${delivery.id}`,
+      "GET",
+      adminHeaders,
+      undefined,
+      200,
+    );
+    expect(adminDetail.id).toBe(delivery.id);
+    expect(adminDetail).not.toHaveProperty("organization_name");
 
     const completed = await requestJson<{ status: string }>(
       app,

@@ -54,6 +54,10 @@ export const deliveryRequestSchema = z
   })
   .meta({ id: "DeliveryRequestView" });
 
+export const adminDeliveryRequestListItemSchema = deliveryRequestSchema
+  .extend({ organization_name: z.string() })
+  .meta({ id: "AdminDeliveryRequestListItemView" });
+
 export const createDeliveryRequestRequestSchema = z
   .object({
     task_group_id: z.uuid().optional(),
@@ -93,6 +97,8 @@ export const listDeliveryRequestsQuerySchema = pageQuerySchema.extend({
 });
 
 export const listAdminDeliveryRequestsQuerySchema = listDeliveryRequestsQuerySchema.extend({
+  id: z.uuid().optional(),
+  user_id: z.uuid().optional(),
   organization_id: z.uuid().optional(),
 });
 
@@ -118,4 +124,5 @@ export type ListRevisionsRequest = z.output<typeof listRevisionsQuerySchema>;
 export type UpdateDeliveryRequestStatusRequest = z.output<typeof updateDeliveryRequestStatusSchema>;
 export type TaskGroupView = z.output<typeof taskGroupSchema>;
 export type DeliveryRequestView = z.output<typeof deliveryRequestSchema>;
+export type AdminDeliveryRequestListItemView = z.output<typeof adminDeliveryRequestListItemSchema>;
 export type DeliveryRequestRevisionView = z.output<typeof deliveryRequestRevisionSchema>;

@@ -4,9 +4,16 @@ import type { DeliveryRequest, DeliveryRequestRevision, TaskGroup } from "./deli
 export interface DeliveryRequestListQuery {
   limit: number;
   cursor?: PageCursor;
+  id?: string;
+  userId?: string;
   organizationId?: string;
   taskGroupId?: string;
   status?: DeliveryRequest["status"];
+}
+
+export interface DeliveryRequestReadModel {
+  request: DeliveryRequest;
+  organizationName: string;
 }
 
 export interface RevisionListQuery {
@@ -32,7 +39,7 @@ export interface DeliveryRequestRepository {
   createDeliveryRequest(request: DeliveryRequest, revision: DeliveryRequestRevision): Promise<void>;
   findDeliveryRequest(id: string, includeDeleted?: boolean): Promise<DeliveryRequest | null>;
   lockDeliveryRequest(id: string): Promise<DeliveryRequest | null>;
-  listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequest[]>;
+  listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequestReadModel[]>;
   moveDeliveryRequest(
     id: string,
     taskGroupId: string,

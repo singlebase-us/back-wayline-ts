@@ -70,6 +70,15 @@ export const deliveryRequests = hubSchema.table(
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   },
   (table) => [
+    index("delivery_requests_global_page_idx")
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.isDeleted} = FALSE`),
+    index("delivery_requests_user_page_idx")
+      .on(table.userId, table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.isDeleted} = FALSE`),
+    index("delivery_requests_status_page_idx")
+      .on(table.status, table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.isDeleted} = FALSE`),
     index("delivery_requests_organization_page_idx").on(
       table.organizationId,
       table.createdAt.desc(),

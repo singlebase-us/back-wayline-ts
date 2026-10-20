@@ -481,17 +481,17 @@ Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外�
 
 ### 6.6 Admin User 任务系统 API
 
-| 方法    | 内部路径                                                                 | 说明                               |
-| ------- | ------------------------------------------------------------------------ | ---------------------------------- |
-| `GET`   | `/api/v1/admin/delivery-requests`                                        | 后台分页列出全部 Delivery Request  |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 后台读取当前快照                   |
-| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 后台设置任意合法状态               |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 后台列出修订历史                   |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 后台读取指定历史修订               |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 后台读取当前 Graph Document        |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 校验并预览 Mutation，不写数据库    |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 原子、幂等地提交正式 Mutation      |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询已提交 Mutation 的首次执行结果 |
+| 方法    | 内部路径                                                                 | 说明                                                               |
+| ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `GET`   | `/api/v1/admin/delivery-requests`                                        | 后台分页列出全部 Delivery Request，支持按任务 ID、用户 ID 精确筛选 |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 后台读取当前快照                                                   |
+| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 后台设置任意合法状态                                               |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 后台列出修订历史                                                   |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 后台读取指定历史修订                                               |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 后台读取当前 Graph Document                                        |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 校验并预览 Mutation，不写数据库                                    |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 原子、幂等地提交正式 Mutation                                      |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询已提交 Mutation 的首次执行结果                                 |
 
 Graph Mutation 的 URL `id` 必须等于请求体 `graph_id`。正式提交锁定 Delivery Request、比较 `base_revision`、构造并校验最终图，再在同一事务内写入节点、边、Mutation、审计和新 revision。预览执行相同的 Schema、引用、冲突和最终图校验，但不分配持久 `ref`，也不改变数据库。
 

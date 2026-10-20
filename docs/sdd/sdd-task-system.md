@@ -407,17 +407,17 @@ Module 拆分不改变公开接口。
 
 ### 10.2 Admin User
 
-| 方法    | 路径                                                                     | 能力                      |
-| ------- | ------------------------------------------------------------------------ | ------------------------- |
-| `GET`   | `/api/v1/admin/delivery-requests`                                        | 查询全部 Delivery Request |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 读取当前快照              |
-| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 手动更新状态              |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 查询 Revision 历史        |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 读取指定 Revision         |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 读取 Task Graph           |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 预览 Graph Mutation       |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 提交 Graph Mutation       |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询首次执行结果          |
+| 方法    | 路径                                                                     | 能力                                                       |
+| ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `GET`   | `/api/v1/admin/delivery-requests`                                        | 查询全部 Delivery Request；支持按任务 ID、用户 ID 精确筛选 |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 读取当前快照                                               |
+| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 手动更新状态                                               |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 查询 Revision 历史                                         |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 读取指定 Revision                                          |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 读取 Task Graph                                            |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 预览 Graph Mutation                                        |
+| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 提交 Graph Mutation                                        |
+| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询首次执行结果                                           |
 
 ## 11. 测试策略
 

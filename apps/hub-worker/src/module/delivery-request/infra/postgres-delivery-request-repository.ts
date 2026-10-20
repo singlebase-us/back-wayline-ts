@@ -11,6 +11,7 @@ import {
 } from "../domain/delivery-request";
 import type {
   DeliveryRequestListQuery,
+  DeliveryRequestReadModel,
   DeliveryRequestRepository,
   RevisionListQuery,
 } from "../domain/repository";
@@ -176,9 +177,11 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
     });
   }
 
-  async listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequest[]> {
+  async listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequestReadModel[]> {
     return await this.database.withDatabase(async (database) => {
       const conditions = [eq(deliveryRequests.isDeleted, false)];
+      if (query.id) conditions.push(eq(deliveryRequests.id, query.id));
+      if (query.userId) conditions.push(eq(deliveryRequests.userId, query.userId));
       if (query.organizationId) {
         conditions.push(eq(deliveryRequests.organizationId, query.organizationId));
       }
@@ -196,13 +199,13 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
         );
       }
       const rows = await database
-        .select({ request: deliveryRequests })
+        .select({ request: deliveryRequests, organizationName: organizations.name })
         .from(deliveryRequests)
         .innerJoin(organizations, eq(deliveryRequests.organizationId, organizations.id))
         .where(and(...conditions, eq(organizations.isDeleted, false)))
         .orderBy(desc(deliveryRequests.createdAt), desc(deliveryRequests.id))
         .limit(query.limit);
-      return rows.map(({ request }) => request);
+      return rows;
     });
   }
 

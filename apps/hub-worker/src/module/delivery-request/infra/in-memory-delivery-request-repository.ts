@@ -6,6 +6,7 @@ import type {
 } from "../domain/delivery-request";
 import type {
   DeliveryRequestListQuery,
+  DeliveryRequestReadModel,
   DeliveryRequestRepository,
   RevisionListQuery,
 } from "../domain/repository";
@@ -117,14 +118,19 @@ export class InMemoryDeliveryRequestRepository implements DeliveryRequestReposit
     return await this.findDeliveryRequest(id);
   }
 
-  async listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequest[]> {
+  async listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequestReadModel[]> {
+    const organizationNameById = new Map(
+      this.state.organizations
+        .filter((organization) => !organization.isDeleted)
+        .map((organization) => [organization.id, organization.name]),
+    );
     return this.state.deliveryRequests
       .filter(
         (request) =>
           !request.isDeleted &&
-          this.state.organizations.some(
-            (organization) => organization.id === request.organizationId && !organization.isDeleted,
-          ) &&
+          organizationNameById.has(request.organizationId) &&
+          (!query.id || request.id === query.id) &&
+          (!query.userId || request.userId === query.userId) &&
           (!query.organizationId || request.organizationId === query.organizationId) &&
           (!query.taskGroupId || request.taskGroupId === query.taskGroupId) &&
           (!query.status || request.status === query.status) &&
@@ -132,7 +138,10 @@ export class InMemoryDeliveryRequestRepository implements DeliveryRequestReposit
       )
       .sort(comparePage)
       .slice(0, query.limit)
-      .map((request) => structuredClone(request));
+      .map((request) => ({
+        request: structuredClone(request),
+        organizationName: organizationNameById.get(request.organizationId)!,
+      }));
   }
 
   async moveDeliveryRequest(
