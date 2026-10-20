@@ -23,16 +23,15 @@ pnpm check
 服务 port 上使用按用例配置的 mock，不维护通用 In-Memory Repository，也不连接真实
 PostgreSQL、Cloudflare 或 Supabase。
 
-Hub 与 AI 的真实 PostgreSQL 契约必须使用独立测试库执行：
+AI Worker 的真实 PostgreSQL 契约必须使用独立测试库执行：
 
 ```bash
-HUB_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_hub_test \
 AI_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_ai_test \
   pnpm test:postgres-contract
 ```
 
 数据库名必须以 `_test` 结尾。该命令会删除并重建测试库中的对应 schema，缺少连接配置时
-会直接失败，不会静默跳过。两个变量可以指向同一个专用测试库。
+会直接失败，不会静默跳过。
 
 产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
 [User Worker 软件设计说明](./docs/sdd/sdd-user.md)。

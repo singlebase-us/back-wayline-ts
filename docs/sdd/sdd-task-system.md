@@ -413,7 +413,7 @@ Task Graph 将其输出为 `metadata.comment_count`；计数变化不修改节�
 
 运行时只提供 PostgreSQL Adapter，并使用绑定到同一事务连接的数据库 Provider。Service 测试
 按场景 mock 所需 port，HTTP 测试注入 mock Service；不再为测试维护平行的内存事务和完整
-Repository 实现。PostgreSQL 事务语义由独立契约测试覆盖。
+Repository 实现，也不维护跨模块的大型 Hub Transaction 契约测试。
 
 ## 10. HTTP 接口
 
