@@ -68,7 +68,18 @@ describe("PostgreSQL AI repositories", () => {
     expect(first.version).toBe(1);
     expect(second.version).toBe(2);
     expect(await prompts.findLatest(promptKey)).toEqual(second);
+    expect(await prompts.findActiveById(second.id)).toEqual(second);
+    expect(await prompts.listLatest()).toEqual([second]);
     expect((await prompts.listVersions(promptKey)).map(({ version }) => version)).toEqual([2, 1]);
+    expect(
+      await prompts.createInitialVersion({
+        id: ids.prompt3,
+        promptKey,
+        promptContent: "Duplicate initial Prompt",
+        createdByAdminId: ids.admin,
+        createdAt: later(2),
+      }),
+    ).toBeNull();
   });
 
   it("rolls back by copying an old Prompt into a new version", async () => {
@@ -110,6 +121,12 @@ describe("PostgreSQL AI repositories", () => {
       }),
     ).toBeNull();
     expect(await prompts.findLatest(promptKey)).toEqual(rollback);
+    expect(await prompts.softDelete(promptKey, later(4))).toEqual({
+      promptKey,
+      changed: true,
+    });
+    expect(await prompts.findLatest(promptKey)).toBeNull();
+    expect(await prompts.findActiveById(ids.prompt1)).toBeNull();
   });
 
   it("serializes concurrent version allocation for the same Prompt key", async () => {
@@ -145,8 +162,30 @@ describe("PostgreSQL AI repositories", () => {
     expect(await analysisResults.findById(document.id)).toEqual(document);
     expect(await analysisResults.findById(mutation.id)).toEqual(mutation);
     expect(
-      (await analysisResults.listByDeliveryRequest(ids.deliveryRequest, 10)).map(({ id }) => id),
+      (await analysisResults.list({ deliveryRequestId: ids.deliveryRequest, limit: 10 })).map(
+        ({ id }) => id,
+      ),
     ).toEqual([mutation.id, document.id]);
+
+    const updated = await analysisResults.update(
+      document.id,
+      {
+        resultType: "graph_mutation",
+        graphDocumentPayload: null,
+        graphMutationPayload: { operations: [{ op: "add_node" }] },
+        outputText: "Updated mutation ready.",
+      },
+      later(2),
+    );
+    expect(updated).toMatchObject({
+      resultType: "graph_mutation",
+      graphDocumentPayload: null,
+      graphMutationPayload: { operations: [{ op: "add_node" }] },
+      outputText: "Updated mutation ready.",
+      updatedAt: later(2),
+    });
+    expect(await analysisResults.softDelete(document.id, later(3))).toBe(true);
+    expect(await analysisResults.findById(document.id)).toBeNull();
   });
 });
 
@@ -160,6 +199,8 @@ function analysisResult(
     promptId,
     inputText: "Implement authentication",
     outputText: "The candidate delivery plan is ready.",
+    updatedAt: createdAt,
+    deletedAt: null,
   };
   if (resultType === "graph_document") {
     return {
@@ -182,6 +223,7 @@ function analysisResult(
     graphDocumentPayload: null,
     graphMutationPayload: { operations: [] },
     createdAt: later(1),
+    updatedAt: later(1),
   };
 }
 

@@ -1,7 +1,14 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
-import { agentAnalysisResults, type AgentAnalysisResult } from "../domain/analysis-result";
-import type { AgentAnalysisResultRepository } from "../domain/repository";
+import {
+  agentAnalysisResults,
+  type AgentAnalysisResult,
+  type AgentAnalysisResultPatch,
+} from "../domain/analysis-result";
+import type {
+  AgentAnalysisResultListQuery,
+  AgentAnalysisResultRepository,
+} from "../domain/repository";
 
 export class PostgresAgentAnalysisResultRepository implements AgentAnalysisResultRepository {
   constructor(private readonly database: PostgresDatabaseProvider) {}
@@ -17,24 +24,65 @@ export class PostgresAgentAnalysisResultRepository implements AgentAnalysisResul
       const rows = await database
         .select()
         .from(agentAnalysisResults)
-        .where(eq(agentAnalysisResults.id, id))
+        .where(and(eq(agentAnalysisResults.id, id), isNull(agentAnalysisResults.deletedAt)))
         .limit(1);
       return rows[0] ? toDomain(rows[0]) : null;
     });
   }
 
-  async listByDeliveryRequest(
-    deliveryRequestId: string,
-    limit: number,
-  ): Promise<AgentAnalysisResult[]> {
+  async list(query: AgentAnalysisResultListQuery): Promise<AgentAnalysisResult[]> {
     return await this.database.withDatabase(async (database) => {
+      const conditions = [isNull(agentAnalysisResults.deletedAt)];
+      if (query.organizationId) {
+        conditions.push(eq(agentAnalysisResults.organizationId, query.organizationId));
+      }
+      if (query.deliveryRequestId) {
+        conditions.push(eq(agentAnalysisResults.deliveryRequestId, query.deliveryRequestId));
+      }
+      if (query.cursor) {
+        conditions.push(
+          or(
+            lt(agentAnalysisResults.createdAt, query.cursor.createdAt),
+            and(
+              eq(agentAnalysisResults.createdAt, query.cursor.createdAt),
+              lt(agentAnalysisResults.id, query.cursor.id),
+            ),
+          )!,
+        );
+      }
       const rows = await database
         .select()
         .from(agentAnalysisResults)
-        .where(eq(agentAnalysisResults.deliveryRequestId, deliveryRequestId))
+        .where(and(...conditions))
         .orderBy(desc(agentAnalysisResults.createdAt), desc(agentAnalysisResults.id))
-        .limit(limit);
+        .limit(query.limit);
       return rows.map(toDomain);
+    });
+  }
+
+  async update(
+    id: string,
+    patch: AgentAnalysisResultPatch,
+    updatedAt: Date,
+  ): Promise<AgentAnalysisResult | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(agentAnalysisResults)
+        .set({ ...patch, updatedAt })
+        .where(and(eq(agentAnalysisResults.id, id), isNull(agentAnalysisResults.deletedAt)))
+        .returning();
+      return rows[0] ? toDomain(rows[0]) : null;
+    });
+  }
+
+  async softDelete(id: string, deletedAt: Date): Promise<boolean> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(agentAnalysisResults)
+        .set({ deletedAt, updatedAt: deletedAt })
+        .where(and(eq(agentAnalysisResults.id, id), isNull(agentAnalysisResults.deletedAt)))
+        .returning({ id: agentAnalysisResults.id });
+      return rows.length > 0;
     });
   }
 }
@@ -50,6 +98,8 @@ function toDomain(row: typeof agentAnalysisResults.$inferSelect): AgentAnalysisR
     inputText: row.inputText,
     outputText: row.outputText,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    deletedAt: row.deletedAt,
   };
   if (row.resultType === "graph_document" && row.graphDocumentPayload) {
     return {

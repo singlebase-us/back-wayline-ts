@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { PostgresClient, PostgresDatabase } from "../../../platform/database/postgres-client";
 import {
   agentPrompts,
@@ -10,6 +10,15 @@ import type { AgentPromptRepository } from "../domain/repository";
 
 export class PostgresAgentPromptRepository implements AgentPromptRepository {
   constructor(private readonly client: PostgresClient) {}
+
+  async createInitialVersion(input: CreateAgentPromptVersion): Promise<AgentPrompt | null> {
+    return await this.client.withTransaction(async (database) => {
+      await lockPrompt(database, input.promptKey);
+      const active = await findLatest(database, input.promptKey);
+      if (active) return null;
+      return await insertNextVersion(database, input, true);
+    });
+  }
 
   async createVersion(input: CreateAgentPromptVersion): Promise<AgentPrompt> {
     return await this.client.withTransaction(
@@ -36,15 +45,30 @@ export class PostgresAgentPromptRepository implements AgentPromptRepository {
     });
   }
 
-  async findLatest(promptKey: string): Promise<AgentPrompt | null> {
+  async findActiveById(id: string): Promise<AgentPrompt | null> {
     return await this.client.withDatabase(async (database) => {
       const rows = await database
         .select()
         .from(agentPrompts)
-        .where(eq(agentPrompts.promptKey, promptKey))
-        .orderBy(desc(agentPrompts.version))
+        .where(and(eq(agentPrompts.id, id), isNull(agentPrompts.deletedAt)))
         .limit(1);
       return rows[0] ?? null;
+    });
+  }
+
+  async findLatest(promptKey: string): Promise<AgentPrompt | null> {
+    return await this.client.withDatabase(
+      async (database) => await findLatest(database, promptKey),
+    );
+  }
+
+  async listLatest(): Promise<AgentPrompt[]> {
+    return await this.client.withDatabase(async (database) => {
+      return await database
+        .selectDistinctOn([agentPrompts.promptKey])
+        .from(agentPrompts)
+        .where(isNull(agentPrompts.deletedAt))
+        .orderBy(asc(agentPrompts.promptKey), desc(agentPrompts.version));
     });
   }
 
@@ -61,6 +85,24 @@ export class PostgresAgentPromptRepository implements AgentPromptRepository {
         .from(agentPrompts)
         .where(eq(agentPrompts.promptKey, promptKey))
         .orderBy(desc(agentPrompts.version));
+    });
+  }
+
+  async softDelete(promptKey: string, deletedAt: Date) {
+    return await this.client.withTransaction(async (database) => {
+      await lockPrompt(database, promptKey);
+      const rows = await database
+        .update(agentPrompts)
+        .set({ deletedAt })
+        .where(and(eq(agentPrompts.promptKey, promptKey), isNull(agentPrompts.deletedAt)))
+        .returning({ id: agentPrompts.id });
+      if (rows.length > 0) return { promptKey, changed: true };
+      const existing = await database
+        .select({ id: agentPrompts.id })
+        .from(agentPrompts)
+        .where(eq(agentPrompts.promptKey, promptKey))
+        .limit(1);
+      return existing[0] ? { promptKey, changed: false } : null;
     });
   }
 }
@@ -94,6 +136,19 @@ async function findVersion(
     .select()
     .from(agentPrompts)
     .where(and(eq(agentPrompts.promptKey, promptKey), eq(agentPrompts.version, version)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+async function findLatest(
+  database: PostgresDatabase,
+  promptKey: string,
+): Promise<AgentPrompt | null> {
+  const rows = await database
+    .select()
+    .from(agentPrompts)
+    .where(and(eq(agentPrompts.promptKey, promptKey), isNull(agentPrompts.deletedAt)))
+    .orderBy(desc(agentPrompts.version))
     .limit(1);
   return rows[0] ?? null;
 }

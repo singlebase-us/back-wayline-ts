@@ -9,11 +9,13 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "latest",
+    "@wayline/common": "workspace:*",
     "@wayline/node-runtime": "workspace:*",
     "@wayline/platform": "workspace:*",
     "drizzle-orm": "latest",
     "pg": "latest",
-    "hono": "latest"
+    "hono": "latest",
+    "zod": "latest"
   },
   "devDependencies": {
     "@types/pg": "latest"

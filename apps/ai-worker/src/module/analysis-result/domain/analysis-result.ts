@@ -32,6 +32,8 @@ export const agentAnalysisResults = aiSchema.table(
     graphMutationPayload: jsonb("graph_mutation_payload").$type<JsonObject>(),
     outputText: text("output_text").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     index("agent_analysis_results_request_history_idx").on(
@@ -63,9 +65,25 @@ interface AgentAnalysisResultBase {
   inputText: string;
   outputText: string;
   createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
 }
 
 export type AgentAnalysisResult = AgentAnalysisResultBase &
+  (
+    | {
+        resultType: "graph_document";
+        graphDocumentPayload: JsonObject;
+        graphMutationPayload: null;
+      }
+    | {
+        resultType: "graph_mutation";
+        graphDocumentPayload: null;
+        graphMutationPayload: JsonObject;
+      }
+  );
+
+export type AgentAnalysisResultPatch = Pick<AgentAnalysisResult, "outputText"> &
   (
     | {
         resultType: "graph_document";

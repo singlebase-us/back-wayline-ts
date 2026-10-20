@@ -20,6 +20,7 @@ export const agentPrompts = aiSchema.table(
     version: integer("version").notNull(),
     createdByAdminId: uuid("created_by_admin_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     uniqueIndex("agent_prompts_key_version_unique").on(table.promptKey, table.version),
@@ -35,6 +36,11 @@ export interface CreateAgentPromptVersion {
   promptContent: string;
   createdByAdminId: string;
   createdAt: Date;
+}
+
+export interface SoftDeleteAgentPromptResult {
+  promptKey: string;
+  changed: boolean;
 }
 
 export interface RollbackAgentPrompt {
