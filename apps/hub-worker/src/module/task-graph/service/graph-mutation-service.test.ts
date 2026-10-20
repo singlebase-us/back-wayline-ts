@@ -21,18 +21,20 @@ describe("GraphMutationService drafts", () => {
   let repositories: TaskGraphRepositories;
   let taskGraphs: GraphMutationStore;
   let service: GraphMutationService;
+  let loadGraph: Mock<GraphMutationStore["loadGraph"]>;
   let upsertDraft: Mock<GraphMutationStore["upsertDraft"]>;
   let deleteDraft: Mock<GraphMutationStore["deleteDraft"]>;
   let persistMutation: Mock<GraphMutationStore["persistMutation"]>;
   let appendAudit: Mock<AuditRepository["append"]>;
 
   beforeEach(() => {
+    loadGraph = vi.fn<GraphMutationStore["loadGraph"]>().mockResolvedValue(graph());
     upsertDraft = vi.fn<GraphMutationStore["upsertDraft"]>(async (value: TaskGraphDraft) => value);
     deleteDraft = vi.fn<GraphMutationStore["deleteDraft"]>().mockResolvedValue(true);
     persistMutation = vi.fn<GraphMutationStore["persistMutation"]>().mockResolvedValue(undefined);
     appendAudit = vi.fn<AuditRepository["append"]>().mockResolvedValue(undefined);
     taskGraphs = mockPort<GraphMutationStore>({
-      loadGraph: vi.fn().mockResolvedValue(graph()),
+      loadGraph,
       lockGraph: vi.fn().mockResolvedValue(graph()),
       findMutation: vi.fn().mockResolvedValue(null),
       findDraft: vi.fn().mockResolvedValue(draft()),
@@ -55,6 +57,22 @@ describe("GraphMutationService drafts", () => {
       run: async (operation) => await operation(repositories),
     };
     service = new GraphMutationService(transaction, () => now);
+  });
+
+  it("exposes projected comment counts without changing graph attributes", async () => {
+    const snapshot = graph();
+    const taskNode = existingTaskNode();
+    snapshot.nodes = [taskNode];
+    loadGraph.mockResolvedValueOnce(snapshot);
+
+    const document = await service.getGraph(admin, deliveryRequestId);
+
+    expect(document.nodes[0]).toMatchObject({
+      ref: taskNode.nodeRef,
+      attributes: { title: taskNode.title },
+      metadata: { comment_count: 2 },
+    });
+    expect(document.revision).toBe(0);
   });
 
   it("creates the draft only when it is saved", async () => {
@@ -81,6 +99,7 @@ describe("GraphMutationService drafts", () => {
       },
     });
     expect(preview.graph.nodes).toHaveLength(2);
+    expect(preview.graph.nodes.every((node) => node.metadata.comment_count === 0)).toBe(true);
     expect(preview.graph.edges).toHaveLength(1);
   });
 
@@ -127,6 +146,27 @@ function draft(): TaskGraphDraft {
     mutationPayload: mutation(),
     createdByAdminId: adminId,
     updatedByAdminId: adminId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function existingTaskNode(): TaskGraphSnapshot["nodes"][number] {
+  return {
+    id: "70000000-0000-4000-8000-000000000001",
+    deliveryRequestId,
+    nodeRef: "n_TASK00000001",
+    nodeType: "task",
+    title: "Implement authentication",
+    description: "Implement login and token refresh.",
+    commentCount: 2,
+    status: "not_started",
+    priority: "medium",
+    assigneeDeveloperProfileId: null,
+    plannedStartAt: null,
+    estimatedMinutes: null,
+    estimateSource: null,
+    isDeleted: false,
     createdAt: now,
     updatedAt: now,
   };

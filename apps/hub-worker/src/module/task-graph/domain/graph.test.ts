@@ -101,6 +101,7 @@ function node(id: string, nodeRef: string, nodeType: "task" | "summary"): TaskNo
     nodeType,
     title: nodeType === "summary" ? "Done" : "Task",
     description: nodeType === "summary" ? "" : "Task description",
+    commentCount: 0,
     status: nodeType === "task" ? "not_started" : null,
     priority: nodeType === "task" ? "medium" : null,
     assigneeDeveloperProfileId: null,

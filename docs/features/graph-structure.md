@@ -55,7 +55,8 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "planned_start_at": null,
         "estimated_minutes": 240,
         "estimate_source": "ai"
-      }
+      },
+      "metadata": { "comment_count": 2 }
     },
     {
       "ref": "n_4D5E6F",
@@ -69,7 +70,8 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "planned_start_at": null,
         "estimated_minutes": 480,
         "estimate_source": "ai"
-      }
+      },
+      "metadata": { "comment_count": 0 }
     },
     {
       "ref": "n_8K9M1N",
@@ -83,14 +85,16 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
         "planned_start_at": null,
         "estimated_minutes": 180,
         "estimate_source": "ai"
-      }
+      },
+      "metadata": { "comment_count": 1 }
     },
     {
       "ref": "n_7G8H9J",
       "type": "summary",
       "attributes": {
         "title": "认证功能交付完成"
-      }
+      },
+      "metadata": { "comment_count": 0 }
     }
   ],
   "edges": [
@@ -138,6 +142,9 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
   "attributes": {
     "title": "实现认证接口",
     "description": "实现登录、Token 刷新和退出接口。"
+  },
+  "metadata": {
+    "comment_count": 3
   }
 }
 ```
@@ -145,6 +152,9 @@ Agent 不生成已有节点或边的持久引用，只能从输入中精确复�
 - `ref` 是服务端分配的持久节点引用；
 - `type` 选择 Profile 中的节点类型；
 - `attributes` 是业务属性对象，必须由对应的 Profile Schema 严格定义。
+- `metadata.comment_count` 是非删除评论数量的只读投影，不属于节点业务属性，也不参与 Graph Mutation 或 `revision` 计算。
+
+正式图通过评论计数投影读取该值。草稿预览中的既有节点保留当前计数，新建节点的计数为 `0`。
 
 ### 2.3 边
 

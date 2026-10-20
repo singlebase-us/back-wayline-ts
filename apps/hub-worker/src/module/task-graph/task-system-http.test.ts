@@ -70,11 +70,13 @@ describe("task system HTTP API", () => {
             estimated_minutes: 120,
             estimate_source: "manual",
           },
+          metadata: { comment_count: 2 },
         },
         {
           ref: "n_SUMMARY00001",
           type: "summary",
           attributes: { title: "Authentication delivered" },
+          metadata: { comment_count: 0 },
         },
       ],
       edges: [],
@@ -88,12 +90,19 @@ describe("task system HTTP API", () => {
     });
 
     const graph = await requestJson<{
-      nodes: Array<{ type: string; attributes: Record<string, unknown> }>;
+      nodes: Array<{
+        type: string;
+        attributes: Record<string, unknown>;
+        metadata: { comment_count: number };
+      }>;
     }>(app, `/api/v1/delivery-requests/${deliveryRequestId}/task-graph`, "GET", {
       "X-User-ID": ownerId,
     });
     expect(graph.nodes.find(({ type }) => type === "task")?.attributes).toMatchObject({
       description: "Implement login, token refresh, and logout.",
+    });
+    expect(graph.nodes.find(({ type }) => type === "task")).toMatchObject({
+      metadata: { comment_count: 2 },
     });
     expect(graph.nodes.find(({ type }) => type === "summary")?.attributes).not.toHaveProperty(
       "description",
@@ -154,6 +163,7 @@ describe("task system HTTP API", () => {
             ref: "n_PREVIEW001",
             type: "summary",
             attributes: { title: "Authentication delivered" },
+            metadata: { comment_count: 0 },
           },
         ],
         edges: [],

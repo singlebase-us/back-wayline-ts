@@ -64,7 +64,9 @@ Graph Mutation 不是 JSON Patch，也不是整图覆盖。
 
 ### 3.4 Task Discussion
 
-围绕 Task Node 的协作时间线。当前只包含 Hub User 创建的纯文本评论，不属于 Graph Document，也不改变 Delivery Request revision 或状态。
+围绕 Task Node 的协作时间线。当前只包含 Hub User 创建的纯文本评论。评论正文不属于 Graph
+Document，但节点会携带只读的 `metadata.comment_count` 投影；评论变化不改变 Delivery Request
+revision、Graph revision 或状态。
 
 ## 4. Module 划分
 
@@ -300,7 +302,9 @@ DependencyEdge
 - 当前是纯文本扁平时间线；
 - 按 `(createdAt, id)` 正序稳定分页；
 - 节点软删除后评论作为历史记录保留；
-- 评论不嵌入 Graph Document。
+- 评论正文不嵌入 Graph Document；节点只返回非删除评论数量的只读投影；
+- 创建评论与递增 `task_nodes.comment_count` 在同一事务中完成；
+- 草稿新建节点的评论数为 `0`，既有节点沿用正式节点的投影值。
 
 ## 7. Graph Mutation 一致性协议
 
@@ -384,6 +388,11 @@ Graph Mutation Store 在内部执行：
 发布会校验 `base_graph_revision`，在同一事务中写入正式 Graph Mutation、增加正式图 revision、
 写入既有 Mutation 审计并删除草稿。
 
+`000010_add-task-node-comment-count` 在 `task_nodes` 增加 `comment_count`，并从已有评论回填
+初始值。该字段是 Task Discussion 维护的派生投影，不属于 Graph Mutation 可编辑属性。
+Task Graph 将其输出为 `metadata.comment_count`；计数变化不修改节点业务 `updated_at` 或
+`graph_revision`。
+
 ## 9. 事务与 Adapter
 
 平台提供同一个物理 PostgreSQL 事务，但每个 Module 只接收收窄后的事务 Interface：
@@ -464,6 +473,7 @@ Module 拆分不改变公开接口。
 - Admin 手动完成无需普通节点全部完成；
 - Graph Document 不暴露数据库 UUID；
 - 评论权限和正序分页；
+- 评论创建与计数投影原子更新，任务图读取投影而不扫描评论正文；
 - OpenAPI 在 Module 拆分前后保持兼容。
 
 ## 12. 后续演进约束

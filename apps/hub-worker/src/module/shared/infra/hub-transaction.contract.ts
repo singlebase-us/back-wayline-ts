@@ -7,6 +7,7 @@ import type {
 } from "../../delivery-request/domain/delivery-request";
 import type { DeveloperProfile } from "../../developer-profile/domain/developer-profile";
 import type { Organization, OrganizationMembership } from "../../organization/domain/organization";
+import type { TaskNodeComment } from "../../task-discussion/domain/task-node-comment";
 import { planGraphMutation } from "../../task-graph/domain/graph";
 import type { GraphMutationRecord } from "../../task-graph/domain/task-graph";
 import type { HubTransaction } from "../app/transaction";
@@ -119,7 +120,8 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
     });
 
     it("persists an initial Delivery Request graph", async () => {
-      await transaction.run(async ({ organizations, deliveryRequests, taskGraphs }) => {
+      await transaction.run(async (repositories) => {
+        const { organizations, deliveryRequests, taskGraphs, taskDiscussions } = repositories;
         await organizations.createOrganization(organization(ids.organizationA));
         await organizations.createMembership(membership(ids.organizationA));
         const defaultGroup = (await deliveryRequests.listGroups(ids.organizationA))[0];
@@ -176,6 +178,29 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
         expect(graph?.edges).toHaveLength(1);
         expect(graph?.nodes.find((node) => node.nodeType === "task")?.description).toBe(
           "Implement login and token refresh.",
+        );
+        const taskNode = graph?.nodes.find((node) => node.nodeType === "task");
+        if (!taskNode) throw new Error("initial graph did not create a Task Node");
+        const comment: TaskNodeComment = {
+          id: "10000000-0000-4000-8000-000000000009",
+          taskNodeId: taskNode.id,
+          userId: ids.owner,
+          content: "Keep refresh tokens revocable.",
+          isDeleted: false,
+          createdAt: later(2),
+          updatedAt: later(2),
+        };
+        await taskDiscussions.createComment(comment);
+        await taskDiscussions.createComment({
+          ...comment,
+          id: "10000000-0000-4000-8000-000000000010",
+          content: "Document the token rotation policy.",
+          createdAt: later(3),
+          updatedAt: later(3),
+        });
+        const graphWithComment = await taskGraphs.loadGraph(request.id);
+        expect(graphWithComment?.nodes.find((node) => node.id === taskNode.id)?.commentCount).toBe(
+          2,
         );
         expect(await taskGraphs.findMutation(ids.graphMutation)).toMatchObject({
           deliveryRequestId: request.id,

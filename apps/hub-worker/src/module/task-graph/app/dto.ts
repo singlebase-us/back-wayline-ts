@@ -128,6 +128,7 @@ export const graphNodeSchema = z
     ref: nodeRefSchema,
     type: z.enum(["task", "summary"]),
     attributes: z.record(z.string(), z.unknown()),
+    metadata: z.object({ comment_count: z.number().int().nonnegative() }),
   })
   .meta({ id: "GraphNode" });
 

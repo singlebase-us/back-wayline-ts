@@ -399,7 +399,12 @@ function plannedGraphDocument(
     graph_id: graphId,
     revision,
     nodes: plan.resultingNodes
-      .map((node) => ({ ref: node.ref, type: node.type, attributes: { ...node.attributes } }))
+      .map((node) => ({
+        ref: node.ref,
+        type: node.type,
+        attributes: { ...node.attributes },
+        metadata: { comment_count: node.existing?.commentCount ?? 0 },
+      }))
       .sort((left, right) => left.ref.localeCompare(right.ref)),
     edges: plan.resultingEdges
       .map((edge) => ({

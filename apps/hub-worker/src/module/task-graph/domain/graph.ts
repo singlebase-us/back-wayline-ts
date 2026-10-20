@@ -29,6 +29,7 @@ export interface GraphDocumentNode {
   ref: string;
   type: "task" | "summary";
   attributes: Record<string, unknown>;
+  metadata: { comment_count: number };
 }
 
 export interface GraphDocumentEdge {
@@ -277,6 +278,7 @@ export function taskNodeToDocumentNode(node: TaskNode): GraphDocumentNode {
   return {
     ref: node.nodeRef,
     type: node.nodeType,
+    metadata: { comment_count: node.commentCount },
     attributes:
       node.nodeType === "summary"
         ? { title: node.title }

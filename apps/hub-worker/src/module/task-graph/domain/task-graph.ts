@@ -37,6 +37,7 @@ export const taskNodes = hubSchema.table(
     nodeType: varchar("node_type", { length: 32 }).$type<TaskNodeType>().notNull(),
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description").notNull().default(""),
+    commentCount: integer("comment_count").notNull().default(0),
     status: varchar("status", { length: 32 }).$type<TaskNodeStatus>(),
     priority: varchar("priority", { length: 32 }).$type<TaskPriority>(),
     assigneeDeveloperProfileId: uuid("assignee_developer_profile_id").references(

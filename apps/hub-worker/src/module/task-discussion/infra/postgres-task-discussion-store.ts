@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, or } from "drizzle-orm";
+import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { deliveryRequests } from "../../delivery-request/domain/delivery-request";
 import { taskNodes } from "../../task-graph/domain/task-graph";
@@ -17,9 +17,13 @@ export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
   }
 
   async createComment(comment: TaskNodeComment): Promise<void> {
-    await this.database.withDatabase(
-      async (database) => void (await database.insert(taskNodeComments).values(comment)),
-    );
+    await this.database.withDatabase(async (database) => {
+      await database.insert(taskNodeComments).values(comment);
+      await database
+        .update(taskNodes)
+        .set({ commentCount: sql`${taskNodes.commentCount} + 1` })
+        .where(eq(taskNodes.id, comment.taskNodeId));
+    });
   }
 
   async listComments(taskNodeId: string, query: CommentListQuery): Promise<TaskNodeComment[]> {
