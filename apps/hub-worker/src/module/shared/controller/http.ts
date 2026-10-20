@@ -9,7 +9,7 @@ import { hubAccessErrors } from "../domain/error";
 
 export const errorResponseSchema = createErrorResponseSchema("HubErrorResponse");
 
-export function actorFromRequest(request: Request, expectedType: ActorType): ActorContext | null {
+export function actorFromRequest(request: Request, expectedType?: ActorType): ActorContext | null {
   const result = resolveTrustedActor(request.headers, expectedType);
   if (result.success) return result.actor;
   if (

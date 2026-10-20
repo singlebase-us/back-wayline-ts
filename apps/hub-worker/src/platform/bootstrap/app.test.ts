@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are Vitest mocks */
+import { ActorType } from "@wayline/common/identity";
 import { mockPort } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { DeveloperProfile } from "../../module/developer-profile/domain/developer-profile";
@@ -127,6 +128,16 @@ describe("hub worker", () => {
     );
     expect(batch.status).toBe(200);
     expect(await batch.json()).toMatchObject({ data: { items: [{ id: profileId }] } });
+
+    const adminBatch = await app.request(
+      "http://hub/api/v1/developer-profiles/batch",
+      jsonRequest("POST", { "X-Admin-ID": adminId }, { ids: [profileId] }),
+    );
+    expect(adminBatch.status).toBe(200);
+    expect(services.developerProfiles.batchGet).toHaveBeenLastCalledWith(
+      { type: ActorType.AdminUser, id: adminId },
+      { ids: [profileId] },
+    );
   });
 });
 

@@ -107,6 +107,10 @@ describe("developer profile service", () => {
         ids: [second.id, first.id, second.id, "33333333-3333-4333-8333-333333333333"],
       }),
     ).resolves.toMatchObject([{ id: second.id }, { id: first.id }]);
+    await expect(service.batchGet(admin, { ids: [first.id, second.id] })).resolves.toMatchObject([
+      { id: first.id },
+      { id: second.id },
+    ]);
   });
 
   it("validates names, description lengths and avatar protocols", async () => {

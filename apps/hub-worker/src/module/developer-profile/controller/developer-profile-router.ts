@@ -52,10 +52,7 @@ export function createDeveloperProfileRouter(service: DeveloperProfileService): 
       },
     }),
     async (c) => {
-      const profiles = await service.batchGet(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
-        c.req.valid("json"),
-      );
+      const profiles = await service.batchGet(actorFromRequest(c.req.raw), c.req.valid("json"));
       return c.json(successBody({ items: profiles.map(presentDeveloperProfile) }), 200);
     },
   );
