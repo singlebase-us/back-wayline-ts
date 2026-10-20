@@ -6,13 +6,15 @@
   "exports": {
     "./image": "./src/image.ts",
     "./identity": "./src/identity.ts",
-    "./oss-client": "./src/oss-client.ts"
+    "./oss-client": "./src/oss-client.ts",
+    "./pagination": "./src/pagination.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@wayline/contracts": "workspace:*"
+    "@wayline/contracts": "workspace:*",
+    "zod": "latest"
   }
 }

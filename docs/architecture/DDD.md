@@ -60,6 +60,8 @@ Controller 中只使用一次的 `createRoute(...)` 必须直接内联到对应�
 跨 Worker 完全一致的 HTTP 传输机制由 `@wayline/platform/http/contract` 提供，包括成功/错误
 Schema factory、JSON body/response 描述和运行时成功 envelope。可信身份头的解析与 Actor wire
 contract 由 `@wayline/common/identity` 提供；它只返回结构化结果，不抛出任何 Worker 的业务错误。
+跨 Worker 一致的游标分页契约、游标编解码和 over-fetch 逻辑由
+`@wayline/common/pagination` 提供，各 Worker 不维护私有副本。
 资源 Schema、业务错误与对外/后台 Router 仍归所属 Worker 和 module，不得移入共享 package。
 
 HTTP DTO 使用 Zod Schema 作为单一来源，并通过 `z.input` / `z.output` 推导 TypeScript 类型；

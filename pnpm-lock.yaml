@@ -200,6 +200,9 @@ importers:
       "@wayline/contracts":
         specifier: workspace:*
         version: link:../contracts
+      zod:
+        specifier: latest
+        version: 4.6.7
 
   packages/contracts: {}
 
