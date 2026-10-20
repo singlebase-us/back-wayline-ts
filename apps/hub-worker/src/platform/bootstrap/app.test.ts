@@ -139,6 +139,17 @@ describe("hub worker", () => {
     expect(adminList.status).toBe(200);
     expect(await adminList.json()).toMatchObject({ data: { items: [{ id: organizationId }] } });
 
+    const adminCreate = await app.request(
+      "http://hub/api/v1/admin/organizations",
+      jsonRequest("POST", adminHeader, { owner_hub_user_id: ownerId, name: "Admin Studio" }),
+    );
+    const adminUpdate = await app.request(
+      `http://hub/api/v1/admin/organizations/${organizationId}`,
+      jsonRequest("PATCH", adminHeader, { name: "Admin Rename" }),
+    );
+    expect(adminCreate.status).toBe(404);
+    expect(adminUpdate.status).toBe(404);
+
     const suspended = await app.request(
       `http://hub/api/v1/organizations/${organizationId}`,
       jsonRequest("PATCH", userHeader, { status: "suspended" }),
@@ -260,6 +271,26 @@ describe("hub worker", () => {
       data: { items: [{ id: createdBody.data.id, avatar_uri: avatarUri }] },
     });
     expect(adminListBody.data.items[0]).not.toHaveProperty("avatar_url");
+
+    const searched = await app.request("http://hub/api/v1/admin/developer-profiles?q=lex", {
+      headers: adminHeader,
+    });
+    expect(await searched.json()).toMatchObject({
+      data: { items: [{ id: createdBody.data.id, name: "Alex" }] },
+    });
+
+    for (const iteration of [1, 2]) {
+      const deleted = await app.request(
+        `http://hub/api/v1/admin/developer-profiles/${createdBody.data.id}`,
+        jsonRequest("DELETE", adminHeader),
+      );
+      expect(deleted.status, `delete iteration ${iteration}`).toBe(200);
+    }
+    const detailAfterDelete = await app.request(
+      `http://hub/api/v1/admin/developer-profiles/${createdBody.data.id}`,
+      { headers: adminHeader },
+    );
+    expect(detailAfterDelete.status).toBe(404);
   });
 
   it("batch loads developer profiles for task graph consumers", async () => {

@@ -2,9 +2,9 @@
 
 > 状态：任务系统 MVP 已完成
 >
-> 版本：0.20
+> 版本：0.22
 >
-> 最后更新：2026-10-19
+> 最后更新：2026-10-20
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 >
@@ -24,7 +24,7 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - Admin User 通过独立的后台 API 列出、查看和软删除 Organization；
 - 创建 Organization 时，在同一事务中建立唯一 Owner Membership；
 - Organization Member 只读查询自己具有 Membership 的 Organization；
-- Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、查询和修改 Developer Profile；
+- Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、搜索、查询、修改和软删除 Developer Profile；
 - Hub User 管理任务分组、创建和修订 Delivery Request、读取任务图并创建节点评论；
 - Admin User 管理 Delivery Request 状态，并通过可预览、幂等的 Graph Mutation 维护正式任务图；
 - 对所有写操作记录操作者、请求 ID、资源和变更摘要；
@@ -42,7 +42,7 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 | ----------------------- | ---------------------------------------------------------------- |
 | Organization            | 对外：Hub User 创建，Member 读，Owner 改；后台：Admin 读、软删除 |
 | Organization Membership | 创建 Organization 时自动创建 Owner Membership；暂无管理 API      |
-| Developer Profile       | 对外：Hub User 读；后台：Admin 创建、读、改；暂无删除 API        |
+| Developer Profile       | 对外：Hub User 读；后台：Admin 创建、搜索、读、改、软删除        |
 | Audit Event             | 随业务写事务追加，只供后端追踪，暂无公开查询 API                 |
 | Task System             | 详见独立 [Task System SDD](./sdd-task-system.md)                 |
 | Health / Readiness      | 保持现有接口并验证数据库连接                                     |
@@ -93,7 +93,7 @@ Developer Profile 不关联 Admin User 或 Hub User，不具有登录和授权�
 - Repository 的默认读取、列表和唯一性判断只考虑 `is_deleted = FALSE` 的记录；
 - 软删除必须与审计事件在同一事务中完成，不级联物理删除关联历史；
 - `archived` 是 Organization 的业务生命周期状态，不等同于软删除；
-- 当前阶段开放 Admin Organization 软删除 API；Membership 和 Developer Profile 暂无删除 API，但模型和 Repository 必须遵循软删除规则；
+- 当前阶段开放 Admin Organization 与 Developer Profile 软删除 API；Membership 暂无删除 API；
 - Admin 可以软删除任意未软删除 Organization，不受 Organization 状态或 Membership 限制；
 - 软删除 Organization 只标记 Organization 本身，Membership 作为历史记录保留；所有成员查询通过未删除 Organization 条件立即失效；
 - 重复软删除同一 Organization 返回同一成功结果，保持幂等；
@@ -159,7 +159,7 @@ User Worker 继续独占 Hub User 与 Admin User 身份。Hub 表中的 User ID 
 - 资源 ID、Owner ID 或请求体中的 User ID 永远不能充当调用者身份；
 - Hub Worker 不直接暴露公网，Docker 网络也只把 Gateway 作为业务入口。
 
-Hub Worker 当前无法读取 User Worker 的账号状态。已由 Gateway 验证且未过期的 Hub User 或 Admin User JWT 在账号刚被禁用后仍可能短暂有效，该限制与现有短期访问令牌模型一致；主动撤销或逐请求状态查询不在本阶段范围。
+Hub Worker 当前无法读取 User Worker 的账号状态。已由 Gateway 验证且未过期的 Hub User 或 Admin User JWT 在账号刚被禁用后仍可能短暂有效，该限制与现有短期访问令牌模型一致；Access JWT 主动撤销或逐请求状态查询不在本阶段范围。
 
 ## 5. 领域模型
 
@@ -439,7 +439,7 @@ Owner 身份来自当前 Membership，不允许通过 PATCH 修改。Collaborato
 | `GET`    | `/api/v1/admin/organizations/{id}` | 后台按 ID 读取未软删除 Organization   |
 | `DELETE` | `/api/v1/admin/organizations/{id}` | 后台软删除 Organization               |
 
-后台 Organization Router 与对外 Organization Router 分离，但共用同一个 Organization Service 和 Repository。Admin 查询和软删除不要求 Membership；本阶段不提供 Admin 创建、重命名或变更状态的 Organization API。
+后台 Organization Router 与对外 Organization Router 分离，但共用同一个 Organization Service 和 Repository。Admin 查询和软删除不要求 Membership；本阶段不提供 Admin 创建、重命名或状态变更 API。
 
 ### 6.3 Hub User Developer Profile API
 
@@ -453,14 +453,15 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 
 ### 6.4 Admin Developer Profile API
 
-| 方法    | 内部路径                                       | 说明                       |
-| ------- | ---------------------------------------------- | -------------------------- |
-| `POST`  | `/api/v1/admin/developer-profiles`             | 创建 Developer Profile     |
-| `GET`   | `/api/v1/admin/developer-profiles`             | 分页列出 Developer Profile |
-| `GET`   | `/api/v1/admin/developer-profiles/{id}`        | 按 ID 读取                 |
-| `PATCH` | `/api/v1/admin/developer-profiles/{id}`        | 修改一个或多个展示字段     |
-| `POST`  | `/api/v1/admin/developer-profiles/avatar`      | 上传头像图片，不修改资料   |
-| `PATCH` | `/api/v1/admin/developer-profiles/{id}/avatar` | 验证并设置头像 path        |
+| 方法     | 内部路径                                       | 说明                       |
+| -------- | ---------------------------------------------- | -------------------------- |
+| `POST`   | `/api/v1/admin/developer-profiles`             | 创建 Developer Profile     |
+| `GET`    | `/api/v1/admin/developer-profiles`             | 分页列出 Developer Profile |
+| `GET`    | `/api/v1/admin/developer-profiles/{id}`        | 按 ID 读取                 |
+| `PATCH`  | `/api/v1/admin/developer-profiles/{id}`        | 修改一个或多个展示字段     |
+| `DELETE` | `/api/v1/admin/developer-profiles/{id}`        | 软删除 Developer Profile   |
+| `POST`   | `/api/v1/admin/developer-profiles/avatar`      | 上传头像图片，不修改资料   |
+| `PATCH`  | `/api/v1/admin/developer-profiles/{id}/avatar` | 验证并设置头像 path        |
 
 ### 6.5 Hub User 任务系统 API
 
@@ -728,7 +729,7 @@ H4 完成时必须满足：
 - Admin 可以通过独立后台 Router 列出、查看和软删除 Organization，但不能代替 Hub User 创建、重命名或变更状态；
 - Organization 创建必定原子地产生唯一 Owner Membership 和 Audit Event；
 - Hub User 只能读取自己具有 Membership 的 Organization；
-- Hub User 可以通过对外 Router 读取 Developer Profile；Admin 可以通过后台 Router 创建、读取和修改 Developer Profile；
+- Hub User 可以通过对外 Router 读取 Developer Profile；Admin 可以通过后台 Router 创建、搜索、读取、修改和软删除 Developer Profile；
 - 每个同时面向用户和后台的资源使用两套 Router 和同一个 Service，不共享 HTTP handler；
 - Organization、Membership 和 Developer Profile 具备一致的软删除数据规则，业务代码不物理删除；
 - Admin 软删除 Organization 后，对外和后台普通查询均不再返回它，重复删除保持幂等，Membership 历史仍保留；

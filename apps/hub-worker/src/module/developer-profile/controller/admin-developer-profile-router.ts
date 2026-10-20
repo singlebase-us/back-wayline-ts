@@ -8,12 +8,13 @@ import {
   successBody,
   successSchema,
 } from "@wayline/platform/http/contract";
-import { pageQuerySchema } from "../../shared/app/pagination";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
   createDeveloperProfileRequestSchema,
   developerAvatarUploadResponseSchema,
   developerProfileSchema,
+  deletedDeveloperProfileSchema,
+  listAdminDeveloperProfilesQuerySchema,
   setDeveloperAvatarRequestSchema,
   updateDeveloperProfileRequestSchema,
   uploadDeveloperAvatarFormSchema,
@@ -28,6 +29,10 @@ const profilePageSchema = pageSchema("AdminDeveloperProfilePageSuccess", develop
 const avatarUploadSuccessSchema = successSchema(
   "AdminDeveloperAvatarUploadSuccess",
   developerAvatarUploadResponseSchema,
+);
+const deletedSuccessSchema = successSchema(
+  "AdminDeveloperProfileDeletedSuccess",
+  deletedDeveloperProfileSchema,
 );
 
 export function createAdminDeveloperProfileRouter(service: DeveloperProfileService): OpenAPIHono {
@@ -131,7 +136,7 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
       summary: "后台列出开发者资料",
       tags: ["后台开发者资料"],
       security: [{ BearerAuth: [] }],
-      request: { query: pageQuerySchema },
+      request: { query: listAdminDeveloperProfilesQuerySchema },
       responses: {
         200: jsonResponse("开发者资料列表", profilePageSchema),
         400: jsonResponse("请求不合法", errorResponseSchema),
@@ -169,6 +174,31 @@ export function createAdminDeveloperProfileRouter(service: DeveloperProfileServi
         c.req.valid("param").id,
       );
       return c.json(successBody(presentDeveloperProfile(profile)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/admin/developer-profiles/{id}",
+      summary: "后台软删除开发者资料",
+      tags: ["后台开发者资料"],
+      security: [{ BearerAuth: [] }],
+      request: { params: pathSchema },
+      responses: {
+        200: jsonResponse("删除成功", deletedSuccessSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        404: jsonResponse("资料不存在", errorResponseSchema),
+      },
+    }),
+    async (c) => {
+      const result = await service.softDelete(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+        c.get("requestId"),
+      );
+      return c.json(successBody(result), 200);
     },
   );
   router.openapi(

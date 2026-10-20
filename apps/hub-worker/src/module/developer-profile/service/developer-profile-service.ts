@@ -1,6 +1,6 @@
 import { type ActorContext, ActorType } from "@wayline/common/identity";
+import { paginateByCursor } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
-import { paginateByCursor } from "../../shared/app/pagination";
 import type { DeveloperProfileTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -8,6 +8,7 @@ import type {
   CreateDeveloperProfileRequest,
   DeveloperProfilePage,
   ListDeveloperProfilesRequest,
+  ListAdminDeveloperProfilesRequest,
   SetDeveloperAvatarRequest,
   UpdateDeveloperProfileRequest,
 } from "../app/dto";
@@ -118,14 +119,20 @@ export class DeveloperProfileService {
 
   async list(
     actor: ActorContext | null,
-    request: ListDeveloperProfilesRequest,
+    request: ListDeveloperProfilesRequest | ListAdminDeveloperProfilesRequest,
   ): Promise<DeveloperProfilePage> {
     requireAuthenticatedActor(actor);
+    const search = "query" in request ? request.query?.trim().toLowerCase() : undefined;
     return await paginateByCursor({
       request,
       invalidInput: developerProfileErrors.invalidInput,
       load: (query) =>
-        this.transaction.run(({ developerProfiles }) => developerProfiles.list(query)),
+        this.transaction.run(({ developerProfiles }) =>
+          developerProfiles.list({
+            ...query,
+            ...(search ? { query: search } : {}),
+          }),
+        ),
       cursorOf: ({ createdAt, id }) => ({ createdAt, id }),
     });
   }
@@ -184,6 +191,33 @@ export class DeveloperProfileService {
         auditEvent(admin, "developer_profile.updated", id, requestId, changes, now),
       );
       return updated;
+    });
+  }
+
+  async softDelete(
+    actor: ActorContext | null,
+    id: string,
+    requestId: string,
+  ): Promise<{ id: string }> {
+    const admin = requireActor(actor, ActorType.AdminUser);
+    if (!isUuid(id)) throw developerProfileErrors.invalidInput;
+    return await this.transaction.run(async ({ developerProfiles, audits }) => {
+      const now = this.now();
+      const result = await developerProfiles.softDelete(id, now);
+      if (!result) throw developerProfileErrors.notFound;
+      if (result.changed) {
+        await audits.append(
+          auditEvent(
+            admin,
+            "developer_profile.deleted",
+            id,
+            requestId,
+            { is_deleted: { from: false, to: true } },
+            now,
+          ),
+        );
+      }
+      return { id: result.profile.id };
     });
   }
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Page, PageRequest } from "../../shared/app/pagination";
+import { pageQuerySchema, type Page, type PageRequest } from "@wayline/common/pagination";
 import { isAvatarUri } from "../domain/avatar";
 import { developerProfileLimits, type DeveloperProfile } from "../domain/developer-profile";
 
@@ -83,12 +83,26 @@ export const developerAvatarUploadResponseSchema = z
   .object({ avatar_uri: z.string().max(developerProfileLimits.avatarUrl) })
   .meta({ id: "DeveloperAvatarUploadResponse" });
 
+export const listAdminDeveloperProfilesQuerySchema = pageQuerySchema
+  .extend({ q: z.string().trim().min(1).max(developerProfileLimits.name).optional() })
+  .transform(({ q, ...query }) => ({
+    ...query,
+    ...(q === undefined ? {} : { query: q }),
+  }));
+
+export const deletedDeveloperProfileSchema = z
+  .object({ id: z.uuid() })
+  .meta({ id: "DeletedDeveloperProfile" });
+
 export type CreateDeveloperProfileRequest = z.output<typeof createDeveloperProfileRequestSchema>;
 export type UpdateDeveloperProfileRequest = z.output<typeof updateDeveloperProfileRequestSchema>;
 export type BatchGetDeveloperProfilesRequest = z.output<
   typeof batchGetDeveloperProfilesRequestSchema
 >;
 export type ListDeveloperProfilesRequest = PageRequest;
+export type ListAdminDeveloperProfilesRequest = z.output<
+  typeof listAdminDeveloperProfilesQuerySchema
+>;
 export type DeveloperProfilePage = Page<DeveloperProfile>;
 export type DeveloperProfileView = z.output<typeof developerProfileSchema>;
 export type SetDeveloperAvatarRequest = z.output<typeof setDeveloperAvatarRequestSchema>;

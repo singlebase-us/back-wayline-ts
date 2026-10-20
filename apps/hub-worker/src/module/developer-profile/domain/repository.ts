@@ -1,9 +1,15 @@
-import type { PageCursor } from "../../shared/domain/pagination";
+import type { PageCursor } from "@wayline/common/pagination";
 import type { DeveloperProfile, DeveloperProfilePatch } from "./developer-profile";
 
 export interface DeveloperProfileListQuery {
   limit: number;
   cursor?: PageCursor;
+  query?: string;
+}
+
+export interface SoftDeleteDeveloperProfileResult {
+  profile: DeveloperProfile;
+  changed: boolean;
 }
 
 export interface DeveloperProfileRepository {
@@ -16,4 +22,5 @@ export interface DeveloperProfileRepository {
     patch: DeveloperProfilePatch,
     updatedAt: Date,
   ): Promise<DeveloperProfile | null>;
+  softDelete(id: string, updatedAt: Date): Promise<SoftDeleteDeveloperProfileResult | null>;
 }

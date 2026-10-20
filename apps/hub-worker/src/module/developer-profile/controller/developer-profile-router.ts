@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { ActorType } from "@wayline/common/identity";
+import { pageQuerySchema } from "@wayline/common/pagination";
 import {
   jsonBody,
   jsonResponse,
@@ -8,7 +9,6 @@ import {
   successBody,
   successSchema,
 } from "@wayline/platform/http/contract";
-import { pageQuerySchema } from "../../shared/app/pagination";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
   batchGetDeveloperProfilesRequestSchema,

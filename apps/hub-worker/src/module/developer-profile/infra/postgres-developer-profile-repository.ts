@@ -1,11 +1,15 @@
-import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import {
   developerProfiles,
   type DeveloperProfile,
   type DeveloperProfilePatch,
 } from "../domain/developer-profile";
-import type { DeveloperProfileListQuery, DeveloperProfileRepository } from "../domain/repository";
+import type {
+  DeveloperProfileListQuery,
+  DeveloperProfileRepository,
+  SoftDeleteDeveloperProfileResult,
+} from "../domain/repository";
 
 export class PostgresDeveloperProfileRepository implements DeveloperProfileRepository {
   constructor(private readonly database: PostgresDatabaseProvider) {}
@@ -40,6 +44,10 @@ export class PostgresDeveloperProfileRepository implements DeveloperProfileRepos
   async list(query: DeveloperProfileListQuery): Promise<DeveloperProfile[]> {
     return await this.database.withDatabase(async (database) => {
       const conditions = [eq(developerProfiles.isDeleted, false)];
+      if (query.query) {
+        const pattern = `%${escapeLike(query.query.toLowerCase())}%`;
+        conditions.push(sql`lower(${developerProfiles.name}) LIKE ${pattern} ESCAPE '\\'`);
+      }
       if (query.cursor) {
         conditions.push(
           or(
@@ -74,4 +82,25 @@ export class PostgresDeveloperProfileRepository implements DeveloperProfileRepos
       return rows[0] ?? null;
     });
   }
+
+  async softDelete(id: string, updatedAt: Date): Promise<SoftDeleteDeveloperProfileResult | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(developerProfiles)
+        .set({ isDeleted: true, updatedAt })
+        .where(and(eq(developerProfiles.id, id), eq(developerProfiles.isDeleted, false)))
+        .returning();
+      if (rows[0]) return { profile: rows[0], changed: true };
+      const existing = await database
+        .select()
+        .from(developerProfiles)
+        .where(eq(developerProfiles.id, id))
+        .limit(1);
+      return existing[0] ? { profile: existing[0], changed: false } : null;
+    });
+  }
+}
+
+function escapeLike(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 }

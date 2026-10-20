@@ -1,6 +1,10 @@
 import { beforeCursor, comparePage, type HubState } from "../../shared/infra/in-memory-hub-state";
 import type { DeveloperProfile, DeveloperProfilePatch } from "../domain/developer-profile";
-import type { DeveloperProfileListQuery, DeveloperProfileRepository } from "../domain/repository";
+import type {
+  DeveloperProfileListQuery,
+  DeveloperProfileRepository,
+  SoftDeleteDeveloperProfileResult,
+} from "../domain/repository";
 
 export class InMemoryDeveloperProfileRepository implements DeveloperProfileRepository {
   constructor(private readonly state: HubState) {}
@@ -25,7 +29,12 @@ export class InMemoryDeveloperProfileRepository implements DeveloperProfileRepos
 
   async list(query: DeveloperProfileListQuery): Promise<DeveloperProfile[]> {
     return this.state.developerProfiles
-      .filter((profile) => !profile.isDeleted && beforeCursor(profile, query.cursor))
+      .filter(
+        (profile) =>
+          !profile.isDeleted &&
+          (!query.query || profile.name.toLowerCase().includes(query.query.toLowerCase())) &&
+          beforeCursor(profile, query.cursor),
+      )
       .sort(comparePage)
       .slice(0, query.limit)
       .map((profile) => structuredClone(profile));
@@ -42,5 +51,14 @@ export class InMemoryDeveloperProfileRepository implements DeveloperProfileRepos
     if (!profile) return null;
     Object.assign(profile, patch, { updatedAt });
     return structuredClone(profile);
+  }
+
+  async softDelete(id: string, updatedAt: Date): Promise<SoftDeleteDeveloperProfileResult | null> {
+    const profile = this.state.developerProfiles.find((candidate) => candidate.id === id);
+    if (!profile) return null;
+    if (profile.isDeleted) return { profile: structuredClone(profile), changed: false };
+    profile.isDeleted = true;
+    profile.updatedAt = updatedAt;
+    return { profile: structuredClone(profile), changed: true };
   }
 }

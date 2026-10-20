@@ -126,7 +126,7 @@ Gateway 验证 JWT 后：
 
 ### 2.7 软删除
 
-- 当前开放 `DELETE /hub/api/v1/admin/organizations/{id}`；
+- 当前开放 Organization 与 Developer Profile 的后台软删除接口；
 - Organization、Membership 和 Developer Profile 使用仓库统一的 `is_deleted` 布尔字段；
 - 所有普通对外和后台查询均只返回 `is_deleted = FALSE` 的记录；
 - 所有当前和后续 `DELETE` 路由只能设置 `is_deleted = TRUE`，不得物理删除业务行；
@@ -215,19 +215,20 @@ Developer Profile 是展示实体，不代表登录身份、Admin 权限、Organ
 
 ### 4.2 后台 API
 
-| 方法     | 客户端路径                                         | Admin User | 说明                   |
-| -------- | -------------------------------------------------- | ---------- | ---------------------- |
-| `GET`    | `/hub/api/v1/admin/organizations`                  | 是         | 列出所有未软删除组织   |
-| `GET`    | `/hub/api/v1/admin/organizations/{id}`             | 是         | 获取组织详情           |
-| `DELETE` | `/hub/api/v1/admin/organizations/{id}`             | 是         | 软删除组织             |
-| `POST`   | `/hub/api/v1/admin/developer-profiles`             | 是         | 创建 Developer Profile |
-| `GET`    | `/hub/api/v1/admin/developer-profiles`             | 是         | 列出 Developer Profile |
-| `GET`    | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 获取 Developer Profile |
-| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 修改 Developer Profile |
-| `POST`   | `/hub/api/v1/admin/developer-profiles/avatar`      | 是         | 上传开发者头像         |
-| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}/avatar` | 是         | 设置开发者头像         |
+| 方法     | 客户端路径                                         | Admin User | 说明                         |
+| -------- | -------------------------------------------------- | ---------- | ---------------------------- |
+| `GET`    | `/hub/api/v1/admin/organizations`                  | 是         | 列出所有未软删除组织         |
+| `GET`    | `/hub/api/v1/admin/organizations/{id}`             | 是         | 获取组织详情                 |
+| `DELETE` | `/hub/api/v1/admin/organizations/{id}`             | 是         | 软删除组织                   |
+| `POST`   | `/hub/api/v1/admin/developer-profiles`             | 是         | 创建 Developer Profile       |
+| `GET`    | `/hub/api/v1/admin/developer-profiles`             | 是         | 列出或搜索 Developer Profile |
+| `GET`    | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 获取 Developer Profile       |
+| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 修改 Developer Profile       |
+| `DELETE` | `/hub/api/v1/admin/developer-profiles/{id}`        | 是         | 软删除 Developer Profile     |
+| `POST`   | `/hub/api/v1/admin/developer-profiles/avatar`      | 是         | 上传开发者头像               |
+| `PATCH`  | `/hub/api/v1/admin/developer-profiles/{id}/avatar` | 是         | 设置开发者头像               |
 
-Admin 后台可以列出、查看和软删除 Organization，当前没有创建、重命名、暂停、恢复或归档 Organization 的 API。
+Admin 后台只能列出、查看和软删除 Organization，不能代替 Hub User 创建、重命名或变更业务状态。
 
 ## 5. Organization 对外 API
 
@@ -554,6 +555,8 @@ Authorization: Bearer <admin-token>
 
 当前查询范围与对外列表相同，只返回未软删除记录；Router 和鉴权保持独立。成功 `200 OK`，`items` 为 `DeveloperProfileView[]`。
 
+可选 `q` 参数按名称执行大小写不敏感的包含搜索，trim 后长度为 `1..128`。
+
 可能状态：`200`, `400`, `401`, `403`, `500`, `503`。
 
 ### 8.3 后台获取 Developer Profile
@@ -626,6 +629,11 @@ Content-Type: application/json
 MVP 不提供 ETag 或版本号。Service 只更新请求中出现的字段，并发写入以最后提交的事务为准。
 
 可能状态：`200`, `400`, `401`, `403`, `404`, `500`, `503`。
+
+### 8.7 删除 Developer Profile
+
+`DELETE /hub/api/v1/admin/developer-profiles/{id}` 执行幂等软删除，首次删除与
+`developer_profile.deleted` Audit Event 在同一事务中提交。删除后普通列表、详情、批量读取和任务分配资格查询均不再返回该资料。
 
 ## 9. 运维 API
 
@@ -702,5 +710,5 @@ Service 职责：
 2. 任意已认证 Hub User 都能查看 Developer Profile，不要求 Organization Membership；
 3. 对外和后台列表默认按 `created_at DESC, id DESC` 排序；
 4. Organization 状态筛选和后台 `owner_hub_user_id` 筛选进入 MVP；
-5. 当前只开放 Admin Organization 删除 API，其他资源暂无删除或恢复 API；所有删除均为软删除；
+5. Admin Organization 与 Developer Profile 提供软删除，不提供恢复 API；
 6. PATCH 当前使用“只更新已提供字段、最后提交生效”，暂不引入 ETag/版本号。
