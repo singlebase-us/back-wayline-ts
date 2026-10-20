@@ -4,7 +4,13 @@ import type { PostgresClient } from "../../../platform/database/postgres-client"
 import { userErrors } from "../domain/error";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
-import type { HubUserListQuery, HubUserPatch, SoftDeleteUserResult } from "../domain/repository";
+import type {
+  AdminUserListQuery,
+  AdminUserPatch,
+  HubUserListQuery,
+  HubUserPatch,
+  SoftDeleteUserResult,
+} from "../domain/repository";
 import {
   createUserTables,
   type ContactInfo,
@@ -48,31 +54,39 @@ export class PostgresUserRepository implements UserRepository {
   }
 
   async listHubUsers(query: HubUserListQuery): Promise<User[]> {
+    return await this.listUsers(this.tables.hubUser, query);
+  }
+
+  async listAdminUsers(query: AdminUserListQuery): Promise<User[]> {
+    return await this.listUsers(this.tables.adminUser, query);
+  }
+
+  private async listUsers(
+    table: UserTable,
+    query: AdminUserListQuery & { query?: string },
+  ): Promise<User[]> {
     return await this.database.withDatabase(async (database) => {
-      const conditions = [eq(this.tables.hubUser.isDeleted, false)];
-      if (query.status) conditions.push(eq(this.tables.hubUser.status, query.status));
+      const conditions = [eq(table.isDeleted, false)];
+      if (query.status) conditions.push(eq(table.status, query.status));
       if (query.query) {
         const pattern = `%${escapeLike(query.query.toLowerCase())}%`;
         conditions.push(
-          sql`(lower(${this.tables.hubUser.username}) LIKE ${pattern} ESCAPE '\\' OR lower(${this.tables.hubUser.email}) LIKE ${pattern} ESCAPE '\\')`,
+          sql`(lower(${table.username}) LIKE ${pattern} ESCAPE '\\' OR lower(${table.email}) LIKE ${pattern} ESCAPE '\\')`,
         );
       }
       if (query.cursor) {
         conditions.push(
           or(
-            lt(this.tables.hubUser.createdAt, query.cursor.createdAt),
-            and(
-              eq(this.tables.hubUser.createdAt, query.cursor.createdAt),
-              lt(this.tables.hubUser.id, query.cursor.id),
-            ),
+            lt(table.createdAt, query.cursor.createdAt),
+            and(eq(table.createdAt, query.cursor.createdAt), lt(table.id, query.cursor.id)),
           )!,
         );
       }
       return await database
         .select()
-        .from(this.tables.hubUser)
+        .from(table)
         .where(and(...conditions))
-        .orderBy(desc(this.tables.hubUser.createdAt), desc(this.tables.hubUser.id))
+        .orderBy(desc(table.createdAt), desc(table.id))
         .limit(query.limit);
     });
   }
@@ -142,12 +156,25 @@ export class PostgresUserRepository implements UserRepository {
   }
 
   async updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null> {
+    return await this.updateUser(this.tables.hubUser, id, patch, at);
+  }
+
+  async updateAdminUser(id: string, patch: AdminUserPatch, at: Date): Promise<User | null> {
+    return await this.updateUser(this.tables.adminUser, id, patch, at);
+  }
+
+  private async updateUser(
+    table: UserTable,
+    id: string,
+    patch: AdminUserPatch,
+    at: Date,
+  ): Promise<User | null> {
     try {
       return await this.database.withDatabase(async (database) => {
         const rows = await database
-          .update(this.tables.hubUser)
+          .update(table)
           .set({ ...patch, updatedAt: at })
-          .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
+          .where(and(eq(table.id, id), eq(table.isDeleted, false)))
           .returning();
         return rows[0] ?? null;
       });
@@ -184,6 +211,23 @@ export class PostgresUserRepository implements UserRepository {
           .limit(1);
         return existing[0] ? { user: existing[0], changed: false } : null;
       });
+    });
+  }
+
+  async softDeleteAdminUser(id: string, at: Date): Promise<SoftDeleteUserResult | null> {
+    return await this.database.withDatabase(async (database) => {
+      const changed = await database
+        .update(this.tables.adminUser)
+        .set({ isDeleted: true, updatedAt: at })
+        .where(and(eq(this.tables.adminUser.id, id), eq(this.tables.adminUser.isDeleted, false)))
+        .returning();
+      if (changed[0]) return { user: changed[0], changed: true };
+      const existing = await database
+        .select()
+        .from(this.tables.adminUser)
+        .where(eq(this.tables.adminUser.id, id))
+        .limit(1);
+      return existing[0] ? { user: existing[0], changed: false } : null;
     });
   }
 

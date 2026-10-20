@@ -5,8 +5,9 @@ import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import { errorResponse } from "@wayline/platform/http/response";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import type { JwksProvider } from "../../module/user/app/dto";
-import { createUserRouter } from "../../module/user/controller/user-router";
 import { createAdminHubUserRouter } from "../../module/user/controller/admin-hub-user-router";
+import { createAdminUserRouter } from "../../module/user/controller/admin-user-router";
+import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
 import type { AuthTokenProvider } from "../../module/user/domain/auth-token-provider";
@@ -64,6 +65,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
     dependencies.oauthProviders,
   );
   app.route("/", createUserRouter({ service, jwks: dependencies.tokens }));
+  app.route("/", createAdminUserRouter(service));
   app.route("/", createAdminHubUserRouter(service));
   return app;
 }

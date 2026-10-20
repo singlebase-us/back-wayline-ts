@@ -28,6 +28,7 @@ export const userErrors = {
     new UserError(410011, 503, "OAuth provider unavailable", { cause }),
   oauthVerifiedEmailRequired: new UserError(410012, 403, "verified email required"),
   userNotFound: new UserError(410013, 404, "user not found"),
+  adminUserNotFound: new UserError(410014, 404, "admin user not found"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {

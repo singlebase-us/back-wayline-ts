@@ -4,6 +4,7 @@ import type {
   RefreshTokenResponse,
   UserResponse,
   AdminHubUserResponse,
+  AdminUserResponse,
 } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
 import type { AvatarUpload } from "../domain/avatar-storage";
@@ -20,6 +21,16 @@ export function presentUser(user: User): UserResponse {
 }
 
 export function presentAdminHubUser(user: User): AdminHubUserResponse {
+  return {
+    ...presentUser(user),
+    status: user.status,
+    last_login_at: user.lastLoginAt?.toISOString() ?? null,
+    created_at: user.createdAt.toISOString(),
+    updated_at: user.updatedAt.toISOString(),
+  };
+}
+
+export function presentAdminUser(user: User): AdminUserResponse {
   return {
     ...presentUser(user),
     status: user.status,

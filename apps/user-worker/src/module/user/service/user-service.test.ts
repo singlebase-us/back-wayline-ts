@@ -53,6 +53,9 @@ class TestUserRepository implements UserRepository {
   async listHubUsers(): Promise<User[]> {
     return this.user.isDeleted ? [] : [this.user];
   }
+  async listAdminUsers(): Promise<User[]> {
+    return [];
+  }
   async resolveHubUserByOAuthIdentity(_identity: OAuthIdentity, newUser: User): Promise<User> {
     this.user = newUser;
     return newUser;
@@ -62,11 +65,17 @@ class TestUserRepository implements UserRepository {
     this.user = { ...this.user, ...patch, updatedAt: at };
     return this.user;
   }
+  async updateAdminUser(): Promise<User | null> {
+    return null;
+  }
   async softDeleteHubUser(id: string, at: Date) {
     if (this.user.id !== id) return null;
     const changed = !this.user.isDeleted;
     this.user = { ...this.user, isDeleted: true, updatedAt: at };
     return { user: this.user, changed };
+  }
+  async softDeleteAdminUser() {
+    return null;
   }
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
     if (this.user.id !== id) return null;

@@ -6,11 +6,13 @@ import type {
   GoogleOAuthRequest,
   LoginRequest,
   ListAdminHubUsersRequest,
+  ListAdminUsersRequest,
   RefreshTokenRequest,
   RegisterHubUserRequest,
   SetAvatarRequest,
   SetContactInfoRequest,
   UpdateHubUserByAdminRequest,
+  UpdateAdminUserRequest,
 } from "../app/dto";
 import { maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
@@ -196,6 +198,64 @@ export class UserService {
     if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
     const result = await this.repository.softDeleteHubUser(id.trim(), this.now());
     if (!result) throw userErrors.userNotFound;
+    return { id: result.user.id };
+  }
+
+  async listAdminUsersByAdmin(
+    actorAdminId: string,
+    request: ListAdminUsersRequest,
+  ): Promise<Page<User>> {
+    await this.requireActiveAdmin(actorAdminId);
+    return await paginateByCursor({
+      request,
+      invalidInput: userErrors.invalidInput,
+      load: (page) =>
+        this.repository.listAdminUsers({
+          ...page,
+          ...(request.status ? { status: request.status } : {}),
+        }),
+      cursorOf: (user) => ({ createdAt: user.createdAt, id: user.id }),
+    });
+  }
+
+  async getAdminUserByAdmin(actorAdminId: string, id: string): Promise<User> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const user = await this.repository.findAdminUserById(id.trim());
+    if (!user) throw userErrors.adminUserNotFound;
+    return user;
+  }
+
+  async updateAdminUserByAdmin(
+    actorAdminId: string,
+    id: string,
+    request: UpdateAdminUserRequest,
+  ): Promise<User> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const patch: Parameters<UserRepository["updateAdminUser"]>[1] = {};
+    if (request.username !== undefined) {
+      const username = request.username.trim();
+      if (!username || username.length > 64) throw userErrors.invalidInput;
+      patch.username = username;
+    }
+    if (request.email !== undefined) {
+      const email = normalizeEmail(request.email);
+      if (!email) throw userErrors.invalidInput;
+      patch.email = email;
+    }
+    if (request.contactInfo !== undefined) patch.contactInfo = request.contactInfo;
+    if (request.status !== undefined) patch.status = request.status;
+    const updated = await this.repository.updateAdminUser(id.trim(), patch, this.now());
+    if (!updated) throw userErrors.adminUserNotFound;
+    return updated;
+  }
+
+  async deleteAdminUserByAdmin(actorAdminId: string, id: string): Promise<{ id: string }> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const result = await this.repository.softDeleteAdminUser(id.trim(), this.now());
+    if (!result) throw userErrors.adminUserNotFound;
     return { id: result.user.id };
   }
 

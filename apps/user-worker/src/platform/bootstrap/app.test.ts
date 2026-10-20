@@ -386,6 +386,85 @@ describe("user worker", () => {
     expect(tokens.lastActor).toBe(ActorType.AdminUser);
   });
 
+  it("lets an active Admin list, inspect, edit and delete Admin users", async () => {
+    const { app, repository } = fixture();
+    await repository.createAdminUser({
+      ...user(knownId, "root@example.com", "root-password"),
+      username: "Root",
+    });
+    const managedAdminId = "7427108d-868d-476f-a6ea-3c665c57dc82";
+    await repository.createAdminUser({
+      ...user(managedAdminId, "operator@example.com", "operator-password"),
+      username: "Operator",
+    });
+    const adminHeader = { "X-Admin-ID": knownId };
+
+    const list = await app.request("http://user/api/v1/admin/users?status=active", {
+      headers: adminHeader,
+    });
+    expect(list.status).toBe(200);
+    const listBody = await list.json<{
+      data: { items: Array<Record<string, unknown>> };
+    }>();
+    expect(listBody.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: managedAdminId,
+          username: "Operator",
+          email: "operator@example.com",
+          status: "active",
+        }),
+      ]),
+    );
+
+    const detail = await app.request(`http://user/api/v1/admin/users/${managedAdminId}`, {
+      headers: adminHeader,
+    });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ data: { id: managedAdminId } });
+
+    const updated = await app.request(`http://user/api/v1/admin/users/${managedAdminId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...adminHeader },
+      body: JSON.stringify({
+        username: "Support",
+        email: "support@example.com",
+        contact_info: { telegram: "@support" },
+        status: "disabled",
+      }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      data: {
+        id: managedAdminId,
+        username: "Support",
+        email: "support@example.com",
+        contact_info: { telegram: "@support" },
+        status: "disabled",
+      },
+    });
+
+    const login = await app.request("http://user/api/v1/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "support@example.com", password: "operator-password" }),
+    });
+    expect(login.status).toBe(403);
+
+    for (const iteration of [1, 2]) {
+      const deleted = await app.request(`http://user/api/v1/admin/users/${managedAdminId}`, {
+        method: "DELETE",
+        headers: adminHeader,
+      });
+      expect(deleted.status, `delete iteration ${iteration}`).toBe(200);
+    }
+    const detailAfterDelete = await app.request(
+      `http://user/api/v1/admin/users/${managedAdminId}`,
+      { headers: adminHeader },
+    );
+    expect(detailAfterDelete.status).toBe(404);
+  });
+
   it("revokes the current Admin refresh token on logout", async () => {
     const { app, repository } = fixture();
     await repository.createAdminUser({

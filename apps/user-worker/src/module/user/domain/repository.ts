@@ -10,7 +10,14 @@ export interface HubUserListQuery {
   status?: UserStatus;
 }
 
+export interface AdminUserListQuery {
+  limit: number;
+  cursor?: PageCursor;
+  status?: UserStatus;
+}
+
 export type HubUserPatch = Partial<Pick<User, "username" | "email" | "contactInfo" | "status">>;
+export type AdminUserPatch = Partial<Pick<User, "username" | "email" | "contactInfo" | "status">>;
 
 export interface SoftDeleteUserResult {
   user: User;
@@ -25,9 +32,12 @@ export interface UserRepository {
   findAdminUserById(id: string): Promise<User | null>;
   findAdminUserByEmail(email: string): Promise<User | null>;
   listHubUsers(query: HubUserListQuery): Promise<User[]>;
+  listAdminUsers(query: AdminUserListQuery): Promise<User[]>;
   resolveHubUserByOAuthIdentity(identity: OAuthIdentity, newUser: User): Promise<User>;
   updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null>;
+  updateAdminUser(id: string, patch: AdminUserPatch, at: Date): Promise<User | null>;
   softDeleteHubUser(id: string, at: Date): Promise<SoftDeleteUserResult | null>;
+  softDeleteAdminUser(id: string, at: Date): Promise<SoftDeleteUserResult | null>;
   updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null>;
   updateHubUserContactInfo(id: string, contactInfo: ContactInfo, at: Date): Promise<User | null>;
   recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;

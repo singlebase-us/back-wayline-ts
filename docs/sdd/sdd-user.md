@@ -1,8 +1,8 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U21 已完成
+> 状态：MVP U22 已完成
 >
-> 版本：0.21
+> 版本：0.22
 >
 > 最后更新：2026-10-20
 >
@@ -17,7 +17,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Hub User 维护 WhatsApp、Telegram、国际电话号码等可扩展联系方式；
 - Hub User 通过 User Worker 上传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
-- 已认证的 active Admin User 可以通过受保护接口创建其他 Admin User；
+- 已认证的 active Admin User 可以创建、分页查看、编辑、禁用、启用和软删除 Admin User；
 - Admin User 可以注销并撤销当前 Refresh JWT；
 - Admin User 可以分页、搜索、查看、编辑、禁用、启用和软删除 Hub User；
 - Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
@@ -152,6 +152,10 @@ Actor Type 是身份种类，不是 Organization Role。
 | `POST`   | `/api/v1/admin/token/refresh`  | 匿名       | 使用 Admin Refresh JWT 换取 Access |
 | `POST`   | `/api/v1/admin/logout`         | Admin User | 撤销当前 Admin Refresh JWT         |
 | `POST`   | `/api/v1/admin/users`          | Admin User | 创建新的 Admin User                |
+| `GET`    | `/api/v1/admin/users`          | Admin User | 分页和状态筛选 Admin User          |
+| `GET`    | `/api/v1/admin/users/{id}`     | Admin User | 获取 Admin User 详情               |
+| `PATCH`  | `/api/v1/admin/users/{id}`     | Admin User | 编辑资料、禁用或启用 Admin User    |
+| `DELETE` | `/api/v1/admin/users/{id}`     | Admin User | 软删除 Admin User                  |
 | `GET`    | `/api/v1/admin/hub-users`      | Admin User | 分页、状态筛选和搜索 Hub User      |
 | `GET`    | `/api/v1/admin/hub-users/{id}` | Admin User | 获取 Hub User 详情                 |
 | `PATCH`  | `/api/v1/admin/hub-users/{id}` | Admin User | 编辑资料、禁用或启用 Hub User      |
@@ -160,7 +164,7 @@ Actor Type 是身份种类，不是 Organization Role。
 
 明确不提供 `/api/v1/admin/register`。
 
-创建管理员接口只接受 Gateway 注入的可信 `X-Admin-ID`。调用者必须存在且状态为 active；Hub User、匿名调用者和 disabled Admin User 均无权创建管理员。
+管理员目录与创建接口只接受 Gateway 注入的可信 `X-Admin-ID`。调用者必须存在且状态为 active；Hub User、匿名调用者和 disabled Admin User 均无权管理管理员账号。
 
 ### 5.2 运维 API
 
@@ -187,6 +191,7 @@ Actor Type 是身份种类，不是 Organization Role。
 | `410011` | 503     | OAuth 提供商不可用         |
 | `410012` | 403     | OAuth 身份没有已验证邮箱   |
 | `410013` | 404     | Hub User 不存在            |
+| `410014` | 404     | Admin User 不存在          |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
@@ -407,7 +412,7 @@ make admin-create dev
 - Hub User 与 Admin User 同邮箱时仍保持身份隔离；
 - Admin 登录签发 `actor_type=admin`；
 - 不存在 Admin 公开注册 API；
-- 只有 active Admin User 可以创建新的 Admin User；
+- 只有 active Admin User 可以创建、查看、编辑和软删除 Admin User；
 - `X-Admin-ID` 不能代替 `X-User-ID` 访问 Hub User 本人接口；
 - 同时存在 `X-User-ID` 与 `X-Admin-ID` 时拒绝请求；
 - 头像上传接口拒绝匿名调用，设置接口拒绝其他 Hub User 的 OSS path；
@@ -638,3 +643,10 @@ make admin-create dev
 - 联系方式渠道键可扩展，限制数量和单值长度，并要求 `phone` 使用 E.164 国际号码；
 - User API 响应统一返回 `contact_info`，注册、Admin 创建和 OAuth 首次登录显式初始化为空对象；
 - 增加可回滚 migration、DTO 验证、Service、Repository、Presenter 和 HTTP 回归测试。
+
+### 2026-10-20 / U22
+
+- 在现有 `POST /api/v1/admin/users` 上补充分页列表，并支持状态筛选；
+- 新增 Admin User 详情、资料与状态编辑、幂等软删除接口；
+- 后台响应包含状态、最后登录时间和创建/更新时间，不暴露密码哈希或登录 IP；
+- 补充内存与 PostgreSQL Repository、OpenAPI 和 HTTP 回归测试。

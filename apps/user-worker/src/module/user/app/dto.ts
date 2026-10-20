@@ -129,7 +129,18 @@ export const adminHubUserResponseSchema = z
   })
   .meta({ id: "AdminHubUserResponse" });
 
+export const adminUserResponseSchema = z
+  .object({
+    ...userResponseSchema.shape,
+    status: userStatusSchema,
+    last_login_at: z.iso.datetime({ offset: true }).nullable(),
+    created_at: z.iso.datetime({ offset: true }),
+    updated_at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "AdminUserResponse" });
+
 export const adminHubUserPathSchema = z.object({ id: z.uuid() });
+export const adminUserPathSchema = z.object({ id: z.uuid() });
 
 export const listAdminHubUsersQuerySchema = z
   .object({
@@ -157,7 +168,27 @@ export const updateHubUserByAdminRequestSchema = z
   }))
   .meta({ id: "UpdateHubUserByAdminRequest" });
 
+export const listAdminUsersQuerySchema = pageQuerySchema.extend({
+  status: userStatusSchema.optional(),
+});
+
+export const updateAdminUserRequestSchema = z
+  .object({
+    username: z.string().min(1).max(64).optional(),
+    email: z.string().min(1).max(320).optional(),
+    contact_info: contactInfoSchema.optional(),
+    status: userStatusSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0)
+  .transform(({ contact_info: contactInfo, ...request }) => ({
+    ...request,
+    ...(contactInfo === undefined ? {} : { contactInfo }),
+  }))
+  .meta({ id: "UpdateAdminUserRequest" });
+
 export const deletedHubUserSchema = z.object({ id: z.uuid() }).meta({ id: "DeletedHubUser" });
+export const deletedAdminUserSchema = z.object({ id: z.uuid() }).meta({ id: "DeletedAdminUser" });
 
 export const authResponseSchema = z
   .object({
@@ -199,6 +230,8 @@ export type GitHubOAuthRequest = z.output<typeof githubOAuthRequestSchema>;
 export type RefreshTokenRequest = z.output<typeof refreshTokenRequestSchema>;
 export type ListAdminHubUsersRequest = z.output<typeof listAdminHubUsersQuerySchema>;
 export type UpdateHubUserByAdminRequest = z.output<typeof updateHubUserByAdminRequestSchema>;
+export type ListAdminUsersRequest = z.output<typeof listAdminUsersQuerySchema>;
+export type UpdateAdminUserRequest = z.output<typeof updateAdminUserRequestSchema>;
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
 export type SetContactInfoRequest = z.output<typeof setContactInfoRequestSchema>;
@@ -207,6 +240,7 @@ export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;
 export type RefreshTokenResponse = z.output<typeof refreshTokenResponseSchema>;
 export type AdminHubUserResponse = z.output<typeof adminHubUserResponseSchema>;
+export type AdminUserResponse = z.output<typeof adminUserResponseSchema>;
 export type HubUserStatus = UserStatus;
 export type JsonWebKey = ExactOptional<z.output<typeof jsonWebKeySchema>>;
 

@@ -2,7 +2,13 @@ import { ActorType } from "@wayline/common/identity";
 import type { OAuthIdentity } from "../domain/oauth";
 import { userErrors } from "../domain/error";
 import type { UserRepository } from "../domain/repository";
-import type { HubUserListQuery, HubUserPatch, SoftDeleteUserResult } from "../domain/repository";
+import type {
+  AdminUserListQuery,
+  AdminUserPatch,
+  HubUserListQuery,
+  HubUserPatch,
+  SoftDeleteUserResult,
+} from "../domain/repository";
 import type { ContactInfo, RefreshTokenRevocation, User } from "../domain/user";
 
 export class InMemoryUserRepository implements UserRepository {
@@ -36,8 +42,19 @@ export class InMemoryUserRepository implements UserRepository {
   }
 
   async listHubUsers(query: HubUserListQuery): Promise<User[]> {
+    return this.listUsers(this.hubUsers, query);
+  }
+
+  async listAdminUsers(query: AdminUserListQuery): Promise<User[]> {
+    return this.listUsers(this.adminUsers, query);
+  }
+
+  private listUsers(
+    users: Map<string, User>,
+    query: AdminUserListQuery & { query?: string },
+  ): User[] {
     const search = query.query?.toLowerCase();
-    return [...this.hubUsers.values()]
+    return [...users.values()]
       .filter(
         (user) =>
           !user.isDeleted &&
@@ -73,11 +90,26 @@ export class InMemoryUserRepository implements UserRepository {
   }
 
   async updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null> {
-    const user = await this.findHubUserById(id);
+    return this.updateUser(this.hubUsers, id, patch, at);
+  }
+
+  async updateAdminUser(id: string, patch: AdminUserPatch, at: Date): Promise<User | null> {
+    return this.updateUser(this.adminUsers, id, patch, at);
+  }
+
+  private updateUser(
+    users: Map<string, User>,
+    id: string,
+    patch: AdminUserPatch,
+    at: Date,
+  ): User | null {
+    const user = [...users.values()].find(
+      (candidate) => candidate.id === id && !candidate.isDeleted,
+    );
     if (!user) return null;
     const currentEmail = user.email.toLowerCase();
     const nextEmail = patch.email?.toLowerCase() ?? currentEmail;
-    const duplicate = [...this.hubUsers.values()].some(
+    const duplicate = [...users.values()].some(
       (candidate) =>
         candidate.id !== id && !candidate.isDeleted && candidate.email.toLowerCase() === nextEmail,
     );
@@ -95,6 +127,15 @@ export class InMemoryUserRepository implements UserRepository {
     for (const [key, linkedUserId] of this.hubUserIdentities) {
       if (linkedUserId === id) this.hubUserIdentities.delete(key);
     }
+    return { user: structuredClone(user), changed: true };
+  }
+
+  async softDeleteAdminUser(id: string, at: Date): Promise<SoftDeleteUserResult | null> {
+    const user = [...this.adminUsers.values()].find((candidate) => candidate.id === id);
+    if (!user) return null;
+    if (user.isDeleted) return { user: structuredClone(user), changed: false };
+    user.isDeleted = true;
+    user.updatedAt = at;
     return { user: structuredClone(user), changed: true };
   }
 
