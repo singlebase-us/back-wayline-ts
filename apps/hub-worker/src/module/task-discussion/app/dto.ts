@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageQuerySchema } from "../../shared/app/pagination";
+import { pageQuerySchema } from "@wayline/common/pagination";
 import { nodeRefPattern } from "../../task-graph/domain/ref";
 
 const nodeRefSchema = z.string().regex(nodeRefPattern);

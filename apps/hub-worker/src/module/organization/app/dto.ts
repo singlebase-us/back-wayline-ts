@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageQuerySchema, type Page } from "../../shared/app/pagination";
+import { pageQuerySchema, type Page } from "@wayline/common/pagination";
 import {
   organizationRoles,
   organizationNameMaxLength,

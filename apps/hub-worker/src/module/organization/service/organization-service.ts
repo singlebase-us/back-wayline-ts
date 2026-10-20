@@ -1,6 +1,6 @@
 import { type ActorContext, ActorType } from "@wayline/common/identity";
+import { paginateByCursor } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
-import { paginateByCursor } from "../../shared/app/pagination";
 import type { OrganizationTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {

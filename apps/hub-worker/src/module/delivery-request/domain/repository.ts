@@ -1,4 +1,4 @@
-import type { PageCursor } from "../../shared/domain/pagination";
+import type { PageCursor } from "@wayline/common/pagination";
 import type { DeliveryRequest, DeliveryRequestRevision, TaskGroup } from "./delivery-request";
 
 export interface DeliveryRequestListQuery {

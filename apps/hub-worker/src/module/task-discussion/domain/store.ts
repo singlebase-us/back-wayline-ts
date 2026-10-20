@@ -1,4 +1,4 @@
-import type { PageCursor } from "../../shared/domain/pagination";
+import type { PageCursor } from "@wayline/common/pagination";
 import type { TaskNodeComment } from "./task-node-comment";
 
 export interface CommentListQuery {

@@ -1,4 +1,5 @@
 import type { AuditEvent } from "../../audit/domain/audit-event";
+import type { PageCursor } from "@wayline/common/pagination";
 import type {
   DeliveryRequest,
   DeliveryRequestRevision,
@@ -12,7 +13,6 @@ import type {
   TaskNode,
 } from "../../task-graph/domain/task-graph";
 import type { TaskNodeComment } from "../../task-discussion/domain/task-node-comment";
-import type { PageCursor } from "../domain/pagination";
 
 export interface HubState {
   organizations: Organization[];

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageQuerySchema } from "../../shared/app/pagination";
+import { pageQuerySchema } from "@wayline/common/pagination";
 import { deliveryRequestStatuses } from "../domain/delivery-request";
 
 export const organizationTaskPathSchema = z.object({ id: z.uuid() });
