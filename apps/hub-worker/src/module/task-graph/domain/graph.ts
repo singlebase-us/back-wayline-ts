@@ -106,6 +106,8 @@ export interface GraphMutationPlan {
   createdEdges: PlannedEdge[];
   deletedEdges: DependencyEdge[];
   createdRefs: { nodes: Record<string, string>; edges: Record<string, string> };
+  resultingNodes: PlannedNode[];
+  resultingEdges: PlannedEdge[];
   diff: {
     created_nodes: string[];
     updated_nodes: string[];
@@ -246,6 +248,8 @@ export function planGraphMutation(
     createdEdges,
     deletedEdges,
     createdRefs,
+    resultingNodes: [...nodes.values()],
+    resultingEdges: [...edges.values()],
     diff: {
       created_nodes: input.operations
         .filter(isOperation("create_node"))

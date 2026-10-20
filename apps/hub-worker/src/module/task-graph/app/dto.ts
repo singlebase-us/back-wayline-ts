@@ -181,8 +181,30 @@ export const graphMutationPreviewSchema = z
   })
   .meta({ id: "TaskGraphMutationPreview" });
 
+export const taskGraphDraftSchema = z
+  .object({
+    delivery_request_id: z.uuid(),
+    base_graph_revision: z.number().int().nonnegative(),
+    mutation: graphMutationRequestSchema,
+    created_by_admin_id: z.uuid(),
+    updated_by_admin_id: z.uuid(),
+    created_at: z.iso.datetime({ offset: true }),
+    updated_at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "TaskGraphDraft" });
+
+export const taskGraphDraftPreviewSchema = graphMutationPreviewSchema
+  .extend({ graph: graphDocumentSchema })
+  .meta({ id: "TaskGraphDraftPreview" });
+
+export const taskGraphDraftDeleteResultSchema = z
+  .object({ delivery_request_id: z.uuid() })
+  .meta({ id: "TaskGraphDraftDeleteResult" });
+
 export type GraphMutationRequest = z.output<typeof graphMutationRequestSchema>;
 export type GraphOperation = GraphMutationRequest["operations"][number];
 export type GraphDocument = z.output<typeof graphDocumentSchema>;
 export type GraphMutationResult = z.output<typeof graphMutationResultSchema>;
 export type GraphMutationPreview = z.output<typeof graphMutationPreviewSchema>;
+export type TaskGraphDraftView = z.output<typeof taskGraphDraftSchema>;
+export type TaskGraphDraftPreview = z.output<typeof taskGraphDraftPreviewSchema>;

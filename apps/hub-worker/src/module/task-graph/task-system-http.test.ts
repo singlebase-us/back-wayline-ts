@@ -117,6 +117,87 @@ describe("task system HTTP API", () => {
     );
   });
 
+  it("maps the Admin Task Graph draft lifecycle", async () => {
+    const { app, services } = fixture();
+    const mutation = initialMutation();
+    const draft = {
+      delivery_request_id: deliveryRequestId,
+      base_graph_revision: 0,
+      mutation,
+      created_by_admin_id: adminId,
+      updated_by_admin_id: adminId,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    };
+    vi.mocked(services.graphMutations.getDraft).mockResolvedValue(draft);
+    vi.mocked(services.graphMutations.saveDraft).mockResolvedValue(draft);
+    vi.mocked(services.graphMutations.previewDraft).mockResolvedValue({
+      valid: true,
+      graph_id: deliveryRequestId,
+      base_revision: 0,
+      resulting_revision: 1,
+      diff: {
+        created_nodes: ["$node_summary"],
+        updated_nodes: [],
+        deleted_nodes: [],
+        created_edges: [],
+        updated_edges: [],
+        deleted_edges: [],
+      },
+      graph: {
+        schema_version: "graph-document/v1",
+        graph_type: "task-graph/v1",
+        graph_id: deliveryRequestId,
+        revision: 1,
+        nodes: [
+          {
+            ref: "n_PREVIEW001",
+            type: "summary",
+            attributes: { title: "Authentication delivered" },
+          },
+        ],
+        edges: [],
+      },
+    });
+    vi.mocked(services.graphMutations.applyDraft).mockResolvedValue({
+      mutation_id: mutationId,
+      graph_id: deliveryRequestId,
+      previous_revision: 0,
+      revision: 1,
+      created_refs: { nodes: {}, edges: {} },
+    });
+    vi.mocked(services.graphMutations.deleteDraft).mockResolvedValue({
+      delivery_request_id: deliveryRequestId,
+    });
+
+    const path = `/api/v1/admin/delivery-requests/${deliveryRequestId}/task-graph/draft`;
+    expect(await requestJson(app, path, "GET", { "X-Admin-ID": adminId })).toEqual(draft);
+    expect(await requestJson(app, path, "PUT", { "X-Admin-ID": adminId }, mutation)).toEqual(draft);
+    expect(
+      await requestJson<{ graph: { revision: number } }>(app, `${path}/preview`, "POST", {
+        "X-Admin-ID": adminId,
+      }),
+    ).toMatchObject({ graph: { revision: 1 } });
+    expect(
+      await requestJson<{ revision: number }>(
+        app,
+        `${path}/apply`,
+        "POST",
+        { "X-Admin-ID": adminId },
+        undefined,
+        201,
+      ),
+    ).toMatchObject({ revision: 1 });
+    expect(await requestJson(app, path, "DELETE", { "X-Admin-ID": adminId })).toEqual({
+      delivery_request_id: deliveryRequestId,
+    });
+    expect(services.graphMutations.saveDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ id: adminId, type: "admin" }),
+      deliveryRequestId,
+      mutation,
+    );
+  });
+
   it("maps task node comment creation without mutating graph state in the router", async () => {
     const { app, services } = fixture();
     const comment: TaskNodeComment = {
@@ -199,7 +280,7 @@ function initialMutation() {
 async function requestJson<T>(
   app: ReturnType<typeof createHubApp>,
   path: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   headers: Record<string, string>,
   body?: unknown,
   expectedStatus = 200,

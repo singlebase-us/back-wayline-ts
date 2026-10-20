@@ -2,15 +2,18 @@ import { type ActorContext, ActorType } from "@wayline/common/identity";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { DeveloperEligibility } from "../../developer-profile/domain/eligibility";
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
-import type { TaskGraphTransaction } from "../../shared/app/transaction";
+import type { TaskGraphRepositories, TaskGraphTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
-import type {
-  GraphDocument,
-  GraphMutationPreview,
-  GraphMutationRequest,
-  GraphMutationResult,
+import {
+  graphMutationRequestSchema,
+  type GraphDocument,
+  type GraphMutationPreview,
+  type GraphMutationRequest,
+  type GraphMutationResult,
+  type TaskGraphDraftPreview,
+  type TaskGraphDraftView,
 } from "../app/dto";
-import type { GraphMutationRecord } from "../domain/task-graph";
+import type { GraphMutationRecord, TaskGraphDraft } from "../domain/task-graph";
 import {
   edgeToDocumentEdge,
   planGraphMutation,
@@ -72,6 +75,93 @@ export class GraphMutationService {
         };
       },
     );
+  }
+
+  async getDraft(actor: ActorContext | null, id: string): Promise<TaskGraphDraftView> {
+    requireActor(actor, ActorType.AdminUser);
+    requireUuid(id);
+    return await this.transaction.run(async ({ organizationAccess, taskGraphs }) => {
+      const graph = await taskGraphs.loadGraph(id);
+      if (!graph) throw taskGraphErrors.notFound;
+      await requireOrganization(organizationAccess, graph.request.organizationId);
+      const draft = await taskGraphs.findDraft(id);
+      if (!draft) throw taskGraphErrors.notFound;
+      return draftView(draft);
+    });
+  }
+
+  async saveDraft(
+    actor: ActorContext | null,
+    id: string,
+    input: GraphMutationRequest,
+  ): Promise<TaskGraphDraftView> {
+    const admin = requireActor(actor, ActorType.AdminUser);
+    assertGraphRequestId(id, input.graph_id);
+    return await this.transaction.run(async ({ organizationAccess, taskGraphs }) => {
+      const graph = await taskGraphs.lockGraph(id);
+      if (!graph) throw taskGraphErrors.notFound;
+      await requireOrganization(organizationAccess, graph.request.organizationId);
+      if (graph.request.graphRevision !== input.base_revision) {
+        throw taskGraphErrors.graphRevisionConflict;
+      }
+      const now = this.now();
+      const draft = await taskGraphs.upsertDraft({
+        deliveryRequestId: id,
+        baseGraphRevision: input.base_revision,
+        mutationPayload: toJsonRecord(input),
+        createdByAdminId: admin.id,
+        updatedByAdminId: admin.id,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return draftView(draft);
+    });
+  }
+
+  async previewDraft(actor: ActorContext | null, id: string): Promise<TaskGraphDraftPreview> {
+    requireActor(actor, ActorType.AdminUser);
+    requireUuid(id);
+    return await this.transaction.run(
+      async ({ organizationAccess, developerEligibility, taskGraphs }) => {
+        const graph = await taskGraphs.loadGraph(id);
+        if (!graph) throw taskGraphErrors.notFound;
+        await requireOrganization(organizationAccess, graph.request.organizationId);
+        const draft = await taskGraphs.findDraft(id);
+        if (!draft) throw taskGraphErrors.notFound;
+        const input = draftMutation(draft);
+        assertDraftBaseRevision(graph, draft, input);
+        let nodeCounter = 0;
+        let edgeCounter = 0;
+        const plan = planGraphMutation(graph.nodes, graph.edges, input, {
+          node: () => `n_PREVIEW${String(++nodeCounter).padStart(3, "0")}`,
+          edge: () => `e_PREVIEW${String(++edgeCounter).padStart(3, "0")}`,
+        });
+        await validateAssignees(developerEligibility, plan);
+        return {
+          valid: true,
+          graph_id: id,
+          base_revision: graph.request.graphRevision,
+          resulting_revision: graph.request.graphRevision + 1,
+          diff: plan.diff,
+          graph: plannedGraphDocument(id, graph.request.graphRevision + 1, plan),
+        };
+      },
+    );
+  }
+
+  async deleteDraft(
+    actor: ActorContext | null,
+    id: string,
+  ): Promise<{ delivery_request_id: string }> {
+    requireActor(actor, ActorType.AdminUser);
+    requireUuid(id);
+    return await this.transaction.run(async ({ organizationAccess, taskGraphs }) => {
+      const graph = await taskGraphs.lockGraph(id);
+      if (!graph) throw taskGraphErrors.notFound;
+      await requireOrganization(organizationAccess, graph.request.organizationId);
+      await taskGraphs.deleteDraft(id);
+      return { delivery_request_id: id };
+    });
   }
 
   async applyMutation(
@@ -151,6 +241,43 @@ export class GraphMutationService {
     );
   }
 
+  async applyDraft(
+    actor: ActorContext | null,
+    id: string,
+    requestId: string,
+  ): Promise<GraphMutationResult> {
+    const admin = requireActor(actor, ActorType.AdminUser);
+    requireUuid(id);
+    return await this.transaction.run(async (repositories) => {
+      const { organizationAccess, taskGraphs } = repositories;
+      const graph = await taskGraphs.lockGraph(id);
+      if (!graph) throw taskGraphErrors.notFound;
+      await requireOrganization(organizationAccess, graph.request.organizationId);
+      const draft = await taskGraphs.lockDraft(id);
+      if (!draft) throw taskGraphErrors.notFound;
+      const input = draftMutation(draft);
+      assertGraphRequestId(id, input.graph_id);
+      assertDraftBaseRevision(graph, draft, input);
+      const requestPayload = toJsonRecord(input);
+      const replay = await taskGraphs.findMutation(input.mutation_id);
+      if (replay) {
+        const result = replayMutation(replay, id, requestPayload);
+        await taskGraphs.deleteDraft(id);
+        return result;
+      }
+      return await persistMutation(
+        repositories,
+        admin,
+        graph,
+        input,
+        requestPayload,
+        requestId,
+        this.now(),
+        true,
+      );
+    });
+  }
+
   async getMutation(
     actor: ActorContext | null,
     id: string,
@@ -168,6 +295,121 @@ export class GraphMutationService {
       return mutation.resultPayload;
     });
   }
+}
+
+async function persistMutation(
+  repositories: TaskGraphRepositories,
+  admin: ActorContext,
+  graph: TaskGraphSnapshot,
+  input: GraphMutationRequest,
+  requestPayload: Record<string, unknown>,
+  requestId: string,
+  now: Date,
+  deleteDraft: boolean,
+): Promise<GraphMutationResult> {
+  const plan = planGraphMutation(graph.nodes, graph.edges, input, {
+    node: () => persistentRef("n"),
+    edge: () => persistentRef("e"),
+  });
+  await validateAssignees(repositories.developerEligibility, plan);
+  const result: GraphMutationResult = {
+    mutation_id: input.mutation_id,
+    graph_id: graph.request.id,
+    previous_revision: graph.request.graphRevision,
+    revision: graph.request.graphRevision + 1,
+    created_refs: plan.createdRefs,
+  };
+  const mutation: GraphMutationRecord = {
+    id: input.mutation_id,
+    deliveryRequestId: graph.request.id,
+    baseRevision: graph.request.graphRevision,
+    resultingRevision: result.revision,
+    summary: input.summary,
+    requestPayload,
+    resultPayload: result,
+    actorType: "admin",
+    actorId: admin.id,
+    createdAt: now,
+  };
+  await repositories.taskGraphs.persistMutation({
+    plan,
+    currentNodes: graph.nodes,
+    mutation,
+    resultingRevision: result.revision,
+    updatedAt: now,
+  });
+  if (deleteDraft) await repositories.taskGraphs.deleteDraft(graph.request.id);
+  await repositories.audits.append(
+    auditEvent(
+      admin,
+      mutation.id,
+      graph.request.organizationId,
+      requestId,
+      {
+        delivery_request_id: graph.request.id,
+        revision: { from: graph.request.graphRevision, to: result.revision },
+        summary: input.summary,
+        diff: plan.diff,
+      },
+      now,
+    ),
+  );
+  return result;
+}
+
+function draftView(draft: TaskGraphDraft): TaskGraphDraftView {
+  return {
+    delivery_request_id: draft.deliveryRequestId,
+    base_graph_revision: draft.baseGraphRevision,
+    mutation: draftMutation(draft),
+    created_by_admin_id: draft.createdByAdminId,
+    updated_by_admin_id: draft.updatedByAdminId,
+    created_at: draft.createdAt.toISOString(),
+    updated_at: draft.updatedAt.toISOString(),
+  };
+}
+
+function draftMutation(draft: TaskGraphDraft): GraphMutationRequest {
+  const parsed = graphMutationRequestSchema.safeParse(draft.mutationPayload);
+  if (!parsed.success) throw taskGraphErrors.graphInvalid;
+  return parsed.data;
+}
+
+function assertDraftBaseRevision(
+  graph: TaskGraphSnapshot,
+  draft: TaskGraphDraft,
+  input: GraphMutationRequest,
+): void {
+  if (
+    graph.request.graphRevision !== draft.baseGraphRevision ||
+    draft.baseGraphRevision !== input.base_revision
+  ) {
+    throw taskGraphErrors.graphRevisionConflict;
+  }
+}
+
+function plannedGraphDocument(
+  graphId: string,
+  revision: number,
+  plan: GraphMutationPlan,
+): GraphDocument {
+  return {
+    schema_version: "graph-document/v1",
+    graph_type: "task-graph/v1",
+    graph_id: graphId,
+    revision,
+    nodes: plan.resultingNodes
+      .map((node) => ({ ref: node.ref, type: node.type, attributes: { ...node.attributes } }))
+      .sort((left, right) => left.ref.localeCompare(right.ref)),
+    edges: plan.resultingEdges
+      .map((edge) => ({
+        ref: edge.ref,
+        source: edge.sourceRef,
+        target: edge.targetRef,
+        attributes: {},
+      }))
+      .sort((left, right) => left.ref.localeCompare(right.ref)),
+  };
 }
 
 function graphDocument(graph: TaskGraphSnapshot): GraphDocument {

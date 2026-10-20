@@ -134,6 +134,30 @@ export function hubTransactionContract(name: string, factory: HubTransactionFact
         expect(requests[0]?.organizationName).toBe("Studio");
 
         const mutation = initialGraphMutation();
+        const draft = await taskGraphs.upsertDraft({
+          deliveryRequestId: request.id,
+          baseGraphRevision: 0,
+          mutationPayload: { ...mutation.requestPayload },
+          createdByAdminId: ids.owner,
+          updatedByAdminId: ids.owner,
+          createdAt,
+          updatedAt: createdAt,
+        });
+        expect(await taskGraphs.findDraft(request.id)).toEqual(draft);
+        const updatedDraft = await taskGraphs.upsertDraft({
+          ...draft,
+          mutationPayload: { ...mutation.requestPayload, summary: "Updated draft" },
+          updatedByAdminId: ids.profile,
+          updatedAt: later(1),
+        });
+        expect(updatedDraft).toMatchObject({
+          createdByAdminId: ids.owner,
+          updatedByAdminId: ids.profile,
+        });
+        expect(updatedDraft.mutationPayload).toMatchObject({ summary: "Updated draft" });
+        expect(await taskGraphs.deleteDraft(request.id)).toBe(true);
+        expect(await taskGraphs.findDraft(request.id)).toBeNull();
+
         const plan = planGraphMutation([], [], mutation.requestPayload, {
           node: sequence("n_NODE"),
           edge: sequence("e_EDGE"),

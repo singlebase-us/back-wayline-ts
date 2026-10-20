@@ -4,8 +4,10 @@ import { deliveryRequests } from "../../delivery-request/domain/delivery-request
 import {
   dependencyEdges,
   graphMutations,
+  taskGraphDrafts,
   taskNodes,
   type GraphMutationRecord,
+  type TaskGraphDraft,
 } from "../domain/task-graph";
 import { materializeGraphCreates } from "../domain/persistence-plan";
 import type { GraphMutationStore, PersistGraphMutation, TaskGraphSnapshot } from "../domain/store";
@@ -70,6 +72,60 @@ export class PostgresGraphMutationStore implements GraphMutationStore {
           ),
         );
       await database.insert(graphMutations).values(input.mutation);
+    });
+  }
+
+  async findDraft(deliveryRequestId: string): Promise<TaskGraphDraft | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .select()
+        .from(taskGraphDrafts)
+        .where(eq(taskGraphDrafts.deliveryRequestId, deliveryRequestId))
+        .limit(1);
+      return rows[0] ?? null;
+    });
+  }
+
+  async lockDraft(deliveryRequestId: string): Promise<TaskGraphDraft | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .select()
+        .from(taskGraphDrafts)
+        .where(eq(taskGraphDrafts.deliveryRequestId, deliveryRequestId))
+        .for("update")
+        .limit(1);
+      return rows[0] ?? null;
+    });
+  }
+
+  async upsertDraft(draft: TaskGraphDraft): Promise<TaskGraphDraft> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .insert(taskGraphDrafts)
+        .values(draft)
+        .onConflictDoUpdate({
+          target: taskGraphDrafts.deliveryRequestId,
+          set: {
+            baseGraphRevision: draft.baseGraphRevision,
+            mutationPayload: draft.mutationPayload,
+            updatedByAdminId: draft.updatedByAdminId,
+            updatedAt: draft.updatedAt,
+          },
+        })
+        .returning();
+      const saved = rows[0];
+      if (!saved) throw new Error("task graph draft upsert returned no row");
+      return saved;
+    });
+  }
+
+  async deleteDraft(deliveryRequestId: string): Promise<boolean> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .delete(taskGraphDrafts)
+        .where(eq(taskGraphDrafts.deliveryRequestId, deliveryRequestId))
+        .returning({ deliveryRequestId: taskGraphDrafts.deliveryRequestId });
+      return rows.length > 0;
     });
   }
 

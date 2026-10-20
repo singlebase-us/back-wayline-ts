@@ -14,6 +14,9 @@ import {
   graphMutationRequestSchema,
   graphMutationResultSchema,
   graphPathSchema,
+  taskGraphDraftDeleteResultSchema,
+  taskGraphDraftPreviewSchema,
+  taskGraphDraftSchema,
 } from "../app/dto";
 import { taskGraphErrors } from "../domain/error";
 import type { GraphMutationService } from "../service/graph-mutation-service";
@@ -24,6 +27,15 @@ const mutationPreviewSuccess = successSchema(
   graphMutationPreviewSchema,
 );
 const mutationSuccess = successSchema("TaskGraphMutationSuccess", graphMutationResultSchema);
+const draftSuccess = successSchema("TaskGraphDraftSuccess", taskGraphDraftSchema);
+const draftPreviewSuccess = successSchema(
+  "TaskGraphDraftPreviewSuccess",
+  taskGraphDraftPreviewSchema,
+);
+const draftDeleteSuccess = successSchema(
+  "TaskGraphDraftDeleteSuccess",
+  taskGraphDraftDeleteResultSchema,
+);
 const commonErrors = {
   400: jsonResponse("请求或任务图不合法", errorResponseSchema),
   401: jsonResponse("未认证", errorResponseSchema),
@@ -38,6 +50,106 @@ export function createAdminTaskGraphRouter(service: GraphMutationService): OpenA
       if (!result.success) throw taskGraphErrors.invalidInput;
     },
   });
+
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/draft",
+      summary: "读取任务图草稿",
+      tags: ["后台任务图"],
+      security: [{ BearerAuth: [] }],
+      request: { params: graphPathSchema },
+      responses: { 200: jsonResponse("任务图草稿", draftSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const draft = await service.getDraft(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+      );
+      return c.json(successBody(draft), 200);
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/draft",
+      summary: "保存任务图草稿",
+      tags: ["后台任务图"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        params: graphPathSchema,
+        body: jsonBody(graphMutationRequestSchema, "草稿 Graph Mutation"),
+      },
+      responses: { 200: jsonResponse("任务图草稿已保存", draftSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const draft = await service.saveDraft(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+      );
+      return c.json(successBody(draft), 200);
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/draft/preview",
+      summary: "预览任务图草稿",
+      tags: ["后台任务图"],
+      security: [{ BearerAuth: [] }],
+      request: { params: graphPathSchema },
+      responses: { 200: jsonResponse("草稿预览", draftPreviewSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const preview = await service.previewDraft(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+      );
+      return c.json(successBody(preview), 200);
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/draft/apply",
+      summary: "应用任务图草稿",
+      tags: ["后台任务图"],
+      security: [{ BearerAuth: [] }],
+      request: { params: graphPathSchema },
+      responses: { 201: jsonResponse("草稿已应用", mutationSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const result = await service.applyDraft(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+        c.get("requestId"),
+      );
+      return c.json(successBody(result), 201);
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/draft",
+      summary: "删除任务图草稿",
+      tags: ["后台任务图"],
+      security: [{ BearerAuth: [] }],
+      request: { params: graphPathSchema },
+      responses: { 200: jsonResponse("任务图草稿已删除", draftDeleteSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const result = await service.deleteDraft(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+      );
+      return c.json(successBody(result), 200);
+    },
+  );
 
   router.openapi(
     createRoute({

@@ -1,0 +1,177 @@
+import { ActorType, type ActorContext } from "@wayline/common/identity";
+import { mockPort } from "@wayline/testing";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { AuditRepository } from "../../audit/domain/repository";
+import type { DeveloperEligibility } from "../../developer-profile/domain/eligibility";
+import type { OrganizationAccessPolicy } from "../../organization/domain/access";
+import type { TaskGraphRepositories, TaskGraphTransaction } from "../../shared/app/transaction";
+import type { GraphMutationRequest } from "../app/dto";
+import type { GraphMutationStore, TaskGraphSnapshot } from "../domain/store";
+import type { TaskGraphDraft } from "../domain/task-graph";
+import { GraphMutationService } from "./graph-mutation-service";
+
+const deliveryRequestId = "10000000-0000-4000-8000-000000000001";
+const organizationId = "20000000-0000-4000-8000-000000000001";
+const adminId = "30000000-0000-4000-8000-000000000001";
+const mutationId = "40000000-0000-4000-8000-000000000001";
+const now = new Date("2026-10-21T00:00:00.000Z");
+const admin: ActorContext = { type: ActorType.AdminUser, id: adminId };
+
+describe("GraphMutationService drafts", () => {
+  let repositories: TaskGraphRepositories;
+  let taskGraphs: GraphMutationStore;
+  let service: GraphMutationService;
+  let upsertDraft: Mock<GraphMutationStore["upsertDraft"]>;
+  let deleteDraft: Mock<GraphMutationStore["deleteDraft"]>;
+  let persistMutation: Mock<GraphMutationStore["persistMutation"]>;
+  let appendAudit: Mock<AuditRepository["append"]>;
+
+  beforeEach(() => {
+    upsertDraft = vi.fn<GraphMutationStore["upsertDraft"]>(async (value: TaskGraphDraft) => value);
+    deleteDraft = vi.fn<GraphMutationStore["deleteDraft"]>().mockResolvedValue(true);
+    persistMutation = vi.fn<GraphMutationStore["persistMutation"]>().mockResolvedValue(undefined);
+    appendAudit = vi.fn<AuditRepository["append"]>().mockResolvedValue(undefined);
+    taskGraphs = mockPort<GraphMutationStore>({
+      loadGraph: vi.fn().mockResolvedValue(graph()),
+      lockGraph: vi.fn().mockResolvedValue(graph()),
+      findMutation: vi.fn().mockResolvedValue(null),
+      findDraft: vi.fn().mockResolvedValue(draft()),
+      lockDraft: vi.fn().mockResolvedValue(draft()),
+      upsertDraft,
+      deleteDraft,
+      persistMutation,
+    });
+    repositories = {
+      organizationAccess: mockPort<OrganizationAccessPolicy>({
+        exists: vi.fn().mockResolvedValue(true),
+      }),
+      developerEligibility: mockPort<DeveloperEligibility>({
+        allAssignable: vi.fn().mockResolvedValue(true),
+      }),
+      taskGraphs,
+      audits: mockPort<AuditRepository>({ append: appendAudit }),
+    };
+    const transaction: TaskGraphTransaction = {
+      run: async (operation) => await operation(repositories),
+    };
+    service = new GraphMutationService(transaction, () => now);
+  });
+
+  it("creates the draft only when it is saved", async () => {
+    const saved = await service.saveDraft(admin, deliveryRequestId, mutation());
+
+    expect(saved).toMatchObject({
+      delivery_request_id: deliveryRequestId,
+      base_graph_revision: 0,
+      mutation: { mutation_id: mutationId },
+    });
+    expect(upsertDraft).toHaveBeenCalledOnce();
+  });
+
+  it("previews the stored mutation as an effective graph", async () => {
+    const preview = await service.previewDraft(admin, deliveryRequestId);
+
+    expect(preview).toMatchObject({
+      valid: true,
+      graph_id: deliveryRequestId,
+      graph: { revision: 1 },
+      diff: {
+        created_nodes: ["$node_task", "$node_summary"],
+        created_edges: ["$edge_summary"],
+      },
+    });
+    expect(preview.graph.nodes).toHaveLength(2);
+    expect(preview.graph.edges).toHaveLength(1);
+  });
+
+  it("applies the stored mutation and deletes the draft in the transaction", async () => {
+    const result = await service.applyDraft(admin, deliveryRequestId, "request-1");
+
+    expect(result).toMatchObject({
+      mutation_id: mutationId,
+      graph_id: deliveryRequestId,
+      previous_revision: 0,
+      revision: 1,
+    });
+    expect(persistMutation).toHaveBeenCalledOnce();
+    expect(deleteDraft).toHaveBeenCalledWith(deliveryRequestId);
+    expect(appendAudit).toHaveBeenCalledOnce();
+  });
+});
+
+function graph(): TaskGraphSnapshot {
+  return {
+    request: {
+      id: deliveryRequestId,
+      organizationId,
+      taskGroupId: "50000000-0000-4000-8000-000000000001",
+      title: "Authentication",
+      description: "Implement authentication",
+      status: "confirming",
+      currentRevisionNumber: 1,
+      graphRevision: 0,
+      userId: "60000000-0000-4000-8000-000000000001",
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    nodes: [],
+    edges: [],
+  };
+}
+
+function draft(): TaskGraphDraft {
+  return {
+    deliveryRequestId,
+    baseGraphRevision: 0,
+    mutationPayload: mutation(),
+    createdByAdminId: adminId,
+    updatedByAdminId: adminId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function mutation(): GraphMutationRequest {
+  return {
+    schema_version: "graph-mutation/v1",
+    graph_type: "task-graph/v1",
+    graph_id: deliveryRequestId,
+    base_revision: 0,
+    mutation_id: mutationId,
+    summary: "Create authentication plan",
+    operations: [
+      {
+        op_id: "create_task",
+        op: "create_node",
+        local_ref: "$node_task",
+        node_type: "task",
+        attributes: {
+          title: "Implement authentication",
+          description: "Implement login and token refresh.",
+          status: "not_started",
+          priority: "medium",
+          assignee_developer_profile_id: null,
+          planned_start_at: null,
+          estimated_minutes: null,
+          estimate_source: null,
+        },
+      },
+      {
+        op_id: "create_summary",
+        op: "create_node",
+        local_ref: "$node_summary",
+        node_type: "summary",
+        attributes: { title: "Delivered" },
+      },
+      {
+        op_id: "connect_summary",
+        op: "create_edge",
+        local_ref: "$edge_summary",
+        source_ref: "$node_task",
+        target_ref: "$node_summary",
+        attributes: {},
+      },
+    ],
+  };
+}

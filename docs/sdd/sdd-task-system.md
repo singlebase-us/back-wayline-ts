@@ -375,7 +375,14 @@ Graph Mutation Store 在内部执行：
 - Delivery Request 状态机；
 - Admin 手动完成时检查普通节点状态。
 
-当前数据库模型由 `000006_add-task-graph-model` migration 建立，Module 深化不修改表结构或 migration。
+基础任务图模型由 `000006_add-task-graph-model` migration 建立。`000009_add-task-graph-draft`
+增加 `task_graph_drafts`：以 `delivery_request_id` 为主键，因此每张图最多只有一份管理员草稿；
+草稿只保存当前净 `Graph Mutation` 和它基于的正式图 revision，不保存完整图、副本 revision 或独立审计历史。
+
+打开编辑页只读取正式 Task Graph 和可选草稿，不会自动创建草稿。管理员首次保存时通过 upsert
+创建草稿，后续保存覆盖同一份草稿。预览会把草稿 Mutation 应用到当前正式图并执行完整领域校验；
+发布会校验 `base_graph_revision`，在同一事务中写入正式 Graph Mutation、增加正式图 revision、
+写入既有 Mutation 审计并删除草稿。
 
 ## 9. 事务与 Adapter
 
@@ -409,17 +416,22 @@ Module 拆分不改变公开接口。
 
 ### 10.2 Admin User
 
-| 方法    | 路径                                                                     | 能力                                                       |
-| ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `GET`   | `/api/v1/admin/delivery-requests`                                        | 查询全部 Delivery Request；支持按任务 ID、用户 ID 精确筛选 |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 读取当前快照                                               |
-| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 手动更新状态                                               |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 查询 Revision 历史                                         |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 读取指定 Revision                                          |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 读取 Task Graph                                            |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 预览 Graph Mutation                                        |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 提交 Graph Mutation                                        |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询首次执行结果                                           |
+| 方法     | 路径                                                                     | 能力                                                       |
+| -------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/delivery-requests`                                        | 查询全部 Delivery Request；支持按任务 ID、用户 ID 精确筛选 |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}`                                   | 读取当前快照                                               |
+| `PATCH`  | `/api/v1/admin/delivery-requests/{id}`                                   | 手动更新状态                                               |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 查询 Revision 历史                                         |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 读取指定 Revision                                          |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 读取 Task Graph                                            |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 读取当前管理员草稿；不存在时返回 404                       |
+| `PUT`    | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 首次保存时创建草稿，之后覆盖当前草稿                       |
+| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/draft/preview`          | 预览草稿应用后的有效 Task Graph                            |
+| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/draft/apply`            | 原子发布草稿并删除草稿                                     |
+| `DELETE` | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 放弃当前草稿                                               |
+| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 预览 Graph Mutation                                        |
+| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 提交 Graph Mutation                                        |
+| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询首次执行结果                                           |
 
 ## 11. 测试策略
 
@@ -438,6 +450,10 @@ Module 拆分不改变公开接口。
 - 相同 `mutation_id` 和不同请求体冲突；
 - 过期 `base_revision` 冲突；
 - 不存在或已删除 Developer Profile 被拒绝；
+- 打开编辑页不会创建草稿，首次保存才 upsert 草稿；
+- 草稿预览返回应用 Mutation 后的完整有效图；
+- 草稿基于过期 revision 时预览和发布均冲突；
+- 草稿发布、正式 Mutation、审计和草稿删除处于同一事务；
 - 持久化或审计失败时整次事务回滚。
 
 ### 11.3 HTTP 与契约
