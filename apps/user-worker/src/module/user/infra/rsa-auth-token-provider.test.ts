@@ -62,6 +62,7 @@ describe("RsaAuthTokenProvider", () => {
       actorType: ActorType.HubUser,
     });
     expect(typeof hubPrincipal?.tokenId).toBe("string");
+    expect(hubPrincipal?.expiresAt).toEqual(expect.any(Date));
     await expect(provider.verifyRefresh(adminToken.token)).resolves.toMatchObject({
       actorType: ActorType.AdminUser,
     });

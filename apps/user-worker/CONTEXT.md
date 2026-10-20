@@ -21,5 +21,5 @@ A short-lived RS256 token issued by the User context and verified by the Gateway
 _Avoid_: Refresh JWT, Supabase token, session token
 
 **Refresh JWT**:
-A long-lived pilot-stage RS256 token accepted only by the User context to issue a new Access JWT. It carries `token_use=refresh` and a distinct audience; it is not a server-side Session and cannot be actively revoked.
+A long-lived pilot-stage RS256 token accepted only by the User context to issue a new Access JWT. It carries `token_use=refresh` and a distinct audience; it is not a server-side Session, but an individual Admin User Refresh JWT can be revoked by its `jti` on logout.
 _Avoid_: Access JWT, rotating refresh token, session token

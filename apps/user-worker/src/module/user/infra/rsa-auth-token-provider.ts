@@ -81,17 +81,19 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
       });
       const subject = result.payload.sub;
       const tokenId = result.payload.jti;
+      const expiresAt = result.payload.exp;
       const actorType = result.payload.actor_type;
       if (
         !subject ||
         !uuidPattern.test(subject) ||
         !tokenId ||
+        !expiresAt ||
         result.payload.token_use !== TokenUse.Refresh ||
         (actorType !== ActorType.HubUser && actorType !== ActorType.AdminUser)
       ) {
         return null;
       }
-      return { subject, actorType, tokenId };
+      return { subject, actorType, tokenId, expiresAt: new Date(expiresAt * 1000) };
     } catch (error) {
       if (error instanceof errors.JOSEError) return null;
       throw error;

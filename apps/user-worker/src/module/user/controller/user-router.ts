@@ -20,6 +20,7 @@ import {
   googleOAuthRequestSchema,
   jwksResponseSchema,
   loginRequestSchema,
+  logoutResponseSchema,
   refreshTokenRequestSchema,
   refreshTokenResponseSchema,
   registerHubUserRequestSchema,
@@ -42,6 +43,7 @@ const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
 const refreshTokenSuccessSchema = successSchema("RefreshTokenSuccess", refreshTokenResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
 const avatarUploadSuccessSchema = successSchema("AvatarUploadSuccess", avatarUploadResponseSchema);
+const logoutSuccessSchema = successSchema("AdminLogoutSuccess", logoutResponseSchema);
 const errorSchema = createErrorResponseSchema("ErrorResponse");
 
 export function createUserRouter(dependencies: {
@@ -63,6 +65,29 @@ export function createUserRouter(dependencies: {
       responses: { 200: jsonResponse("JSON Web Key Set", jwksResponseSchema) },
     }),
     async (c) => c.json(await dependencies.jwks.jwks(), 200),
+  );
+  router.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/admin/logout",
+      summary: "管理员注销",
+      description: "撤销当前管理员提交的 Refresh JWT；已签发的短期 Access JWT 仍在到期前有效。",
+      tags: ["身份认证"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(refreshTokenRequestSchema, "待撤销的刷新令牌") },
+      responses: {
+        200: jsonResponse("注销成功", logoutSuccessSchema),
+        401: jsonResponse("未认证或刷新令牌无效", errorSchema),
+        403: jsonResponse("身份类型无权访问", errorSchema),
+      },
+    }),
+    async (c) => {
+      await dependencies.service.logoutAdminUser(
+        actorFromRequest(c.req.raw, ActorType.AdminUser).id,
+        c.req.valid("json"),
+      );
+      return c.json(successBody({ revoked: true as const }), 200);
+    },
   );
   router.openapi(
     createRoute({
@@ -320,7 +345,7 @@ export function createUserRouter(dependencies: {
   return router;
 }
 
-function actorFromRequest(request: Request, expectedType: ActorType): ActorContext {
+export function actorFromRequest(request: Request, expectedType: ActorType): ActorContext {
   const result = resolveTrustedActor(request.headers, expectedType);
   if (result.success) return result.actor;
   if (

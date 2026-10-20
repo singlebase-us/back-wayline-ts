@@ -1,13 +1,16 @@
 import { ActorType } from "@wayline/common/identity";
+import { paginateByCursor, type Page } from "@wayline/common/pagination";
 import type {
   CreateAdminUserRequest,
   GitHubOAuthRequest,
   GoogleOAuthRequest,
   LoginRequest,
+  ListAdminHubUsersRequest,
   RefreshTokenRequest,
   RegisterHubUserRequest,
   SetAvatarRequest,
   SetContactInfoRequest,
+  UpdateHubUserByAdminRequest,
 } from "../app/dto";
 import { maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
@@ -59,32 +62,7 @@ export class UserService {
     request: RegisterHubUserRequest,
     ip: string,
   ): Promise<AuthenticationResult> {
-    const username = request.username.trim();
-    const email = normalizeEmail(request.email);
-    if (
-      !email ||
-      !username ||
-      username.length > 64 ||
-      !this.passwordValidator.isValid(request.password)
-    ) {
-      throw userErrors.invalidInput;
-    }
-    const now = this.now();
-    const user: User = {
-      id: crypto.randomUUID(),
-      username,
-      email,
-      avatarUri: null,
-      contactInfo: {},
-      passwordHash: await this.hasher.hash(request.password),
-      status: "active",
-      isDeleted: false,
-      lastLoginAt: null,
-      lastLoginIp: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await this.repository.createHubUser(user);
+    const user = await this.createHubUser(request.username, request.email, request.password);
     return await this.completeLogin(user, ActorType.HubUser, ip);
   }
 
@@ -134,6 +112,91 @@ export class UserService {
 
   async refreshAdminUserToken(request: RefreshTokenRequest): Promise<RefreshAuthenticationResult> {
     return await this.refreshAccessToken(request.refreshToken, ActorType.AdminUser);
+  }
+
+  async logoutAdminUser(actorAdminId: string, request: RefreshTokenRequest): Promise<void> {
+    if (!uuidPattern.test(actorAdminId.trim()) || !this.tokens) {
+      throw userErrors.invalidRefreshToken;
+    }
+    const principal = await this.tokens.verifyRefresh(request.refreshToken);
+    if (
+      !principal ||
+      principal.actorType !== ActorType.AdminUser ||
+      principal.subject !== actorAdminId.trim()
+    ) {
+      throw userErrors.invalidRefreshToken;
+    }
+    const revokedAt = this.now();
+    await this.repository.revokeRefreshToken({
+      tokenId: principal.tokenId,
+      actorType: principal.actorType,
+      actorId: principal.subject,
+      expiresAt: principal.expiresAt,
+      revokedAt,
+    });
+  }
+
+  async listHubUsersByAdmin(
+    actorAdminId: string,
+    request: ListAdminHubUsersRequest,
+  ): Promise<Page<User>> {
+    await this.requireActiveAdmin(actorAdminId);
+    const query = request.query?.trim().toLowerCase();
+    return await paginateByCursor({
+      request: {
+        limit: request.limit,
+        ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+      },
+      invalidInput: userErrors.invalidInput,
+      load: (page) =>
+        this.repository.listHubUsers({
+          ...page,
+          ...(query ? { query } : {}),
+          ...(request.status ? { status: request.status } : {}),
+        }),
+      cursorOf: (user) => ({ createdAt: user.createdAt, id: user.id }),
+    });
+  }
+
+  async getHubUserByAdmin(actorAdminId: string, id: string): Promise<User> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const user = await this.repository.findHubUserById(id.trim());
+    if (!user) throw userErrors.userNotFound;
+    return user;
+  }
+
+  async updateHubUserByAdmin(
+    actorAdminId: string,
+    id: string,
+    request: UpdateHubUserByAdminRequest,
+  ): Promise<User> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const patch: Parameters<UserRepository["updateHubUser"]>[1] = {};
+    if (request.username !== undefined) {
+      const username = request.username.trim();
+      if (!username || username.length > 64) throw userErrors.invalidInput;
+      patch.username = username;
+    }
+    if (request.email !== undefined) {
+      const email = normalizeEmail(request.email);
+      if (!email) throw userErrors.invalidInput;
+      patch.email = email;
+    }
+    if (request.contactInfo !== undefined) patch.contactInfo = request.contactInfo;
+    if (request.status !== undefined) patch.status = request.status;
+    const updated = await this.repository.updateHubUser(id.trim(), patch, this.now());
+    if (!updated) throw userErrors.userNotFound;
+    return updated;
+  }
+
+  async deleteHubUserByAdmin(actorAdminId: string, id: string): Promise<{ id: string }> {
+    await this.requireActiveAdmin(actorAdminId);
+    if (!uuidPattern.test(id.trim())) throw userErrors.invalidInput;
+    const result = await this.repository.softDeleteHubUser(id.trim(), this.now());
+    if (!result) throw userErrors.userNotFound;
+    return { id: result.user.id };
   }
 
   async getHubUser(id: string): Promise<User> {
@@ -205,11 +268,33 @@ export class UserService {
     actorAdminId: string,
     request: CreateAdminUserRequest,
   ): Promise<User> {
-    if (!uuidPattern.test(actorAdminId.trim())) throw userErrors.unauthorized;
-    const actor = await this.repository.findAdminUserById(actorAdminId.trim());
-    if (!actor) throw userErrors.unauthorized;
-    if (actor.status !== "active") throw userErrors.userDisabled;
+    await this.requireActiveAdmin(actorAdminId);
     return await this.createAdminUser(request.username, request.email, request.password);
+  }
+
+  private async createHubUser(usernameInput: string, emailInput: string, password: string) {
+    const username = usernameInput.trim();
+    const email = normalizeEmail(emailInput);
+    if (!email || !username || username.length > 64 || !this.passwordValidator.isValid(password)) {
+      throw userErrors.invalidInput;
+    }
+    const now = this.now();
+    const user: User = {
+      id: crypto.randomUUID(),
+      username,
+      email,
+      avatarUri: null,
+      contactInfo: {},
+      passwordHash: await this.hasher.hash(password),
+      status: "active",
+      isDeleted: false,
+      lastLoginAt: null,
+      lastLoginIp: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.repository.createHubUser(user);
+    return user;
   }
 
   async createAdminUser(username: string, emailInput: string, password: string): Promise<User> {
@@ -348,6 +433,9 @@ export class UserService {
     if (!principal || principal.actorType !== expectedActorType) {
       throw userErrors.invalidRefreshToken;
     }
+    if (await this.repository.isRefreshTokenRevoked(principal.tokenId)) {
+      throw userErrors.invalidRefreshToken;
+    }
     const user =
       expectedActorType === ActorType.AdminUser
         ? await this.repository.findAdminUserById(principal.subject)
@@ -356,6 +444,14 @@ export class UserService {
 
     const access = await this.tokens.issueAccess(user.id, expectedActorType);
     return { accessToken: access.token, accessExpiresIn: access.expiresIn };
+  }
+
+  private async requireActiveAdmin(id: string): Promise<User> {
+    if (!uuidPattern.test(id.trim())) throw userErrors.unauthorized;
+    const actor = await this.repository.findAdminUserById(id.trim());
+    if (!actor) throw userErrors.unauthorized;
+    if (actor.status !== "active") throw userErrors.userDisabled;
+    return actor;
   }
 
   private requireAvatarStorage(): AvatarStorage {

@@ -3,6 +3,7 @@ import type {
   AvatarUploadResponse,
   RefreshTokenResponse,
   UserResponse,
+  AdminHubUserResponse,
 } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
 import type { AvatarUpload } from "../domain/avatar-storage";
@@ -15,6 +16,16 @@ export function presentUser(user: User): UserResponse {
     email: user.email,
     avatar_uri: user.avatarUri,
     contact_info: user.contactInfo,
+  };
+}
+
+export function presentAdminHubUser(user: User): AdminHubUserResponse {
+  return {
+    ...presentUser(user),
+    status: user.status,
+    last_login_at: user.lastLoginAt?.toISOString() ?? null,
+    created_at: user.createdAt.toISOString(),
+    updated_at: user.updatedAt.toISOString(),
   };
 }
 

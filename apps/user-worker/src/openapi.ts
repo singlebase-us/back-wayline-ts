@@ -17,10 +17,15 @@ const repository: UserRepository = {
   findHubUserByEmail: unavailable,
   findAdminUserById: unavailable,
   findAdminUserByEmail: unavailable,
+  listHubUsers: unavailable,
   resolveHubUserByOAuthIdentity: unavailable,
+  updateHubUser: unavailable,
+  softDeleteHubUser: unavailable,
   updateHubUserAvatar: unavailable,
   updateHubUserContactInfo: unavailable,
   recordLogin: unavailable,
+  revokeRefreshToken: unavailable,
+  isRefreshTokenRevoked: unavailable,
 };
 
 const hasher: PasswordHasher = { hash: unavailable, compare: unavailable };

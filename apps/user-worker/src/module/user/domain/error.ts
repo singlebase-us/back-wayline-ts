@@ -1,4 +1,4 @@
-type UserErrorStatus = 400 | 401 | 403 | 409 | 503;
+type UserErrorStatus = 400 | 401 | 403 | 404 | 409 | 503;
 
 export class UserError extends Error {
   constructor(
@@ -27,6 +27,7 @@ export const userErrors = {
   oauthProviderUnavailable: (cause: unknown) =>
     new UserError(410011, 503, "OAuth provider unavailable", { cause }),
   oauthVerifiedEmailRequired: new UserError(410012, 403, "verified email required"),
+  userNotFound: new UserError(410013, 404, "user not found"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {

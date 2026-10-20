@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { pageQuerySchema } from "@wayline/common/pagination";
 import { passwordLength } from "../domain/password-validator";
+import type { UserStatus } from "../domain/user";
 
 const credentialsShape = {
   username: z.string().meta({ example: "Alice" }),
@@ -46,6 +48,10 @@ export const refreshTokenRequestSchema = z
   .object({ refresh_token: z.string().trim().min(1).max(8192) })
   .transform(({ refresh_token: refreshToken }) => ({ refreshToken }))
   .meta({ id: "RefreshTokenRequest" });
+
+export const logoutResponseSchema = z
+  .object({ revoked: z.literal(true) })
+  .meta({ id: "LogoutResponse" });
 
 export const maxAvatarUploadBytes = 10 * 1024 * 1024;
 
@@ -111,6 +117,48 @@ export const userResponseSchema = z
   })
   .meta({ id: "UserResponse" });
 
+export const userStatusSchema = z.enum(["active", "disabled"]);
+
+export const adminHubUserResponseSchema = z
+  .object({
+    ...userResponseSchema.shape,
+    status: userStatusSchema,
+    last_login_at: z.iso.datetime({ offset: true }).nullable(),
+    created_at: z.iso.datetime({ offset: true }),
+    updated_at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "AdminHubUserResponse" });
+
+export const adminHubUserPathSchema = z.object({ id: z.uuid() });
+
+export const listAdminHubUsersQuerySchema = z
+  .object({
+    ...pageQuerySchema.shape,
+    q: z.string().trim().min(1).max(128).optional(),
+    status: userStatusSchema.optional(),
+  })
+  .transform(({ q, ...query }) => ({
+    ...query,
+    ...(q === undefined ? {} : { query: q }),
+  }));
+
+export const updateHubUserByAdminRequestSchema = z
+  .object({
+    username: z.string().min(1).max(64).optional(),
+    email: z.string().min(1).max(320).optional(),
+    contact_info: contactInfoSchema.optional(),
+    status: userStatusSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0)
+  .transform(({ contact_info: contactInfo, ...request }) => ({
+    ...request,
+    ...(contactInfo === undefined ? {} : { contactInfo }),
+  }))
+  .meta({ id: "UpdateHubUserByAdminRequest" });
+
+export const deletedHubUserSchema = z.object({ id: z.uuid() }).meta({ id: "DeletedHubUser" });
+
 export const authResponseSchema = z
   .object({
     access_token: z.string(),
@@ -149,6 +197,8 @@ export type LoginRequest = z.output<typeof loginRequestSchema>;
 export type GoogleOAuthRequest = z.output<typeof googleOAuthRequestSchema>;
 export type GitHubOAuthRequest = z.output<typeof githubOAuthRequestSchema>;
 export type RefreshTokenRequest = z.output<typeof refreshTokenRequestSchema>;
+export type ListAdminHubUsersRequest = z.output<typeof listAdminHubUsersQuerySchema>;
+export type UpdateHubUserByAdminRequest = z.output<typeof updateHubUserByAdminRequestSchema>;
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
 export type SetContactInfoRequest = z.output<typeof setContactInfoRequestSchema>;
@@ -156,6 +206,8 @@ export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;
 export type RefreshTokenResponse = z.output<typeof refreshTokenResponseSchema>;
+export type AdminHubUserResponse = z.output<typeof adminHubUserResponseSchema>;
+export type HubUserStatus = UserStatus;
 export type JsonWebKey = ExactOptional<z.output<typeof jsonWebKeySchema>>;
 
 type ExactOptional<T> = {

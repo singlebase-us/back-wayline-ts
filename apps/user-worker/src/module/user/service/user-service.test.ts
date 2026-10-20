@@ -5,6 +5,7 @@ import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
+import type { HubUserPatch } from "../domain/repository";
 import type { ContactInfo, User } from "../domain/user";
 import { UserService } from "./user-service";
 
@@ -49,9 +50,23 @@ class TestUserRepository implements UserRepository {
   async findAdminUserByEmail(): Promise<User | null> {
     return null;
   }
+  async listHubUsers(): Promise<User[]> {
+    return this.user.isDeleted ? [] : [this.user];
+  }
   async resolveHubUserByOAuthIdentity(_identity: OAuthIdentity, newUser: User): Promise<User> {
     this.user = newUser;
     return newUser;
+  }
+  async updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null> {
+    if (this.user.id !== id || this.user.isDeleted) return null;
+    this.user = { ...this.user, ...patch, updatedAt: at };
+    return this.user;
+  }
+  async softDeleteHubUser(id: string, at: Date) {
+    if (this.user.id !== id) return null;
+    const changed = !this.user.isDeleted;
+    this.user = { ...this.user, isDeleted: true, updatedAt: at };
+    return { user: this.user, changed };
   }
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
     if (this.user.id !== id) return null;
@@ -68,6 +83,10 @@ class TestUserRepository implements UserRepository {
     return this.user;
   }
   async recordLogin(): Promise<void> {}
+  async revokeRefreshToken(): Promise<void> {}
+  async isRefreshTokenRevoked(): Promise<boolean> {
+    return false;
+  }
 }
 
 async function fixture() {

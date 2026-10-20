@@ -56,10 +56,22 @@ export function createUserTables(schemaName = "user") {
         .notNull()
         .defaultNow(),
     }),
+    refreshTokenRevocation: schema.table("refresh_token_revocation", {
+      tokenId: varchar("token_id", { length: 255 }).primaryKey(),
+      actorType: varchar("actor_type", { length: 32 }).notNull(),
+      actorId: uuid("actor_id").notNull(),
+      expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+      revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    }),
   };
 }
 
 export type User = ReturnType<typeof createUserTables>["hubUser"]["$inferSelect"];
+export type RefreshTokenRevocation = ReturnType<
+  typeof createUserTables
+>["refreshTokenRevocation"]["$inferSelect"];
 
 function assertPostgresIdentifier(value: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(value)) {

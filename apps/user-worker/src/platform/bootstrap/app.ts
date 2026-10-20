@@ -6,6 +6,7 @@ import { errorResponse } from "@wayline/platform/http/response";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import type { JwksProvider } from "../../module/user/app/dto";
 import { createUserRouter } from "../../module/user/controller/user-router";
+import { createAdminHubUserRouter } from "../../module/user/controller/admin-hub-user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
 import type { AuthTokenProvider } from "../../module/user/domain/auth-token-provider";
@@ -54,20 +55,16 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
-  app.route(
-    "/",
-    createUserRouter({
-      service: new UserService(
-        dependencies.repository,
-        dependencies.hasher,
-        new PasswordValidator(),
-        dependencies.tokens,
-        dependencies.avatarStorage,
-        dependencies.oauthProviders,
-      ),
-      jwks: dependencies.tokens,
-    }),
+  const service = new UserService(
+    dependencies.repository,
+    dependencies.hasher,
+    new PasswordValidator(),
+    dependencies.tokens,
+    dependencies.avatarStorage,
+    dependencies.oauthProviders,
   );
+  app.route("/", createUserRouter({ service, jwks: dependencies.tokens }));
+  app.route("/", createAdminHubUserRouter(service));
   return app;
 }
 

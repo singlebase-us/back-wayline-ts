@@ -55,7 +55,12 @@ class TestTokens implements AuthTokenProvider, JwksProvider {
     ) {
       return null;
     }
-    return { subject, actorType, tokenId: "test-refresh-token" };
+    return {
+      subject,
+      actorType,
+      tokenId: `test-refresh-token:${actorType}:${subject}`,
+      expiresAt: new Date(Date.now() + 604_800_000),
+    };
   }
 
   async jwks() {
@@ -379,6 +384,110 @@ describe("user worker", () => {
     });
     expect(login.status).toBe(200);
     expect(tokens.lastActor).toBe(ActorType.AdminUser);
+  });
+
+  it("revokes the current Admin refresh token on logout", async () => {
+    const { app, repository } = fixture();
+    await repository.createAdminUser({
+      ...user(knownId, "root@example.com", "root-password"),
+      username: "Root",
+    });
+    const refreshToken = `refresh:admin:${knownId}`;
+
+    const logout = await app.request("http://user/api/v1/admin/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-ID": knownId },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    expect(logout.status).toBe(200);
+    expect(await logout.json()).toEqual({ code: 0, message: "ok", data: { revoked: true } });
+
+    const refresh = await app.request("http://user/api/v1/admin/token/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    expect(refresh.status).toBe(401);
+    expect(await refresh.json()).toEqual({ code: 410009, message: "invalid refresh token" });
+  });
+
+  it("lets an active Admin manage and search Hub users", async () => {
+    const { app, repository } = fixture();
+    await repository.createAdminUser({
+      ...user(knownId, "root@example.com", "root-password"),
+      username: "Root",
+    });
+    const adminHeader = { "X-Admin-ID": knownId };
+    const managedUserId = "7427108d-868d-476f-a6ea-3c665c57dc82";
+    await repository.createHubUser({
+      ...user(managedUserId, "alice@example.com", "password123"),
+      username: "Alice",
+    });
+
+    const searched = await app.request("http://user/api/v1/admin/hub-users?q=LIC", {
+      headers: adminHeader,
+    });
+    expect(searched.status).toBe(200);
+    expect(await searched.json()).toMatchObject({
+      data: {
+        items: [
+          {
+            id: managedUserId,
+            username: "Alice",
+            email: "alice@example.com",
+            status: "active",
+          },
+        ],
+      },
+    });
+
+    const updated = await app.request(`http://user/api/v1/admin/hub-users/${managedUserId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...adminHeader },
+      body: JSON.stringify({
+        username: "Alicia",
+        status: "disabled",
+        contact_info: { telegram: "@alicia" },
+      }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      data: {
+        username: "Alicia",
+        status: "disabled",
+        contact_info: { telegram: "@alicia" },
+      },
+    });
+
+    const login = await app.request("http://user/api/v1/user/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "alice@example.com", password: "password123" }),
+    });
+    expect(login.status).toBe(403);
+
+    for (const iteration of [1, 2]) {
+      const deleted = await app.request(`http://user/api/v1/admin/hub-users/${managedUserId}`, {
+        method: "DELETE",
+        headers: adminHeader,
+      });
+      expect(deleted.status, `delete iteration ${iteration}`).toBe(200);
+    }
+    const detail = await app.request(`http://user/api/v1/admin/hub-users/${managedUserId}`, {
+      headers: adminHeader,
+    });
+    expect(detail.status).toBe(404);
+
+    const create = await app.request("http://user/api/v1/admin/hub-users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...adminHeader },
+      body: JSON.stringify({
+        username: "New Alice",
+        email: "new-alice@example.com",
+        password: "new-password123",
+      }),
+    });
+    expect(create.status).toBe(404);
   });
 
   it("rejects non-Admin callers when creating an Admin", async () => {

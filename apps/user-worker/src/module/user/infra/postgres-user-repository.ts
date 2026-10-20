@@ -1,10 +1,16 @@
 import { ActorType } from "@wayline/common/identity";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/error";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
-import { createUserTables, type ContactInfo, type User } from "../domain/user";
+import type { HubUserListQuery, HubUserPatch, SoftDeleteUserResult } from "../domain/repository";
+import {
+  createUserTables,
+  type ContactInfo,
+  type RefreshTokenRevocation,
+  type User,
+} from "../domain/user";
 
 type UserTable = ReturnType<typeof createUserTables>["hubUser"];
 export class PostgresUserRepository implements UserRepository {
@@ -39,6 +45,36 @@ export class PostgresUserRepository implements UserRepository {
 
   async findAdminUserByEmail(email: string): Promise<User | null> {
     return await this.find(this.tables.adminUser, (table) => sql`lower(${table.email}) = ${email}`);
+  }
+
+  async listHubUsers(query: HubUserListQuery): Promise<User[]> {
+    return await this.database.withDatabase(async (database) => {
+      const conditions = [eq(this.tables.hubUser.isDeleted, false)];
+      if (query.status) conditions.push(eq(this.tables.hubUser.status, query.status));
+      if (query.query) {
+        const pattern = `%${escapeLike(query.query.toLowerCase())}%`;
+        conditions.push(
+          sql`(lower(${this.tables.hubUser.username}) LIKE ${pattern} ESCAPE '\\' OR lower(${this.tables.hubUser.email}) LIKE ${pattern} ESCAPE '\\')`,
+        );
+      }
+      if (query.cursor) {
+        conditions.push(
+          or(
+            lt(this.tables.hubUser.createdAt, query.cursor.createdAt),
+            and(
+              eq(this.tables.hubUser.createdAt, query.cursor.createdAt),
+              lt(this.tables.hubUser.id, query.cursor.id),
+            ),
+          )!,
+        );
+      }
+      return await database
+        .select()
+        .from(this.tables.hubUser)
+        .where(and(...conditions))
+        .orderBy(desc(this.tables.hubUser.createdAt), desc(this.tables.hubUser.id))
+        .limit(query.limit);
+    });
   }
 
   async resolveHubUserByOAuthIdentity(identity: OAuthIdentity, newUser: User): Promise<User> {
@@ -105,6 +141,52 @@ export class PostgresUserRepository implements UserRepository {
     }
   }
 
+  async updateHubUser(id: string, patch: HubUserPatch, at: Date): Promise<User | null> {
+    try {
+      return await this.database.withDatabase(async (database) => {
+        const rows = await database
+          .update(this.tables.hubUser)
+          .set({ ...patch, updatedAt: at })
+          .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
+          .returning();
+        return rows[0] ?? null;
+      });
+    } catch (error) {
+      if (isPostgresError(error, "23505")) throw userErrors.emailAlreadyExists;
+      throw error;
+    }
+  }
+
+  async softDeleteHubUser(id: string, at: Date): Promise<SoftDeleteUserResult | null> {
+    return await this.database.withDatabase(async (database) => {
+      return await database.transaction(async (transaction) => {
+        const changed = await transaction
+          .update(this.tables.hubUser)
+          .set({ isDeleted: true, updatedAt: at })
+          .where(and(eq(this.tables.hubUser.id, id), eq(this.tables.hubUser.isDeleted, false)))
+          .returning();
+        if (changed[0]) {
+          await transaction
+            .update(this.tables.hubUserIdentity)
+            .set({ isDeleted: true, updatedAt: at })
+            .where(
+              and(
+                eq(this.tables.hubUserIdentity.hubUserId, id),
+                eq(this.tables.hubUserIdentity.isDeleted, false),
+              ),
+            );
+          return { user: changed[0], changed: true };
+        }
+        const existing = await transaction
+          .select()
+          .from(this.tables.hubUser)
+          .where(eq(this.tables.hubUser.id, id))
+          .limit(1);
+        return existing[0] ? { user: existing[0], changed: false } : null;
+      });
+    });
+  }
+
   async updateHubUserAvatar(id: string, avatarUri: string, at: Date): Promise<User | null> {
     return await this.database.withDatabase(async (database) => {
       const rows = await database
@@ -145,6 +227,29 @@ export class PostgresUserRepository implements UserRepository {
     });
   }
 
+  async revokeRefreshToken(revocation: RefreshTokenRevocation): Promise<void> {
+    await this.database.withDatabase(async (database) => {
+      await database
+        .delete(this.tables.refreshTokenRevocation)
+        .where(lt(this.tables.refreshTokenRevocation.expiresAt, revocation.revokedAt));
+      await database
+        .insert(this.tables.refreshTokenRevocation)
+        .values(revocation)
+        .onConflictDoNothing({ target: this.tables.refreshTokenRevocation.tokenId });
+    });
+  }
+
+  async isRefreshTokenRevoked(tokenId: string): Promise<boolean> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .select({ tokenId: this.tables.refreshTokenRevocation.tokenId })
+        .from(this.tables.refreshTokenRevocation)
+        .where(eq(this.tables.refreshTokenRevocation.tokenId, tokenId))
+        .limit(1);
+      return rows.length > 0;
+    });
+  }
+
   private async create(table: UserTable, user: User): Promise<void> {
     try {
       await this.database.withDatabase(async (database) => {
@@ -166,6 +271,10 @@ export class PostgresUserRepository implements UserRepository {
       return rows[0] ?? null;
     });
   }
+}
+
+function escapeLike(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 }
 
 export function isPostgresError(error: unknown, code: string): boolean {

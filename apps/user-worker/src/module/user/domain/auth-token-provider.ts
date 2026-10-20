@@ -9,6 +9,7 @@ export interface RefreshTokenPrincipal {
   subject: string;
   actorType: ActorType;
   tokenId: string;
+  expiresAt: Date;
 }
 
 export interface AuthTokenProvider {
