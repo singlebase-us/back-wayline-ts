@@ -16,19 +16,10 @@ const prompts = {
   softDelete: unavailable,
 };
 
-const analysisResults = {
-  create: unavailable,
-  findById: unavailable,
-  list: unavailable,
-  update: unavailable,
-  softDelete: unavailable,
-};
-
 export function createAiOpenApiDocument() {
   const app = createAiApp({
     readiness: { check: unavailable },
     prompts,
-    analysisResults,
   });
   app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
     type: "http",
@@ -40,7 +31,7 @@ export function createAiOpenApiDocument() {
     info: {
       title: "Wayline AI API",
       version: "0.1.0",
-      description: "Wayline AI 提示词与分析结果管理接口。",
+      description: "Wayline AI 提示词管理接口。",
     },
   });
 }

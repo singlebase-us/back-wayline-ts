@@ -4,15 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentPrompt } from "../../module/agent-prompt/domain/agent-prompt";
 import { agentPromptErrors } from "../../module/agent-prompt/domain/error";
 import type { AgentPromptService } from "../../module/agent-prompt/service/agent-prompt-service";
-import type { AgentAnalysisResult } from "../../module/analysis-result/domain/analysis-result";
-import type { AgentAnalysisResultService } from "../../module/analysis-result/service/agent-analysis-result-service";
 import { createAiApp } from "./app";
 
 const adminId = "10000000-0000-4000-8000-000000000001";
 const promptId = "40000000-0000-4000-8000-000000000001";
-const resultId = "50000000-0000-4000-8000-000000000001";
-const organizationId = "20000000-0000-4000-8000-000000000001";
-const deliveryRequestId = "30000000-0000-4000-8000-000000000001";
 const adminHeaders = { "X-Admin-ID": adminId };
 const createdAt = new Date("2026-10-20T08:00:00.000Z");
 
@@ -60,67 +55,24 @@ describe("AI admin API", () => {
     expect(deleted.status).toBe(200);
   });
 
-  it("maps analysis result create, list, update and delete routes", async () => {
-    const { app, results } = fixture();
-    const document = analysisResult("graph_document");
-    const mutation = analysisResult("graph_mutation");
-    vi.mocked(results.create).mockResolvedValue(document);
-    vi.mocked(results.list).mockResolvedValue({ items: [document], nextCursor: null });
-    vi.mocked(results.update).mockResolvedValue(mutation);
-    vi.mocked(results.delete).mockResolvedValue({ id: resultId });
-
-    const created = await app.request(
-      "http://ai/api/v1/admin/agent-analysis-results",
-      jsonRequest("POST", {
-        organization_id: organizationId,
-        delivery_request_id: deliveryRequestId,
-        delivery_request_revision_number: 1,
-        base_graph_revision: 0,
-        prompt_id: promptId,
-        result_type: "graph_document",
-        input_text: "Build authentication",
-        graph_document_payload: { nodes: [], edges: [] },
-        output_text: "Draft graph ready",
-      }),
-    );
-    expect(created.status).toBe(201);
-    expect(await created.json()).toMatchObject({ data: { id: resultId } });
-
-    const listed = await app.request(
-      `http://ai/api/v1/admin/agent-analysis-results?delivery_request_id=${deliveryRequestId}`,
-      { headers: adminHeaders },
-    );
-    expect(await listed.json()).toMatchObject({ data: { items: [{ id: resultId }] } });
-
-    const updated = await app.request(
-      `http://ai/api/v1/admin/agent-analysis-results/${resultId}`,
-      jsonRequest("PATCH", {
-        graph_mutation_payload: { operations: [] },
-        output_text: "Mutation ready",
-      }),
-    );
-    expect(await updated.json()).toMatchObject({
-      data: { result_type: "graph_mutation", graph_mutation_payload: { operations: [] } },
-    });
-
-    const deleted = await app.request(`http://ai/api/v1/admin/agent-analysis-results/${resultId}`, {
-      method: "DELETE",
-      headers: adminHeaders,
-    });
-    expect(deleted.status).toBe(200);
+  it("removes the legacy analysis result API", async () => {
+    expect(
+      (
+        await fixture().app.request("http://ai/api/v1/admin/agent-analysis-results", {
+          headers: adminHeaders,
+        })
+      ).status,
+    ).toBe(404);
   });
 });
 
 function fixture() {
   const prompts = mockPort<AgentPromptService>();
-  const results = mockPort<AgentAnalysisResultService>();
   return {
     prompts,
-    results,
     app: createAiApp({
       readiness: { check: async () => undefined },
       promptService: prompts,
-      analysisResultService: results,
     }),
   };
 }
@@ -135,35 +87,6 @@ function prompt(version: number, content: string): AgentPrompt {
     createdAt,
     deletedAt: null,
   };
-}
-
-function analysisResult(type: "graph_document" | "graph_mutation"): AgentAnalysisResult {
-  const common = {
-    id: resultId,
-    organizationId,
-    deliveryRequestId,
-    deliveryRequestRevisionNumber: 1,
-    baseGraphRevision: 0,
-    promptId,
-    inputText: "Build authentication",
-    outputText: type === "graph_document" ? "Draft graph ready" : "Mutation ready",
-    createdAt,
-    updatedAt: createdAt,
-    deletedAt: null,
-  };
-  return type === "graph_document"
-    ? {
-        ...common,
-        resultType: type,
-        graphDocumentPayload: { nodes: [], edges: [] },
-        graphMutationPayload: null,
-      }
-    : {
-        ...common,
-        resultType: type,
-        graphDocumentPayload: null,
-        graphMutationPayload: { operations: [] },
-      };
 }
 
 function jsonRequest(method: "POST" | "PATCH", body: unknown): RequestInit {

@@ -1,7 +1,6 @@
 import { mockPort } from "@wayline/testing";
 import { describe, expect, it } from "vitest";
 import type { AgentPromptService } from "../../module/agent-prompt/service/agent-prompt-service";
-import type { AgentAnalysisResultService } from "../../module/analysis-result/service/agent-analysis-result-service";
 import { createAiApp } from "./app";
 
 describe("ai worker", () => {
@@ -34,6 +33,5 @@ function testApp(readiness: { check(): Promise<void> }) {
   return createAiApp({
     readiness,
     promptService: mockPort<AgentPromptService>(),
-    analysisResultService: mockPort<AgentAnalysisResultService>(),
   });
 }

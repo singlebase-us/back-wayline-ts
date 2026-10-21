@@ -3,15 +3,12 @@ import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PostgresAgentPromptRepository } from "../../module/agent-prompt/infra/postgres-agent-prompt-repository";
-import type { AgentAnalysisResult } from "../../module/analysis-result/domain/analysis-result";
-import { PostgresAgentAnalysisResultRepository } from "../../module/analysis-result/infra/postgres-agent-analysis-result-repository";
 import { PostgresClient } from "./postgres-client";
 
 const connectionString = testDatabaseUrl();
 const administration = new Client({ connectionString });
 const database = new PostgresClient(connectionString);
 const prompts = new PostgresAgentPromptRepository(database);
-const analysisResults = new PostgresAgentAnalysisResultRepository(database);
 
 const ids = {
   admin: "10000000-0000-4000-8000-000000000001",
@@ -41,7 +38,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await administration.query("TRUNCATE ai.agent_analysis_results, ai.agent_prompts CASCADE");
+  await administration.query("TRUNCATE ai.agent_prompts CASCADE");
 });
 
 afterAll(async () => {
@@ -144,88 +141,7 @@ describe("PostgreSQL AI repositories", () => {
 
     expect(versions.map(({ version }) => version).sort()).toEqual([1, 2, 3]);
   });
-
-  it("round-trips Graph Document and Graph Mutation analysis results", async () => {
-    const prompt = await prompts.createVersion({
-      id: ids.prompt1,
-      promptKey,
-      promptContent: "Analyze {{input}}",
-      createdByAdminId: ids.admin,
-      createdAt,
-    });
-    const document = analysisResult(prompt.id, "graph_document");
-    const mutation = analysisResult(prompt.id, "graph_mutation");
-
-    await analysisResults.create(document);
-    await analysisResults.create(mutation);
-
-    expect(await analysisResults.findById(document.id)).toEqual(document);
-    expect(await analysisResults.findById(mutation.id)).toEqual(mutation);
-    expect(
-      (await analysisResults.list({ deliveryRequestId: ids.deliveryRequest, limit: 10 })).map(
-        ({ id }) => id,
-      ),
-    ).toEqual([mutation.id, document.id]);
-
-    const updated = await analysisResults.update(
-      document.id,
-      {
-        resultType: "graph_mutation",
-        graphDocumentPayload: null,
-        graphMutationPayload: { operations: [{ op: "add_node" }] },
-        outputText: "Updated mutation ready.",
-      },
-      later(2),
-    );
-    expect(updated).toMatchObject({
-      resultType: "graph_mutation",
-      graphDocumentPayload: null,
-      graphMutationPayload: { operations: [{ op: "add_node" }] },
-      outputText: "Updated mutation ready.",
-      updatedAt: later(2),
-    });
-    expect(await analysisResults.softDelete(document.id, later(3))).toBe(true);
-    expect(await analysisResults.findById(document.id)).toBeNull();
-  });
 });
-
-function analysisResult(
-  promptId: string,
-  resultType: "graph_document" | "graph_mutation",
-): AgentAnalysisResult {
-  const common = {
-    organizationId: ids.organization,
-    deliveryRequestId: ids.deliveryRequest,
-    promptId,
-    inputText: "Implement authentication",
-    outputText: "The candidate delivery plan is ready.",
-    updatedAt: createdAt,
-    deletedAt: null,
-  };
-  if (resultType === "graph_document") {
-    return {
-      ...common,
-      id: ids.result1,
-      deliveryRequestRevisionNumber: 1,
-      baseGraphRevision: 0,
-      resultType,
-      graphDocumentPayload: { nodes: [], edges: [] },
-      graphMutationPayload: null,
-      createdAt,
-    };
-  }
-  return {
-    ...common,
-    id: ids.result2,
-    deliveryRequestRevisionNumber: 2,
-    baseGraphRevision: 1,
-    resultType,
-    graphDocumentPayload: null,
-    graphMutationPayload: { operations: [] },
-    createdAt: later(1),
-    updatedAt: later(1),
-  };
-}
 
 function later(seconds: number): Date {
   return new Date(createdAt.getTime() + seconds * 1000);
