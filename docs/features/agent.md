@@ -81,7 +81,7 @@ changes_requested
 └── 发起方撤回 → withdrawn
 ```
 
-更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内更新正式任务节点、依赖边和 `published_version_id`。
+更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内把 `published_version_id` 切换到 Candidate；节点执行态不参与发布。
 
 ## 6. 对话和 AI 执行历史
 
@@ -92,4 +92,4 @@ changes_requested
 - 实际 Model Run；
 - 每次模型调用实际使用的上下文来源和内容 hash。
 
-Hub Schema 保存 Version、Change、双确认、正式投影和审计。AI 和 Hub 之间不建立跨 Schema 外键。
+Hub Schema 保存 Version、Change、双确认、稳定 Node Identity、跨版本 Execution State 和审计。AI 和 Hub 之间不建立跨 Schema 外键。

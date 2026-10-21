@@ -2,7 +2,7 @@
 
 > 状态：Hub 工作流已实现；AI 模型执行与对话编排由独立 AI SDD 管理
 >
-> 版本：1.2
+> 版本：1.3
 >
 > 最后更新：2026-10-21
 >
@@ -32,6 +32,8 @@ erDiagram
     DELIVERY_REQUESTS ||--o{ DELIVERY_REQUEST_CHANGES : reviews
     DELIVERY_REQUEST_VERSIONS ||--o{ DELIVERY_REQUEST_CHANGES : baseline
     DELIVERY_REQUEST_VERSIONS ||--o{ DELIVERY_REQUEST_CHANGES : candidate
+    DELIVERY_REQUESTS ||--o{ TASK_NODE_IDENTITIES : registers
+    TASK_NODE_IDENTITIES ||--o| TASK_NODE_EXECUTION_STATES : executes
 
     DELIVERY_REQUESTS {
         uuid id PK
@@ -55,9 +57,26 @@ erDiagram
         uuid candidate_version_id FK
         string status
     }
+
+    TASK_NODE_IDENTITIES {
+        uuid id PK
+        uuid delivery_request_id FK
+        string node_ref
+        string node_type
+        integer comment_count
+    }
+
+    TASK_NODE_EXECUTION_STATES {
+        uuid task_node_id PK
+        string status
+        string priority
+        timestamp planned_start_at
+        uuid_array assignee_developer_profile_ids
+        integer lock_version
+    }
 ```
 
-`task_nodes` 和 `dependency_edges` 是正式发布图的查询投影。`delivery_requests.title` 与 `description` 是可独立修改的当前展示文本。Version 是任务图审批、历史、比较和恢复的事实记录。
+`delivery_requests.title` 与 `description` 是可独立修改的当前展示文本。Version 是唯一结构事实；正式图直接读取 `published_version_id` 指向的 Payload，不再维护节点和边的 Published Projection。Node Identity、Execution State 和评论跨 Version 存在。
 
 ## 3. Version Payload
 
@@ -100,7 +119,7 @@ Version 不包含：
 - 评论和评论计数；
 - 实际工时及其他执行数据。
 
-管理员可以直接维护这些执行字段。发布 Version 时必须保留已有节点的当前执行字段。
+管理员可以通过独立 API 直接维护这些执行字段。发布 Version 不访问执行表，因此不会重置执行进度。
 
 Version Payload 在计算 SHA-256 前必须规范化：对象键稳定、节点按 `ref` 排序、边按 `ref` 排序。数据库保存结果，不在约束中重复实现 JSON Schema 和 DAG 规则。
 
@@ -169,10 +188,18 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 增加：
 
 - `current_version_id`：最新保存的工作区 Version；
-- `published_version_id`：正式投影对应的 Version；
+- `published_version_id`：当前正式结构 Version；
 - `lock_version`：聚合命令的技术乐观锁。
 
 新建 Delivery Request 时，应用使用 `gen_random_uuid()` 或应用层 UUID 生成器产生空图初始 Version ID，并让 Current 和 Published 同时指向它。Delivery Request 和初始 Version 在一个事务中插入；两个 Version 外键为延迟校验，以支持该创建顺序。
+
+### 4.5 `hub.task_node_identities`
+
+为所有保存过的 Version 中出现的节点注册稳定 UUID。`(delivery_request_id, node_ref)` 唯一，`node_type` 创建后不可改变；节点不再出现在 Current 或 Published 时也不删除 Identity。`comment_count` 是评论模块维护的非版本化投影。
+
+### 4.6 `hub.task_node_execution_states`
+
+普通 Task Identity 对应一条跨版本共享的执行态，保存状态、内部优先级、计划开始时间、负责人 UUID 数组和节点级 `lock_version`。Summary 不创建执行态。负责人只用于展示，以最多 20 个 UUID 的规范排序数组整体替换，不建立元素级外键。
 
 ## 5. 编辑与自动保存
 
@@ -241,12 +268,6 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 → 校验状态和 lock_version
 → 校验双方 confirmed_version_id = candidate_version_id
 → 加载并校验 Candidate Version
-→ 计算 Candidate 与正式投影的差异
-→ 软删除候选版本中不存在的边和节点
-→ 更新或恢复已有节点
-→ 创建新节点和边
-→ 保留执行字段、负责人、排期和评论
-→ 校验最终 DAG
 → published_version_id = candidate_version_id
 → Change.status = applied
 → 写入审计
@@ -283,13 +304,14 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 
 系统尚未上线，Hub migration 已压缩为当前最终结构，并按领域模块拆分：
 
-| Migration                  | 模块                    | 主要数据表                                                                                                                  |
-| -------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `000001_organization`      | Organization            | `organizations`、`organization_memberships`                                                                                 |
-| `000002_developer_profile` | Developer Profile       | `developer_profiles`                                                                                                        |
-| `000003_delivery_request`  | Delivery Request 与审批 | `task_groups`、`delivery_requests`、`delivery_request_versions`、`delivery_request_edit_leases`、`delivery_request_changes` |
-| `000004_task_graph`        | Task Graph 与讨论       | `task_nodes`、`task_node_developer_assignments`、`dependency_edges`、`task_node_comments`                                   |
-| `000005_audit_event`       | Audit                   | `audit_events`                                                                                                              |
+| Migration                     | 模块                    | 主要数据表                                                                                                                  |
+| ----------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `000001_organization`         | Organization            | `organizations`、`organization_memberships`                                                                                 |
+| `000002_developer_profile`    | Developer Profile       | `developer_profiles`                                                                                                        |
+| `000003_delivery_request`     | Delivery Request 与审批 | `task_groups`、`delivery_requests`、`delivery_request_versions`、`delivery_request_edit_leases`、`delivery_request_changes` |
+| `000004_task_graph`           | 旧 Task Graph 与讨论    | 原 Published Projection 与 `task_node_comments`                                                                             |
+| `000005_audit_event`          | Audit                   | `audit_events`                                                                                                              |
+| `000006_split_task_execution` | Task Execution          | `task_node_identities`、`task_node_execution_states`；迁移评论并移除旧 Projection                                           |
 
 新 migration 不包含旧数据转换，也不再创建 `delivery_request_revisions`、`graph_mutations` 或 `task_graph_drafts`。已有本地 Hub 数据库必须重建，不能沿用旧的 `schema_migrations_hub` 版本记录。
 
@@ -305,7 +327,8 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 - 审批期间继续保存不会改变 Candidate；
 - 更新 Candidate 会清空双方旧确认；
 - User 和 Admin 确认不同 Version 时不能发布；
-- 发布时保留负责人、排期、执行状态、优先级和评论；
+- Current 新节点发布前可以更新执行态；
+- 发布、恢复和旧 Candidate Apply 不改变负责人、排期、执行状态或优先级；
 - 发布非法 DAG 不产生部分更新；
 - 发布旧于 Current 的 Candidate 后，Current 仍然保留；
 - 恢复历史记录会创建新 Version；
@@ -313,9 +336,9 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 
 ## 13. 实现与接口
 
-Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；Task Graph Module 负责正式图查询、发布投影与开发执行字段。平台将所有 Store 绑定到同一个 PostgreSQL 事务，审计失败也会回滚整个命令。
+Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；Task Graph Module 从 Published Version 组装纯结构 Graph Document；Task Execution Module 负责稳定 Identity、共享执行态及节点级并发控制。平台将所有 Store 绑定到同一个 PostgreSQL 事务，审计失败会回滚对应命令。
 
-所有工作区、审批、发布和开发执行写入先锁定 Delivery Request，再访问 Lease、Change 或 Node。评论写入同样先取得请求锁再锁节点。这是对第 8 节事务步骤的统一锁顺序，避免发布、编辑和评论之间的死锁。读取工作区和正式图也在请求锁下取得一致快照。
+工作区保存和审批发布锁定 Delivery Request；执行更新通过 `task_node_execution_states.lock_version` 并发控制，不取得图编辑租约，也不锁定整个请求。正式图读取先取得 Published 指针，再读取不可变 Version，因此不需要 `FOR UPDATE`。
 
 租约固定为 60 秒，使用数据库时钟。租约未过期时，第二个标签页即使属于同一用户也不能重新获取；只能凭现有 token 续租。工作区查询仅返回持有者和过期时间，不返回 token。
 
@@ -341,9 +364,9 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 
 组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 确认或要求修改，以及撤回本人提交的审批；不可直接编辑内容。用户修改需求通过未来 Agent 间接完成，Agent 使用自身身份和编辑租约，不继承用户审批权限。管理员保留直接编辑权限。具体操作者记录在审计事件中。撤回仅限原始提交者。资源及版本必须属于当前请求，非成员和跨请求引用返回 404。
 
-正式图读取保持 `GET .../task-graph` 路径，返回 `graph-document/v2`，以 `published_version_id` 取代旧整数 revision。稳定节点 ref 不允许更改类型。发布时恢复被软删除的原节点和边，保留原 UUID；节点评论、负责人和执行字段都保留。
+正式图读取保持 `GET .../task-graph` 路径，返回纯结构 `graph-document/v3`。服务直接读取 `published_version_id` 对应的不可变 Version，并按稳定 ref 合并评论计数；不读取节点或边 Projection。
 
-管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/task-nodes/{nodeRef}/execution` 修改负责人、开始时间、优先级和执行状态。请求严格拒绝标题、描述、工时和图结构字段。只有审批发布能让 `planning` 进入 `developing`；管理员状态接口需要 `expected_lock_version`，允许 `developing → completed`。对已完成请求发布新批准内容会重新进入 `developing`。
+User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execution-document/v1`。管理员通过 `PATCH .../task-execution/nodes/{nodeRef}` 修改负责人、开始时间、优先级和执行状态；请求携带节点执行态的 `expected_lock_version`，严格拒绝标题、描述、工时和图结构字段。旧 `/task-nodes/{nodeRef}/execution` 路径已删除。只有审批发布能让 `planning` 进入 `developing`；管理员状态接口允许 `developing → completed`。
 
 新建请求的初始版本只包含空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
 
@@ -361,5 +384,5 @@ Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容
 
 - 领域测试覆盖稳定 hash、严格快照字段、缺失引用、重复引用、环、自环、单 Summary、末端汇聚及 Diff。
 - HTTP 测试覆盖 User/Admin 身份、Agent 密钥、严格输入、旧路径下线和 OpenAPI。
-- `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证租约与保存并发、审批竞态、旧候选发布、执行数据和评论保留、删除后恢复、历史分页及失败事务回滚。
+- `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证租约与保存并发、审批竞态、未发布节点执行态、节点级乐观锁、UUID 数组负责人、发布和恢复不改执行态、历史分页及失败事务回滚。
 - 数据库测试使用新的隔离测试库，通过 `HUB_TEST_DATABASE_URL=... pnpm exec vitest run --config vitest.postgres.config.ts apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 运行；测试拒绝复用已有 Hub Schema。
