@@ -367,7 +367,7 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 
 正式图读取保持 `GET .../task-graph` 路径，返回纯结构 `graph-document/v3`。服务直接读取 `published_version_id` 对应的不可变 Version，并按稳定 ref 合并评论计数；不读取节点或边 Projection。
 
-User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execution-document/v1`。管理员通过 `PATCH .../task-execution/nodes/{nodeRef}` 修改负责人、开始时间、优先级和执行状态；请求携带节点执行态的 `expected_lock_version`，严格拒绝标题、描述、工时和图结构字段。旧 `/task-nodes/{nodeRef}/execution` 路径已删除。只有审批发布能让 `planning` 进入 `developing`；管理员状态接口允许 `developing → completed`。
+User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execution-document/v1`。管理员通过 `PATCH .../task-execution/nodes/{nodeRef}` 修改负责人、开始时间、优先级和执行状态；请求携带节点执行态的 `expected_lock_version`，严格拒绝标题、描述、工时和图结构字段。旧 `/task-nodes/{nodeRef}/execution` 路径已删除。管理员状态接口允许在 `planning`、`developing` 和 `completed` 之间显式切换。审批发布只会自动执行 `planning → developing`，不会把已经完成的需求重新打开。
 
 新建请求的初始版本只包含空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
 

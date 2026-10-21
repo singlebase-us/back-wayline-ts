@@ -161,33 +161,40 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     ).not.toHaveProperty("request");
   });
 
-  it("does not allow lifecycle updates to bypass approval", async () => {
-    await expect(
-      requests.updateStatus(
-        admin,
-        request.id,
-        { status: "developing", expected_lock_version: 0 },
-        "test",
-      ),
-    ).rejects.toMatchObject({ status: 409 });
-    const { version } = await candidate();
-    await publish(version.id);
-    const published = await requests.getDeliveryRequest(user, request.id);
+  it("allows administrators to switch between every delivery status", async () => {
+    const developing = await requests.updateStatus(
+      admin,
+      request.id,
+      { status: "developing", expected_lock_version: 0 },
+      "test",
+    );
+    expect(developing.status).toBe("developing");
     const completed = await requests.updateStatus(
       admin,
       request.id,
-      { status: "completed", expected_lock_version: published.lockVersion },
+      { status: "completed", expected_lock_version: developing.lockVersion },
       "test",
     );
     expect(completed.status).toBe("completed");
-    await expect(
-      requests.updateStatus(
-        admin,
-        request.id,
-        { status: "planning", expected_lock_version: completed.lockVersion },
-        "test",
-      ),
-    ).rejects.toMatchObject({ status: 409 });
+    const planning = await requests.updateStatus(
+      admin,
+      request.id,
+      { status: "planning", expected_lock_version: completed.lockVersion },
+      "test",
+    );
+    expect(planning.status).toBe("planning");
+  });
+  it("does not reopen a completed request when publishing a structural version", async () => {
+    const { version } = await candidate();
+    const current = await requests.getDeliveryRequest(user, request.id);
+    await requests.updateStatus(
+      admin,
+      request.id,
+      { status: "completed", expected_lock_version: current.lockVersion },
+      "test",
+    );
+    await publish(version.id);
+    expect((await requests.getDeliveryRequest(user, request.id)).status).toBe("completed");
   });
   it("restores deleted nodes with their original IDs, execution state and comments", async () => {
     const { version, lease } = await candidate();

@@ -325,9 +325,6 @@ export class DeliveryRequestService {
       await requireOrganization(organizationAccess, request.organizationId);
       if (request.lockVersion !== input.expected_lock_version) throw taskErrors.conflict;
       if (request.status === input.status) return request;
-      // Planning is exited only by publishing an approved version.
-      if (request.status !== "developing" || input.status !== "completed")
-        throw taskErrors.conflict;
       const now = this.now();
       const updated = await deliveryRequests.updateDeliveryRequestStatus(id, input.status, now);
       if (!updated) throw taskErrors.notFound;

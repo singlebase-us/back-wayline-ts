@@ -366,7 +366,7 @@ export class WorkflowService {
           await repos.workflow.updateRequest({
             ...request,
             publishedVersionId: version.id,
-            status: "developing",
+            status: request.status === "planning" ? "developing" : request.status,
             lockVersion: request.lockVersion + 1,
             updatedAt: now,
           });
