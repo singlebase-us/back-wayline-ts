@@ -304,16 +304,17 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 
 系统尚未上线，Hub migration 已压缩为当前最终结构，并按领域模块拆分：
 
-| Migration                     | 模块                    | 主要数据表                                                                                                                  |
-| ----------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `000001_organization`         | Organization            | `organizations`、`organization_memberships`                                                                                 |
-| `000002_developer_profile`    | Developer Profile       | `developer_profiles`                                                                                                        |
-| `000003_delivery_request`     | Delivery Request 与审批 | `task_groups`、`delivery_requests`、`delivery_request_versions`、`delivery_request_edit_leases`、`delivery_request_changes` |
-| `000004_task_graph`           | 旧 Task Graph 与讨论    | 原 Published Projection 与 `task_node_comments`                                                                             |
-| `000005_audit_event`          | Audit                   | `audit_events`                                                                                                              |
-| `000006_split_task_execution` | Task Execution          | `task_node_identities`、`task_node_execution_states`；迁移评论并移除旧 Projection                                           |
+| Migration                                | 模块                       | 主要数据表                                                                                                                  |
+| ---------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `000001_organization`                    | Organization               | `organizations`、`organization_memberships`                                                                                 |
+| `000002_developer_profile`               | Developer Profile          | `developer_profiles`                                                                                                        |
+| `000003_delivery_request`                | Delivery Request 与审批    | `task_groups`、`delivery_requests`、`delivery_request_versions`、`delivery_request_edit_leases`、`delivery_request_changes` |
+| `000004_task_graph`                      | 旧 Task Graph 与讨论       | 原 Published Projection 与 `task_node_comments`                                                                             |
+| `000005_audit_event`                     | Audit                      | `audit_events`                                                                                                              |
+| `000006_split_task_execution`            | Task Execution             | `task_node_identities`、`task_node_execution_states`；迁移评论并移除旧 Projection                                           |
+| `000007_backfill_current_task_execution` | Task Execution data repair | 为升级前已保存但尚未发布的 Current Version 节点补齐稳定身份和默认执行态                                                     |
 
-新 migration 不包含旧数据转换，也不再创建 `delivery_request_revisions`、`graph_mutations` 或 `task_graph_drafts`。已有本地 Hub 数据库必须重建，不能沿用旧的 `schema_migrations_hub` 版本记录。
+`000006` 和 `000007` 负责把当前仓库的旧 Published Projection 数据转换到独立执行层。迁移链不再创建更早设计中的 `delivery_request_revisions`、`graph_mutations` 或 `task_graph_drafts`；使用这些已移除表结构的旧本地数据库仍需重建，不能沿用旧的 `schema_migrations_hub` 版本记录。
 
 初始 Version 在创建 Delivery Request 的业务事务中使用随机 UUID 建立，`current_version_id` 和 `published_version_id` 同时指向该 Version。两个外键采用延迟校验，以支持先插入 Delivery Request、再插入初始 Version。
 

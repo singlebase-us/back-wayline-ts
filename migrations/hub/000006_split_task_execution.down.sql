@@ -107,7 +107,8 @@ CREATE TABLE hub.task_node_developer_assignments (
 INSERT INTO hub.task_node_developer_assignments (task_node_id, developer_profile_id)
 SELECT execution.task_node_id, assignee.id
 FROM hub.task_node_execution_states AS execution
-CROSS JOIN LATERAL UNNEST(execution.assignee_developer_profile_ids) AS assignee(id);
+CROSS JOIN LATERAL UNNEST(execution.assignee_developer_profile_ids) AS assignee(id)
+JOIN hub.developer_profiles AS profile ON profile.id = assignee.id;
 
 CREATE INDEX task_node_developer_assignments_developer_idx
     ON hub.task_node_developer_assignments (developer_profile_id, task_node_id);
