@@ -1,0 +1,701 @@
+import { readdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { Client } from "pg";
+import { beforeAll, beforeEach, afterAll, describe, it, expect } from "vitest";
+import { ActorType } from "@wayline/common/identity";
+import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
+import { WorkflowService } from "../../module/delivery-request/service/workflow-service";
+import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
+import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
+import type { DeliveryRequest } from "../../module/delivery-request/domain/delivery-request";
+import type { VersionPayload } from "../../module/delivery-request/domain/version-payload";
+import type { WorkflowActor } from "../../module/delivery-request/domain/workflow";
+import { deliveryRequestErrors as errors } from "../../module/delivery-request/domain/error";
+import { PostgresClient } from "./postgres-client";
+import { PostgresHubTransaction } from "./postgres-hub-transaction";
+
+const url = process.env.HUB_TEST_DATABASE_URL;
+if (!url || !new URL(url).pathname.includes("test"))
+  throw new Error("HUB_TEST_DATABASE_URL must name a disposable test database");
+const sql = new Client({ connectionString: url });
+const transaction = new PostgresHubTransaction(new PostgresClient(url));
+const workflow = new WorkflowService(transaction);
+const requests = new DeliveryRequestService(transaction);
+const graphs = new TaskGraphService(transaction);
+const user = { type: ActorType.HubUser, id: crypto.randomUUID() };
+const admin = { type: ActorType.AdminUser, id: crypto.randomUUID() };
+const agent: WorkflowActor = { type: "agent", id: crypto.randomUUID() };
+let request: DeliveryRequest;
+let organizationId: string;
+beforeAll(async () => {
+  await sql.connect();
+  // Do not erase a pre-existing schema, even in a test database.
+  const existing = await sql.query("select 1 from pg_namespace where nspname = 'hub'");
+  if (existing.rowCount) throw new Error("Use a fresh empty test database");
+  const directory = resolve("migrations/hub");
+  for (const file of (await readdir(directory)).filter((file) => file.endsWith(".up.sql")).sort())
+    await sql.query(await readFile(resolve(directory, file), "utf8"));
+});
+beforeEach(async () => {
+  await sql.query("TRUNCATE hub.organizations, hub.developer_profiles, hub.audit_events CASCADE");
+  organizationId = crypto.randomUUID();
+  await sql.query(
+    "INSERT INTO hub.organizations (id, owner_hub_user_id, name) VALUES ($1,$2,'Test')",
+    [organizationId, user.id],
+  );
+  await sql.query(
+    "INSERT INTO hub.organization_memberships (id,organization_id,hub_user_id,role) VALUES ($1,$2,$3,'owner')",
+    [crypto.randomUUID(), organizationId, user.id],
+  );
+  request = await requests.createDeliveryRequest(
+    user,
+    organizationId,
+    { title: "Initial", description: "" },
+    "test",
+  );
+});
+afterAll(async () => {
+  await sql.end();
+});
+function payload(title = "Candidate"): VersionPayload {
+  return {
+    schema_version: "delivery-request-version/v1",
+    request: { title, description: "Scope" },
+    graph: {
+      nodes: [
+        {
+          ref: "n_TASK001",
+          type: "task",
+          attributes: {
+            title: "Task",
+            description: "Implement",
+            estimated_minutes: 60,
+            estimate_source: "manual",
+          },
+        },
+        { ref: "n_SUMMARY", type: "summary", attributes: { title: "Done" } },
+      ],
+      edges: [{ ref: "e_DEP0001", source: "n_TASK001", target: "n_SUMMARY" }],
+    },
+  };
+}
+async function candidate(value = payload()) {
+  const lease = await workflow.acquireLease(admin, request.id);
+  const version = await workflow.save(
+    admin,
+    request.id,
+    {
+      payload: value,
+      lease_token: lease.leaseToken,
+      expected_current_version_id: request.currentVersionId,
+      is_autosaved: false,
+    },
+    "test",
+  );
+  return { lease, version };
+}
+async function review(versionId: string) {
+  return workflow.createChange(
+    user,
+    request.id,
+    { candidate_version_id: versionId, expected_published_version_id: request.publishedVersionId },
+    "test",
+  );
+}
+async function publish(versionId: string) {
+  const change = await review(versionId);
+  const first = await workflow.command(
+    user,
+    request.id,
+    change.id,
+    { action: "confirm", candidate_version_id: versionId, expected_lock_version: 0 },
+    "test",
+  );
+  return workflow.command(
+    admin,
+    request.id,
+    change.id,
+    {
+      action: "confirm",
+      candidate_version_id: versionId,
+      expected_lock_version: first.lockVersion,
+    },
+    "test",
+  );
+}
+describe("n8n-like workflow PostgreSQL transactions", () => {
+  it("does not allow lifecycle updates to bypass approval", async () => {
+    await expect(
+      requests.updateStatus(
+        admin,
+        request.id,
+        { status: "developing", expected_lock_version: 0 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    const { version } = await candidate();
+    await publish(version.id);
+    const published = await requests.getDeliveryRequest(user, request.id);
+    const completed = await requests.updateStatus(
+      admin,
+      request.id,
+      { status: "completed", expected_lock_version: published.lockVersion },
+      "test",
+    );
+    expect(completed.status).toBe("completed");
+    await expect(
+      requests.updateStatus(
+        admin,
+        request.id,
+        { status: "planning", expected_lock_version: completed.lockVersion },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it("restores deleted nodes with their original IDs, execution state and comments", async () => {
+    const { version, lease } = await candidate();
+    await publish(version.id);
+    await graphs.updateExecution(
+      admin,
+      request.id,
+      "n_TASK001",
+      { status: "implementing" },
+      "test",
+    );
+    await new TaskDiscussionService(transaction).createComment(
+      user,
+      request.id,
+      "n_TASK001",
+      { content: "Retained" },
+      "test",
+    );
+    const original = (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'"))
+      .rows[0] as { id: string };
+    const reduced = payload();
+    reduced.graph.nodes = reduced.graph.nodes.filter((node) => node.type === "summary");
+    reduced.graph.edges = [];
+    const removed = await workflow.save(
+      admin,
+      request.id,
+      {
+        payload: reduced,
+        lease_token: lease.leaseToken,
+        expected_current_version_id: version.id,
+        is_autosaved: false,
+      },
+      "test",
+    );
+    request = await requests.getDeliveryRequest(user, request.id);
+    await publish(removed.id);
+    expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(1);
+    const restored = await workflow.restore(
+      admin,
+      request.id,
+      version.id,
+      { lease_token: lease.leaseToken, expected_current_version_id: removed.id },
+      "test",
+    );
+    request = await requests.getDeliveryRequest(user, request.id);
+    await publish(restored.id);
+    expect(
+      (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")).rows[0],
+    ).toEqual(original);
+    expect(
+      (await graphs.getGraph(user, request.id)).nodes.find((node) => node.ref === "n_TASK001"),
+    ).toMatchObject({ attributes: { status: "implementing" }, metadata: { comment_count: 1 } });
+  });
+  it("revalidates the candidate at publication and leaves first approval intact on failure", async () => {
+    const { version } = await candidate();
+    const change = await review(version.id);
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    // Simulate database corruption outside the application; production API never updates versions.
+    const corrupt = payload();
+    corrupt.graph.edges = [];
+    await sql.query("UPDATE hub.delivery_request_versions SET version_payload=$1 WHERE id=$2", [
+      corrupt,
+      version.id,
+    ]);
+    await expect(
+      workflow.command(
+        admin,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: version.id, expected_lock_version: 1 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(0);
+    expect(
+      (await workflow.getChange(user, request.id, change.id)).change.adminConfirmedVersionId,
+    ).toBeNull();
+  });
+  it("serializes publication with concurrent comments and retains comment counts", async () => {
+    const { version, lease } = await candidate();
+    await publish(version.id);
+    const next = await workflow.save(
+      admin,
+      request.id,
+      {
+        payload: payload("Next"),
+        lease_token: lease.leaseToken,
+        expected_current_version_id: version.id,
+        is_autosaved: false,
+      },
+      "test",
+    );
+    request = await requests.getDeliveryRequest(user, request.id);
+    const change = await review(next.id);
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: next.id, expected_lock_version: 0 },
+      "test",
+    );
+    await Promise.all([
+      workflow.command(
+        admin,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: next.id, expected_lock_version: 1 },
+        "test",
+      ),
+      new TaskDiscussionService(transaction).createComment(
+        user,
+        request.id,
+        "n_TASK001",
+        { content: "Concurrent comment" },
+        "test",
+      ),
+    ]);
+    expect(
+      (await graphs.getGraph(user, request.id)).nodes.find((node) => node.ref === "n_TASK001")!
+        .metadata.comment_count,
+    ).toBe(1);
+  });
+  it("creates a real initial version atomically and preserves historical snapshots", async () => {
+    const initial = await workflow.getVersion(user, request.id, request.currentVersionId);
+    expect(request.publishedVersionId).toBe(initial.id);
+    await candidate();
+    expect(
+      (await workflow.getVersion(user, request.id, initial.id)).versionPayload.request.title,
+    ).toBe("Initial");
+    expect((await requests.getDeliveryRequest(user, request.id)).title).toBe("Initial");
+  });
+  it("grants only one lease under concurrent acquisition, including same-admin tabs", async () => {
+    const results = await Promise.allSettled([
+      workflow.acquireLease(admin, request.id),
+      workflow.acquireLease(admin, request.id),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+  });
+  it("rejects old tokens after expiration and takeover and never discloses the token in workspace", async () => {
+    const old = await workflow.acquireLease(admin, request.id);
+    await sql.query(
+      "UPDATE hub.delivery_request_edit_leases SET expires_at = clock_timestamp() - interval '1 second'",
+    );
+    const next = await workflow.acquireLease(admin, request.id);
+    expect(next.leaseToken).not.toBe(old.leaseToken);
+    await expect(workflow.renewLease(admin, request.id, old.leaseToken)).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(
+      workflow.save(
+        admin,
+        request.id,
+        {
+          payload: payload(),
+          lease_token: old.leaseToken,
+          expected_current_version_id: request.currentVersionId,
+          is_autosaved: true,
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await workflow.workspace(user, request.id)).lease).not.toHaveProperty("leaseToken");
+  });
+  it("allows only one concurrent save of the same expected current", async () => {
+    const lease = await workflow.acquireLease(admin, request.id);
+    const save = () =>
+      workflow.save(
+        admin,
+        request.id,
+        {
+          payload: payload(),
+          lease_token: lease.leaseToken,
+          expected_current_version_id: request.currentVersionId,
+          is_autosaved: true,
+        },
+        "test",
+      );
+    const results = await Promise.allSettled([save(), save()]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect((await workflow.listVersions(user, request.id, { limit: 100 })).items).toHaveLength(2);
+  });
+  it("saves incomplete drafts but refuses to submit them for review", async () => {
+    const incomplete = payload();
+    incomplete.graph.edges = [];
+    const { version } = await candidate(incomplete);
+    await expect(review(version.id)).rejects.toMatchObject({ status: 400 });
+    expect((await workflow.listChanges(user, request.id, { limit: 20 })).items).toHaveLength(0);
+  });
+  it("pins a candidate while editing advances; publishing does not rewind current", async () => {
+    const { version, lease } = await candidate();
+    const change = await review(version.id);
+    const later = await workflow.save(
+      admin,
+      request.id,
+      {
+        payload: payload("Later"),
+        lease_token: lease.leaseToken,
+        expected_current_version_id: version.id,
+        is_autosaved: true,
+      },
+      "test",
+    );
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    const applied = await workflow.command(
+      admin,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 1 },
+      "test",
+    );
+    expect(applied.status).toBe("applied");
+    const actual = await requests.getDeliveryRequest(user, request.id);
+    expect(actual.currentVersionId).toBe(later.id);
+    expect(actual.publishedVersionId).toBe(version.id);
+    expect(actual.title).toBe("Candidate");
+    expect(actual.status).toBe("developing");
+    expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(2);
+  });
+  it("clears approvals on replacement and rejects confirmations for another version", async () => {
+    const { version, lease } = await candidate();
+    const change = await review(version.id);
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    const later = await workflow.save(
+      admin,
+      request.id,
+      {
+        payload: payload("Changed"),
+        lease_token: lease.leaseToken,
+        expected_current_version_id: version.id,
+        is_autosaved: false,
+      },
+      "test",
+    );
+    const replaced = await workflow.command(
+      admin,
+      request.id,
+      change.id,
+      { action: "replace_candidate", candidate_version_id: later.id, expected_lock_version: 1 },
+      "test",
+    );
+    expect(replaced.userConfirmedVersionId).toBeNull();
+    expect(replaced.adminConfirmedVersionId).toBeNull();
+    await expect(
+      workflow.command(
+        user,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: version.id, expected_lock_version: 2 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it("serializes concurrent approvals and makes applied retries idempotent", async () => {
+    const { version } = await candidate();
+    const change = await review(version.id);
+    const results = await Promise.allSettled(
+      [user, admin].map((actor) =>
+        workflow.command(
+          actor,
+          request.id,
+          change.id,
+          { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+          "test",
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const current = (await workflow.getChange(user, request.id, change.id)).change;
+    const actor = current.userConfirmedVersionId ? admin : user;
+    const applied = await workflow.command(
+      actor,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 1 },
+      "test",
+    );
+    const again = await workflow.command(
+      actor,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    expect(again).toEqual(applied);
+  });
+  it("allows only one open review and only its creator can withdraw", async () => {
+    const { version } = await candidate();
+    const results = await Promise.allSettled([review(version.id), review(version.id)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const change = (await workflow.listChanges(user, request.id, { limit: 20 })).items[0]!;
+    await expect(
+      workflow.command(
+        admin,
+        request.id,
+        change.id,
+        { action: "withdraw", expected_lock_version: 0 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "withdraw", expected_lock_version: 0 },
+      "test",
+    );
+    expect((await review(version.id)).id).not.toBe(change.id);
+  });
+  it("requires a new candidate after requesting changes and clears old confirmations", async () => {
+    const { version } = await candidate();
+    const change = await review(version.id);
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    const rejected = await workflow.command(
+      admin,
+      request.id,
+      change.id,
+      { action: "request_changes", feedback: "Clarify scope", expected_lock_version: 1 },
+      "test",
+    );
+    expect(rejected.userConfirmedAt).toBeNull();
+    await expect(
+      workflow.command(
+        admin,
+        request.id,
+        change.id,
+        {
+          action: "replace_candidate",
+          candidate_version_id: version.id,
+          expected_lock_version: 2,
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      workflow.command(
+        admin,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: version.id, expected_lock_version: 2 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it("preserves execution fields, assignments and comments through publishing and restoration", async () => {
+    const { version, lease } = await candidate();
+    await publish(version.id);
+    const developerId = crypto.randomUUID();
+    await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
+      developerId,
+    ]);
+    await graphs.updateExecution(
+      admin,
+      request.id,
+      "n_TASK001",
+      {
+        status: "implementing",
+        priority: "urgent",
+        planned_start_at: "2026-11-01T00:00:00Z",
+        assignee_developer_profile_ids: [developerId],
+      },
+      "test",
+    );
+    await new TaskDiscussionService(transaction).createComment(
+      user,
+      request.id,
+      "n_TASK001",
+      { content: "Keep this" },
+      "test",
+    );
+    const originalNode = (
+      await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")
+    ).rows[0] as { id: string };
+    const nextPayload = payload("Next");
+    nextPayload.graph.nodes[0]!.attributes.title = "Renamed";
+    const next = await workflow.save(
+      admin,
+      request.id,
+      {
+        payload: nextPayload,
+        lease_token: lease.leaseToken,
+        expected_current_version_id: version.id,
+        is_autosaved: false,
+      },
+      "test",
+    );
+    request = await requests.getDeliveryRequest(user, request.id);
+    await publish(next.id);
+    const graph = await graphs.getGraph(user, request.id);
+    expect(graph.nodes.find((node) => node.ref === "n_TASK001")).toMatchObject({
+      attributes: {
+        title: "Renamed",
+        status: "implementing",
+        priority: "urgent",
+        assignee_developer_profile_ids: [developerId],
+      },
+      metadata: { comment_count: 1 },
+    });
+    expect(
+      (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")).rows[0],
+    ).toEqual(originalNode);
+    const restored = await workflow.restore(
+      admin,
+      request.id,
+      version.id,
+      { lease_token: lease.leaseToken, expected_current_version_id: next.id },
+      "test",
+    );
+    expect(restored.id).not.toBe(version.id);
+    expect(restored.versionPayload).toEqual(version.versionPayload);
+  });
+  it("rolls back projection, pointers, approvals and audit when publication fails late", async () => {
+    const { version } = await candidate();
+    const change = await review(version.id);
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+      "test",
+    );
+    const failing = new WorkflowService({
+      run: (operation) =>
+        transaction.run((repos) =>
+          operation({
+            ...repos,
+            audits: {
+              append: async () => {
+                throw errors.conflict;
+              },
+            },
+          }),
+        ),
+    });
+    await expect(
+      failing.command(
+        admin,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: version.id, expected_lock_version: 1 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await workflow.getChange(user, request.id, change.id)).change).toMatchObject({
+      status: "waiting_review",
+      adminConfirmedVersionId: null,
+      lockVersion: 1,
+    });
+    expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(0);
+    expect((await requests.getDeliveryRequest(user, request.id)).publishedVersionId).toBe(
+      request.publishedVersionId,
+    );
+  });
+  it("rejects cross-request versions and unauthorized members", async () => {
+    const { version } = await candidate();
+    const other = await requests.createDeliveryRequest(
+      user,
+      organizationId,
+      { title: "Other", description: "" },
+      "test",
+    );
+    await expect(
+      workflow.createChange(
+        admin,
+        other.id,
+        {
+          candidate_version_id: version.id,
+          expected_published_version_id: other.publishedVersionId,
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      workflow.workspace({ type: "user", id: crypto.randomUUID() }, request.id),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+  it("deduplicates Agent retries without rewinding current and prohibits Agent approval", async () => {
+    const lease = await workflow.acquireLease(agent, request.id);
+    const input = {
+      payload: payload(),
+      lease_token: lease.leaseToken,
+      expected_current_version_id: request.currentVersionId,
+      is_autosaved: false,
+      source_agent_analysis_id: crypto.randomUUID(),
+    };
+    const version = await workflow.save(agent, request.id, input, "test");
+    const later = await workflow.save(
+      agent,
+      request.id,
+      {
+        ...input,
+        source_agent_analysis_id: crypto.randomUUID(),
+        expected_current_version_id: version.id,
+        payload: payload("Later"),
+      },
+      "test",
+    );
+    expect((await workflow.save(agent, request.id, input, "test")).id).toBe(version.id);
+    expect((await requests.getDeliveryRequest(user, request.id)).currentVersionId).toBe(later.id);
+    const change = await review(version.id);
+    await expect(
+      workflow.command(
+        agent,
+        request.id,
+        change.id,
+        { action: "confirm", candidate_version_id: version.id, expected_lock_version: 0 },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+  it("paginates immutable history without duplicates and rejects invalid cursors", async () => {
+    await candidate();
+    const first = await workflow.listVersions(user, request.id, { limit: 1 });
+    const second = await workflow.listVersions(user, request.id, {
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
+    expect(first.items[0]!.id).not.toBe(second.items[0]!.id);
+    expect(second.nextCursor).toBeNull();
+    await expect(
+      workflow.listVersions(user, request.id, { limit: 1, cursor: "garbage" }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+});

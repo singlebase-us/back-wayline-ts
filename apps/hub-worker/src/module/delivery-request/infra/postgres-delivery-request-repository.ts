@@ -1,19 +1,16 @@
-import { and, asc, desc, eq, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { organizations } from "../../organization/domain/organization";
 import {
-  deliveryRequestRevisions,
   deliveryRequests,
   taskGroups,
   type DeliveryRequest,
-  type DeliveryRequestRevision,
   type TaskGroup,
 } from "../domain/delivery-request";
 import type {
   DeliveryRequestListQuery,
   DeliveryRequestReadModel,
   DeliveryRequestRepository,
-  RevisionListQuery,
 } from "../domain/repository";
 
 export class PostgresDeliveryRequestRepository implements DeliveryRequestRepository {
@@ -140,13 +137,9 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
     });
   }
 
-  async createDeliveryRequest(
-    request: DeliveryRequest,
-    revision: DeliveryRequestRevision,
-  ): Promise<void> {
+  async createDeliveryRequest(request: DeliveryRequest): Promise<void> {
     await this.database.withDatabase(async (database) => {
       await database.insert(deliveryRequests).values(request);
-      await database.insert(deliveryRequestRevisions).values(revision);
     });
   }
 
@@ -217,7 +210,7 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
     return await this.database.withDatabase(async (database) => {
       const rows = await database
         .update(deliveryRequests)
-        .set({ taskGroupId, updatedAt })
+        .set({ taskGroupId, updatedAt, lockVersion: sql`${deliveryRequests.lockVersion} + 1` })
         .where(and(eq(deliveryRequests.id, id), eq(deliveryRequests.isDeleted, false)))
         .returning();
       return rows[0] ?? null;
@@ -232,67 +225,9 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
     return await this.database.withDatabase(async (database) => {
       const rows = await database
         .update(deliveryRequests)
-        .set({ status, updatedAt })
+        .set({ status, updatedAt, lockVersion: sql`${deliveryRequests.lockVersion} + 1` })
         .where(and(eq(deliveryRequests.id, id), eq(deliveryRequests.isDeleted, false)))
         .returning();
-      return rows[0] ?? null;
-    });
-  }
-
-  async appendRevision(
-    id: string,
-    revision: DeliveryRequestRevision,
-    snapshot: Pick<DeliveryRequest, "title" | "description" | "currentRevisionNumber">,
-    updatedAt: Date,
-  ): Promise<DeliveryRequest | null> {
-    return await this.database.withDatabase(async (database) => {
-      await database.insert(deliveryRequestRevisions).values(revision);
-      const rows = await database
-        .update(deliveryRequests)
-        .set({ ...snapshot, updatedAt })
-        .where(and(eq(deliveryRequests.id, id), eq(deliveryRequests.isDeleted, false)))
-        .returning();
-      return rows[0] ?? null;
-    });
-  }
-
-  async listRevisions(
-    deliveryRequestId: string,
-    query: RevisionListQuery,
-  ): Promise<DeliveryRequestRevision[]> {
-    return await this.database.withDatabase(async (database) => {
-      const conditions = [
-        eq(deliveryRequestRevisions.deliveryRequestId, deliveryRequestId),
-        eq(deliveryRequestRevisions.isDeleted, false),
-      ];
-      if (query.beforeRevisionNumber) {
-        conditions.push(lt(deliveryRequestRevisions.revisionNumber, query.beforeRevisionNumber));
-      }
-      return await database
-        .select()
-        .from(deliveryRequestRevisions)
-        .where(and(...conditions))
-        .orderBy(desc(deliveryRequestRevisions.revisionNumber))
-        .limit(query.limit);
-    });
-  }
-
-  async findRevision(
-    deliveryRequestId: string,
-    revisionNumber: number,
-  ): Promise<DeliveryRequestRevision | null> {
-    return await this.database.withDatabase(async (database) => {
-      const rows = await database
-        .select()
-        .from(deliveryRequestRevisions)
-        .where(
-          and(
-            eq(deliveryRequestRevisions.deliveryRequestId, deliveryRequestId),
-            eq(deliveryRequestRevisions.revisionNumber, revisionNumber),
-            eq(deliveryRequestRevisions.isDeleted, false),
-          ),
-        )
-        .limit(1);
       return rows[0] ?? null;
     });
   }

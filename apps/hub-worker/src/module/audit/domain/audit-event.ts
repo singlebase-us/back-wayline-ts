@@ -1,4 +1,3 @@
-import type { ActorType } from "@wayline/common/identity";
 import { jsonb, pgSchema, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 
 export type AuditResourceType =
@@ -6,17 +5,19 @@ export type AuditResourceType =
   | "developer_profile"
   | "task_group"
   | "delivery_request"
-  | "delivery_request_revision"
+  | "delivery_request_version"
+  | "delivery_request_change"
   | "task_node"
   | "task_node_comment"
-  | "dependency_edge"
-  | "graph_mutation";
+  | "dependency_edge";
 
 const hubSchema = pgSchema("hub");
 
 export const auditEvents = hubSchema.table("audit_events", {
   id: uuid("id").primaryKey(),
-  actorType: varchar("actor_type", { length: 32 }).$type<ActorType>().notNull(),
+  actorType: varchar("actor_type", { length: 32 })
+    .$type<"user" | "admin" | "agent" | "system">()
+    .notNull(),
   actorId: uuid("actor_id").notNull(),
   action: varchar("action", { length: 128 }).notNull(),
   resourceType: varchar("resource_type", { length: 64 }).$type<AuditResourceType>().notNull(),

@@ -2,7 +2,6 @@ import {
   boolean,
   index,
   integer,
-  jsonb,
   pgSchema,
   primaryKey,
   text,
@@ -93,70 +92,6 @@ export const dependencyEdges = hubSchema.table(
   ],
 );
 
-export interface GraphMutationResultPayload {
-  mutation_id: string;
-  graph_id: string;
-  previous_revision: number;
-  revision: number;
-  created_refs: {
-    nodes: Record<string, string>;
-    edges: Record<string, string>;
-  };
-}
-
-export const graphMutations = hubSchema.table(
-  "graph_mutations",
-  {
-    id: uuid("id").primaryKey(),
-    deliveryRequestId: uuid("delivery_request_id")
-      .notNull()
-      .references(() => deliveryRequests.id, { onDelete: "restrict" }),
-    baseRevision: integer("base_revision").notNull(),
-    resultingRevision: integer("resulting_revision").notNull(),
-    summary: varchar("summary", { length: 1000 }).notNull(),
-    requestPayload: jsonb("request_payload").$type<Record<string, unknown>>().notNull(),
-    resultPayload: jsonb("result_payload").$type<GraphMutationResultPayload>().notNull(),
-    actorType: varchar("actor_type", { length: 32 }).$type<"admin">().notNull(),
-    actorId: uuid("actor_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-  },
-  (table) => [
-    index("graph_mutations_request_revision_idx").on(
-      table.deliveryRequestId,
-      table.resultingRevision.desc(),
-      table.id.desc(),
-    ),
-  ],
-);
-
-export const taskGraphDrafts = hubSchema.table("task_graph_drafts", {
-  deliveryRequestId: uuid("delivery_request_id")
-    .primaryKey()
-    .references(() => deliveryRequests.id, { onDelete: "restrict" }),
-  baseGraphRevision: integer("base_graph_revision").notNull().default(0),
-  mutationPayload: jsonb("mutation_payload").$type<Record<string, unknown>>().notNull(),
-  createdByAdminId: uuid("created_by_admin_id").notNull(),
-  updatedByAdminId: uuid("updated_by_admin_id").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
-
 export type TaskNodeRecord = typeof taskNodes.$inferSelect;
 export type TaskNode = TaskNodeRecord & { assigneeDeveloperProfileIds: string[] };
 export type DependencyEdge = typeof dependencyEdges.$inferSelect;
-export type GraphMutationRecord = typeof graphMutations.$inferSelect;
-export type TaskGraphDraft = typeof taskGraphDrafts.$inferSelect;
-
-export type TaskNodePatch = Partial<
-  Pick<
-    TaskNode,
-    | "title"
-    | "description"
-    | "status"
-    | "priority"
-    | "plannedStartAt"
-    | "estimatedMinutes"
-    | "estimateSource"
-    | "isDeleted"
-  >
-> & { assigneeDeveloperProfileIds?: string[] };

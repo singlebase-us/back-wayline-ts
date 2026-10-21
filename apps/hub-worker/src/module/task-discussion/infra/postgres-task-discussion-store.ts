@@ -58,6 +58,14 @@ export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
     lock: boolean,
   ): Promise<TaskNodeContext | null> {
     return await this.database.withDatabase(async (database) => {
+      if (lock) {
+        // Match publication's aggregate-before-node lock ordering.
+        await database
+          .select({ id: deliveryRequests.id })
+          .from(deliveryRequests)
+          .where(eq(deliveryRequests.id, deliveryRequestId))
+          .for("update");
+      }
       const query = database
         .select({
           taskNodeId: taskNodes.id,

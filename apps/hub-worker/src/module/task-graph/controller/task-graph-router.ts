@@ -4,7 +4,7 @@ import { jsonResponse, successBody, successSchema } from "@wayline/platform/http
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import { graphDocumentSchema, graphPathSchema } from "../app/dto";
 import { taskGraphErrors } from "../domain/error";
-import type { GraphMutationService } from "../service/graph-mutation-service";
+import type { TaskGraphService } from "../service/task-graph-service";
 
 const graphSuccess = successSchema("TaskGraphSuccess", graphDocumentSchema);
 const commonErrors = {
@@ -15,7 +15,7 @@ const commonErrors = {
   409: jsonResponse("资源冲突", errorResponseSchema),
 } as const;
 
-export function createTaskGraphRouter(service: GraphMutationService): OpenAPIHono {
+export function createTaskGraphRouter(service: TaskGraphService): OpenAPIHono {
   const router = new OpenAPIHono({
     defaultHook(result) {
       if (!result.success) throw taskGraphErrors.invalidInput;

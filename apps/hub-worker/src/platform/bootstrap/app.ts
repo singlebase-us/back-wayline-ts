@@ -1,3 +1,7 @@
+import { createAgentWorkflowRouter } from "../../module/delivery-request/controller/agent-workflow-router";
+import { ActorType } from "@wayline/common/identity";
+import { WorkflowService } from "../../module/delivery-request/service/workflow-service";
+import { createWorkflowRouter } from "../../module/delivery-request/controller/workflow-router";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { OssClient, type OssTransport } from "@wayline/common/oss-client";
 import { createHealthRouter, type ReadinessProbe } from "@wayline/platform/health";
@@ -17,7 +21,7 @@ import { createOrganizationRouter } from "../../module/organization/controller/o
 import { OrganizationService } from "../../module/organization/service/organization-service";
 import { createAdminTaskGraphRouter } from "../../module/task-graph/controller/admin-task-graph-router";
 import { createTaskGraphRouter } from "../../module/task-graph/controller/task-graph-router";
-import { GraphMutationService } from "../../module/task-graph/service/graph-mutation-service";
+import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
@@ -28,10 +32,12 @@ export interface HubBindings {
   HUB_DATABASE: Hyperdrive;
   HUB_OSS_SERVICE: OssTransport;
   HUB_OSS_API_KEY: string;
+  HUB_AGENT_API_KEY?: string;
 }
 
 interface HubInfrastructureDependencies {
   readiness: ReadinessProbe;
+  agentApiKey?: string | undefined;
   transaction: HubTransaction;
   avatarStorage: AvatarStorage;
 }
@@ -40,12 +46,14 @@ export interface HubServices {
   organizations: OrganizationService;
   developerProfiles: DeveloperProfileService;
   deliveryRequests: DeliveryRequestService;
-  graphMutations: GraphMutationService;
+  taskGraphs: TaskGraphService;
+  workflow: WorkflowService;
   taskDiscussions: TaskDiscussionService;
 }
 
 interface HubServiceDependencies {
   readiness: ReadinessProbe;
+  agentApiKey?: string | undefined;
   services: HubServices;
 }
 
@@ -65,7 +73,8 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
             dependencies.avatarStorage,
           ),
           deliveryRequests: new DeliveryRequestService(dependencies.transaction),
-          graphMutations: new GraphMutationService(dependencies.transaction),
+          workflow: new WorkflowService(dependencies.transaction),
+          taskGraphs: new TaskGraphService(dependencies.transaction),
           taskDiscussions: new TaskDiscussionService(dependencies.transaction),
         };
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
@@ -75,8 +84,11 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createAdminDeveloperProfileRouter(services.developerProfiles));
   app.route("/", createDeliveryRequestRouter(services.deliveryRequests));
   app.route("/", createAdminDeliveryRequestRouter(services.deliveryRequests));
-  app.route("/", createTaskGraphRouter(services.graphMutations));
-  app.route("/", createAdminTaskGraphRouter(services.graphMutations));
+  app.route("/", createAgentWorkflowRouter(services.workflow, dependencies.agentApiKey));
+  app.route("/", createWorkflowRouter(services.workflow, ActorType.HubUser));
+  app.route("/", createWorkflowRouter(services.workflow, ActorType.AdminUser));
+  app.route("/", createTaskGraphRouter(services.taskGraphs));
+  app.route("/", createAdminTaskGraphRouter(services.taskGraphs));
   app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
   return app;
 }
@@ -88,12 +100,15 @@ export async function fetchHubWorker(
   env: HubBindings,
   executionContext: ExecutionContext,
 ): Promise<Response> {
-  const key = [env.HUB_DATABASE.connectionString, env.HUB_OSS_API_KEY].join("\0");
+  const key = [env.HUB_DATABASE.connectionString, env.HUB_OSS_API_KEY, env.HUB_AGENT_API_KEY].join(
+    "\0",
+  );
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.HUB_DATABASE.connectionString);
     cached = {
       key,
       app: createHubApp({
+        agentApiKey: env.HUB_AGENT_API_KEY,
         readiness: new PostgresReadinessProbe(database),
         transaction: new PostgresHubTransaction(database),
         avatarStorage: new OssAvatarStorage(

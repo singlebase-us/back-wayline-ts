@@ -35,6 +35,11 @@ export function createHubOpenApiDocument() {
     scheme: "bearer",
     bearerFormat: "JWT",
   });
+  app.openAPIRegistry.registerComponent("securitySchemes", "InternalApiKey", {
+    type: "apiKey",
+    in: "header",
+    name: "X-Internal-API-Key",
+  });
   return app.getOpenAPI31Document({
     openapi: "3.1.0",
     info: {

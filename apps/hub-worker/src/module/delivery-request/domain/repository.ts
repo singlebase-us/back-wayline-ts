@@ -1,5 +1,5 @@
 import type { PageCursor } from "@wayline/common/pagination";
-import type { DeliveryRequest, DeliveryRequestRevision, TaskGroup } from "./delivery-request";
+import type { DeliveryRequest, TaskGroup } from "./delivery-request";
 
 export interface DeliveryRequestListQuery {
   limit: number;
@@ -14,11 +14,6 @@ export interface DeliveryRequestListQuery {
 export interface DeliveryRequestReadModel {
   request: DeliveryRequest;
   organizationName: string;
-}
-
-export interface RevisionListQuery {
-  limit: number;
-  beforeRevisionNumber?: number;
 }
 
 export interface DeliveryRequestRepository {
@@ -36,7 +31,7 @@ export interface DeliveryRequestRepository {
   ): Promise<void>;
   softDeleteGroup(id: string, updatedAt: Date): Promise<TaskGroup | null>;
 
-  createDeliveryRequest(request: DeliveryRequest, revision: DeliveryRequestRevision): Promise<void>;
+  createDeliveryRequest(request: DeliveryRequest): Promise<void>;
   findDeliveryRequest(id: string, includeDeleted?: boolean): Promise<DeliveryRequest | null>;
   lockDeliveryRequest(id: string): Promise<DeliveryRequest | null>;
   listDeliveryRequests(query: DeliveryRequestListQuery): Promise<DeliveryRequestReadModel[]>;
@@ -50,18 +45,4 @@ export interface DeliveryRequestRepository {
     status: DeliveryRequest["status"],
     updatedAt: Date,
   ): Promise<DeliveryRequest | null>;
-  appendRevision(
-    id: string,
-    revision: DeliveryRequestRevision,
-    snapshot: Pick<DeliveryRequest, "title" | "description" | "currentRevisionNumber">,
-    updatedAt: Date,
-  ): Promise<DeliveryRequest | null>;
-  listRevisions(
-    deliveryRequestId: string,
-    query: RevisionListQuery,
-  ): Promise<DeliveryRequestRevision[]>;
-  findRevision(
-    deliveryRequestId: string,
-    revisionNumber: number,
-  ): Promise<DeliveryRequestRevision | null>;
 }

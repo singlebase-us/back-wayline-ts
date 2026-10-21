@@ -8,6 +8,7 @@ import { PostgresHubTransaction } from "./platform/database/postgres-hub-transac
 
 const database = new PostgresClient(requiredEnvironment("HUB_DATABASE_URL"));
 const app = createHubApp({
+  agentApiKey: process.env.HUB_AGENT_API_KEY,
   readiness: new PostgresReadinessProbe(database),
   transaction: new PostgresHubTransaction(database),
   avatarStorage: new OssAvatarStorage(

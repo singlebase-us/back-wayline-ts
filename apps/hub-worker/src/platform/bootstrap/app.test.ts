@@ -8,7 +8,8 @@ import type { DeliveryRequestService } from "../../module/delivery-request/servi
 import type { Organization } from "../../module/organization/domain/organization";
 import { organizationErrors } from "../../module/organization/domain/error";
 import type { OrganizationService } from "../../module/organization/service/organization-service";
-import type { GraphMutationService } from "../../module/task-graph/service/graph-mutation-service";
+import type { WorkflowService } from "../../module/delivery-request/service/workflow-service";
+import type { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import type { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import { createHubApp, type HubServices } from "./app";
 
@@ -146,7 +147,8 @@ function fixture(readiness: { check(): Promise<void> } = { check: async () => un
     organizations: mockPort<OrganizationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
     deliveryRequests: mockPort<DeliveryRequestService>(),
-    graphMutations: mockPort<GraphMutationService>(),
+    workflow: mockPort<WorkflowService>(),
+    taskGraphs: mockPort<TaskGraphService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
   };
   return { services, app: createHubApp({ readiness, services }) };

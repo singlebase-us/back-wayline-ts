@@ -1,0 +1,251 @@
+/* eslint-disable @typescript-eslint/unbound-method -- service methods are Vitest mocks */
+import { describe, it, expect, vi } from "vitest";
+import { mockPort } from "@wayline/testing";
+import { ActorType } from "@wayline/common/identity";
+import { createHubApp, type HubServices } from "../../../platform/bootstrap/app";
+import type { DeliveryRequestService } from "../service/delivery-request-service";
+import { WorkflowService } from "../service/workflow-service";
+import type { TaskGraphService } from "../../task-graph/service/task-graph-service";
+import type { TaskDiscussionService } from "../../task-discussion/service/task-discussion-service";
+import type { OrganizationService } from "../../organization/service/organization-service";
+import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
+import { createHubOpenApiDocument } from "../../../openapi";
+const id = "10000000-0000-4000-8000-000000000001";
+const versionId = "20000000-0000-4000-8000-000000000001";
+function fixture() {
+  const services: HubServices = {
+    workflow: mockPort<WorkflowService>(),
+    deliveryRequests: mockPort<DeliveryRequestService>(),
+    taskGraphs: mockPort<TaskGraphService>(),
+    taskDiscussions: mockPort<TaskDiscussionService>(),
+    organizations: mockPort<OrganizationService>(),
+    developerProfiles: mockPort<DeveloperProfileService>(),
+  };
+  return {
+    services,
+    app: createHubApp({
+      readiness: { check: async () => undefined },
+      services,
+      agentApiKey: "test-secret",
+    }),
+  };
+}
+const payload = {
+  schema_version: "delivery-request-version/v1" as const,
+  request: { title: "Draft", description: "" },
+  graph: { nodes: [], edges: [] },
+};
+function body(
+  value: unknown,
+  headers: Record<string, string> = { "X-User-ID": id },
+  method = "POST",
+) {
+  return {
+    method,
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(value),
+  };
+}
+describe("workflow HTTP contracts", () => {
+  it("does not expose direct user editing routes", async () => {
+    const { app, services } = fixture();
+    for (const [method, suffix] of [
+      ["POST", "edit-lease"],
+      ["PUT", "edit-lease"],
+      ["DELETE", "edit-lease"],
+      ["POST", "versions"],
+      ["POST", `versions/${versionId}/restore`],
+    ]) {
+      expect(
+        (
+          await app.request(
+            `/api/v1/delivery-requests/${id}/${suffix}`,
+            body({}, { "X-User-ID": id }, method),
+          )
+        ).status,
+      ).toBe(404);
+    }
+    expect(services.workflow.save).not.toHaveBeenCalled();
+    expect(
+      (
+        await app.request(
+          `/api/v1/delivery-requests/${id}/changes/${versionId}/commands`,
+          body({
+            action: "replace_candidate",
+            candidate_version_id: versionId,
+            expected_lock_version: 0,
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(services.workflow.command).not.toHaveBeenCalled();
+    const paths = createHubOpenApiDocument().paths!;
+    expect(paths["/api/v1/delivery-requests/{id}/versions"]?.post).toBeUndefined();
+    expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]).toBeUndefined();
+  });
+  it("rejects user editing at the service boundary before accessing storage", async () => {
+    const run = vi.fn();
+    const service = new WorkflowService({ run });
+    const user = { type: ActorType.HubUser, id };
+    const input = {
+      payload,
+      lease_token: id,
+      expected_current_version_id: versionId,
+      is_autosaved: false,
+    };
+    for (const operation of [
+      () => service.acquireLease(user, id),
+      () => service.renewLease(user, id, id),
+      () => service.releaseLease(user, id, id),
+      () => service.save(user, id, input, "test"),
+      () => service.restore(user, id, versionId, input, "test"),
+      () =>
+        service.command(
+          user,
+          id,
+          id,
+          {
+            action: "replace_candidate",
+            expected_lock_version: 0,
+            candidate_version_id: versionId,
+          },
+          "test",
+        ),
+    ])
+      await expect(operation()).rejects.toMatchObject({ status: 403 });
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("maps admin save requests to the service with a trusted identity", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.workflow.save).mockResolvedValue({
+      id: versionId,
+      deliveryRequestId: id,
+      versionPayload: payload,
+      contentHash: "00".repeat(32),
+      name: null,
+      description: null,
+      isAutosaved: false,
+      sourceAgentAnalysisId: null,
+      createdByType: "admin",
+      createdById: id,
+      createdAt: new Date(),
+    });
+    for (const type of [ActorType.AdminUser]) {
+      const response = await app.request(
+        `/api/v1/${type === ActorType.AdminUser ? "admin/" : ""}delivery-requests/${id}/versions`,
+        body(
+          { payload, expected_current_version_id: versionId, lease_token: id },
+          { [type === ActorType.AdminUser ? "X-Admin-ID" : "X-User-ID"]: id },
+        ),
+      );
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({
+        data: { id: versionId, delivery_request_id: id, version_payload: payload },
+      });
+      expect(services.workflow.save).toHaveBeenLastCalledWith(
+        { type, id },
+        id,
+        expect.objectContaining({ payload, is_autosaved: false }),
+        expect.any(String),
+      );
+    }
+  });
+  it("rejects spoofed approvals, unknown contract fields and execution scope changes", async () => {
+    const { app, services } = fixture();
+    expect(
+      (
+        await app.request(
+          `/api/v1/admin/delivery-requests/${id}/changes/${versionId}/commands`,
+          body({ action: "confirm", candidate_version_id: versionId, expected_lock_version: 0 }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          `/api/v1/admin/delivery-requests/${id}/versions`,
+          body(
+            {
+              payload,
+              expected_current_version_id: versionId,
+              lease_token: id,
+              source_agent_analysis_id: id,
+            },
+            { "X-Admin-ID": id },
+          ),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(
+          `/api/v1/admin/delivery-requests/${id}/task-nodes/n_TASK001/execution`,
+          body({ estimated_minutes: 10 }, { "X-Admin-ID": id }, "PATCH"),
+        )
+      ).status,
+    ).toBe(400);
+    expect(services.workflow.command).not.toHaveBeenCalled();
+  });
+  it("protects Agent endpoints with a separate secret and derives the Agent identity server-side", async () => {
+    const { app, services } = fixture();
+    const input = {
+      payload,
+      expected_current_version_id: versionId,
+      lease_token: id,
+      source_agent_analysis_id: id,
+    };
+    const endpoint = `/internal/v1/delivery-requests/${id}/versions`;
+    expect((await app.request(endpoint, body(input))).status).toBe(401);
+    expect(
+      (await app.request(endpoint, body(input, { "X-Internal-API-Key": "wrong" }))).status,
+    ).toBe(401);
+    vi.mocked(services.workflow.save).mockResolvedValue({
+      id: versionId,
+      deliveryRequestId: id,
+      versionPayload: payload,
+      contentHash: "00".repeat(32),
+      name: null,
+      description: null,
+      isAutosaved: false,
+      sourceAgentAnalysisId: id,
+      createdByType: "agent",
+      createdById: id,
+      createdAt: new Date(),
+    });
+    expect(
+      (
+        await app.request(
+          endpoint,
+          body(input, { "X-Internal-API-Key": "test-secret", "X-Admin-ID": id }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(services.workflow.save).toHaveBeenLastCalledWith(
+      { type: "agent", id: "00000000-0000-4000-8000-000000000001" },
+      id,
+      expect.anything(),
+      expect.any(String),
+    );
+  });
+  it("rejects unauthenticated workflow reads before entering a transaction", async () => {
+    const { services } = fixture();
+    const run = vi.fn();
+    services.workflow = new WorkflowService({ run });
+    const app = createHubApp({ services, readiness: { check: async () => undefined } });
+    expect((await app.request(`/api/v1/delivery-requests/${id}/workspace`)).status).toBe(401);
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("removes all legacy write routes and exposes versioned workflow in OpenAPI", async () => {
+    const { app } = fixture();
+    for (const suffix of ["revisions", "task-graph/mutations", "task-graph/draft"]) {
+      expect(
+        (await app.request(`/api/v1/admin/delivery-requests/${id}/${suffix}`, body({}))).status,
+      ).toBe(404);
+    }
+    const document = createHubOpenApiDocument();
+    expect(document.paths).toHaveProperty("/api/v1/delivery-requests/{id}/versions");
+    expect(
+      Object.keys(document.paths ?? {}).some((path) => /revisions|mutations|draft/.test(path)),
+    ).toBe(false);
+  });
+});

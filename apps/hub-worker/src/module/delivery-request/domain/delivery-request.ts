@@ -12,15 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { organizations } from "../../organization/domain/organization";
 
-export const deliveryRequestStatuses = [
-  "pending_analysis",
-  "agent_analyzing",
-  "analysis_failed",
-  "needs_revision",
-  "confirming",
-  "developing",
-  "completed",
-] as const;
+export const deliveryRequestStatuses = ["planning", "developing", "completed"] as const;
 
 export type DeliveryRequestStatus = (typeof deliveryRequestStatuses)[number];
 
@@ -62,8 +54,9 @@ export const deliveryRequests = hubSchema.table(
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description").notNull().default(""),
     status: varchar("status", { length: 32 }).$type<DeliveryRequestStatus>().notNull(),
-    currentRevisionNumber: integer("current_revision_number").notNull().default(1),
-    graphRevision: integer("graph_revision").notNull().default(0),
+    currentVersionId: uuid("current_version_id").notNull(),
+    publishedVersionId: uuid("published_version_id").notNull(),
+    lockVersion: integer("lock_version").notNull().default(0),
     userId: uuid("user_id").notNull(),
     isDeleted: boolean("is_deleted").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
@@ -87,30 +80,5 @@ export const deliveryRequests = hubSchema.table(
   ],
 );
 
-export const deliveryRequestRevisions = hubSchema.table(
-  "delivery_request_revisions",
-  {
-    id: uuid("id").primaryKey(),
-    deliveryRequestId: uuid("delivery_request_id")
-      .notNull()
-      .references(() => deliveryRequests.id, { onDelete: "restrict" }),
-    revisionNumber: integer("revision_number").notNull(),
-    title: varchar("title", { length: 255 }).notNull(),
-    description: text("description").notNull(),
-    changeSummary: varchar("change_summary", { length: 1000 }),
-    userId: uuid("user_id").notNull(),
-    isDeleted: boolean("is_deleted").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("delivery_request_revisions_number_unique").on(
-      table.deliveryRequestId,
-      table.revisionNumber,
-    ),
-  ],
-);
-
 export type TaskGroup = typeof taskGroups.$inferSelect;
 export type DeliveryRequest = typeof deliveryRequests.$inferSelect;
-export type DeliveryRequestRevision = typeof deliveryRequestRevisions.$inferSelect;

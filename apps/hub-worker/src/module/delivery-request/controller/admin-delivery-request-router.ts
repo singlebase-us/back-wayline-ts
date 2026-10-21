@@ -12,11 +12,8 @@ import { actorFromRequest, errorResponseSchema } from "../../shared/controller/h
 import {
   adminDeliveryRequestListItemSchema,
   deliveryRequestPathSchema,
-  deliveryRequestRevisionPathSchema,
-  deliveryRequestRevisionSchema,
   deliveryRequestSchema,
   listAdminDeliveryRequestsQuerySchema,
-  listRevisionsQuerySchema,
   updateDeliveryRequestStatusSchema,
 } from "../app/dto";
 import { deliveryRequestErrors as taskErrors } from "../domain/error";
@@ -24,7 +21,6 @@ import type { DeliveryRequestService } from "../service/delivery-request-service
 import {
   presentAdminDeliveryRequestListItem,
   presentDeliveryRequest,
-  presentRevision,
 } from "./delivery-request-http";
 
 const deliverySuccess = successSchema("AdminDeliveryRequestSuccess", deliveryRequestSchema);
@@ -32,20 +28,12 @@ const deliveryPageSuccess = pageSchema(
   "AdminDeliveryRequestPageSuccess",
   adminDeliveryRequestListItemSchema,
 );
-const revisionSuccess = successSchema(
-  "AdminDeliveryRequestRevisionSuccess",
-  deliveryRequestRevisionSchema,
-);
-const revisionPageSuccess = pageSchema(
-  "AdminDeliveryRequestRevisionPageSuccess",
-  deliveryRequestRevisionSchema,
-);
 const commonErrors = {
   400: jsonResponse("请求或任务图不合法", errorResponseSchema),
   401: jsonResponse("未认证", errorResponseSchema),
   403: jsonResponse("身份类型无权访问", errorResponseSchema),
   404: jsonResponse("资源不存在", errorResponseSchema),
-  409: jsonResponse("资源、revision 或幂等键冲突", errorResponseSchema),
+  409: jsonResponse("资源状态或 lock_version 冲突", errorResponseSchema),
 } as const;
 
 export function createAdminDeliveryRequestRouter(service: DeliveryRequestService): OpenAPIHono {
@@ -93,47 +81,6 @@ export function createAdminDeliveryRequestRouter(service: DeliveryRequestService
         c.req.valid("param").id,
       );
       return c.json(successBody(presentDeliveryRequest(request)), 200);
-    },
-  );
-
-  router.openapi(
-    createRoute({
-      method: "get",
-      path: "/api/v1/admin/delivery-requests/{id}/revisions",
-      summary: "后台列出交付需求修订",
-      tags: ["后台任务系统"],
-      security: [{ BearerAuth: [] }],
-      request: { params: deliveryRequestPathSchema, query: listRevisionsQuerySchema },
-      responses: { 200: jsonResponse("修订列表", revisionPageSuccess), ...commonErrors },
-    }),
-    async (c) => {
-      const page = await service.listRevisions(
-        actorFromRequest(c.req.raw, ActorType.AdminUser),
-        c.req.valid("param").id,
-        c.req.valid("query"),
-      );
-      return c.json(pageBody(page.items.map(presentRevision), page.nextCursor), 200);
-    },
-  );
-
-  router.openapi(
-    createRoute({
-      method: "get",
-      path: "/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}",
-      summary: "后台获取指定交付需求修订",
-      tags: ["后台任务系统"],
-      security: [{ BearerAuth: [] }],
-      request: { params: deliveryRequestRevisionPathSchema },
-      responses: { 200: jsonResponse("修订详情", revisionSuccess), ...commonErrors },
-    }),
-    async (c) => {
-      const params = c.req.valid("param");
-      const revision = await service.getRevision(
-        actorFromRequest(c.req.raw, ActorType.AdminUser),
-        params.id,
-        params.revisionNumber,
-      );
-      return c.json(successBody(presentRevision(revision)), 200);
     },
   );
 

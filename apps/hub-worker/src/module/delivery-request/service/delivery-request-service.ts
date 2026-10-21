@@ -6,20 +6,15 @@ import type { DeliveryRequestTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
   CreateDeliveryRequestRequest,
-  CreateDeliveryRequestRevisionRequest,
   CreateTaskGroupRequest,
   ListDeliveryRequestsRequest,
-  ListRevisionsRequest,
   MoveDeliveryRequestRequest,
   UpdateDeliveryRequestStatusRequest,
   UpdateTaskGroupRequest,
 } from "../app/dto";
 import { deliveryRequestErrors as taskErrors } from "../domain/error";
-import type {
-  DeliveryRequest,
-  DeliveryRequestRevision,
-  TaskGroup,
-} from "../domain/delivery-request";
+import type { DeliveryRequest, TaskGroup } from "../domain/delivery-request";
+import { canonicalPayload, payloadHash } from "../domain/version-payload";
 import type { DeliveryRequestReadModel } from "../domain/repository";
 
 export class DeliveryRequestService {
@@ -167,47 +162,68 @@ export class DeliveryRequestService {
   ): Promise<DeliveryRequest> {
     const user = requireActor(actor, ActorType.HubUser);
     requireUuid(organizationId);
-    return await this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
-      await requireMembership(organizationAccess, organizationId, user.id);
-      const group = request.task_group_id
-        ? await deliveryRequests.lockGroup(request.task_group_id)
-        : await deliveryRequests.lockDefaultGroup(organizationId);
-      if (!group || group.organizationId !== organizationId) throw taskErrors.notFound;
-      const now = this.now();
-      const deliveryRequest: DeliveryRequest = {
-        id: crypto.randomUUID(),
-        organizationId,
-        taskGroupId: group.id,
-        title: request.title,
-        description: request.description,
-        status: "pending_analysis",
-        currentRevisionNumber: 1,
-        graphRevision: 0,
-        userId: user.id,
-        isDeleted: false,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const revision = buildRevision(deliveryRequest, 1, user.id, null, now);
-      await deliveryRequests.createDeliveryRequest(deliveryRequest, revision);
-      await audits.append(
-        auditEvent(
-          user,
-          "delivery_request.created",
-          "delivery_request",
-          deliveryRequest.id,
+    return await this.transaction.run(
+      async ({ organizationAccess, deliveryRequests, workflow, audits }) => {
+        await requireMembership(organizationAccess, organizationId, user.id);
+        const group = request.task_group_id
+          ? await deliveryRequests.lockGroup(request.task_group_id)
+          : await deliveryRequests.lockDefaultGroup(organizationId);
+        if (!group || group.organizationId !== organizationId) throw taskErrors.notFound;
+        const now = this.now();
+        const versionId = crypto.randomUUID();
+        const deliveryRequest: DeliveryRequest = {
+          id: crypto.randomUUID(),
           organizationId,
-          requestId,
-          {
-            title: { to: deliveryRequest.title },
-            status: { to: deliveryRequest.status },
-            revision_number: { to: 1 },
-          },
-          now,
-        ),
-      );
-      return deliveryRequest;
-    });
+          taskGroupId: group.id,
+          title: request.title,
+          description: request.description,
+          status: "planning",
+          currentVersionId: versionId,
+          publishedVersionId: versionId,
+          lockVersion: 0,
+          userId: user.id,
+          isDeleted: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const payload = canonicalPayload({
+          schema_version: "delivery-request-version/v1",
+          request: { title: request.title, description: request.description },
+          graph: { nodes: [], edges: [] },
+        });
+        await deliveryRequests.createDeliveryRequest(deliveryRequest);
+        await workflow.insertVersion({
+          id: versionId,
+          deliveryRequestId: deliveryRequest.id,
+          versionPayload: payload,
+          contentHash: await payloadHash(payload),
+          name: null,
+          description: null,
+          isAutosaved: false,
+          sourceAgentAnalysisId: null,
+          createdByType: user.type,
+          createdById: user.id,
+          createdAt: now,
+        });
+        await audits.append(
+          auditEvent(
+            user,
+            "delivery_request.created",
+            "delivery_request",
+            deliveryRequest.id,
+            organizationId,
+            requestId,
+            {
+              title: { to: deliveryRequest.title },
+              status: { to: deliveryRequest.status },
+              version_id: { to: versionId },
+            },
+            now,
+          ),
+        );
+        return deliveryRequest;
+      },
+    );
   }
 
   async listDeliveryRequests(
@@ -295,94 +311,6 @@ export class DeliveryRequestService {
     });
   }
 
-  async appendRevision(
-    actor: ActorContext | null,
-    id: string,
-    input: CreateDeliveryRequestRevisionRequest,
-    requestId: string,
-  ): Promise<DeliveryRequest> {
-    const user = requireActor(actor, ActorType.HubUser);
-    requireUuid(id);
-    return await this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
-      const request = await deliveryRequests.lockDeliveryRequest(id);
-      if (!request) throw taskErrors.notFound;
-      await requireMembership(organizationAccess, request.organizationId, user.id);
-      if (request.currentRevisionNumber !== input.base_revision_number) throw taskErrors.conflict;
-      const now = this.now();
-      const nextNumber = request.currentRevisionNumber + 1;
-      const revision: DeliveryRequestRevision = {
-        id: crypto.randomUUID(),
-        deliveryRequestId: id,
-        revisionNumber: nextNumber,
-        title: input.title,
-        description: input.description,
-        changeSummary: input.change_summary ?? null,
-        userId: user.id,
-        isDeleted: false,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const updated = await deliveryRequests.appendRevision(
-        id,
-        revision,
-        { title: input.title, description: input.description, currentRevisionNumber: nextNumber },
-        now,
-      );
-      if (!updated) throw taskErrors.notFound;
-      await audits.append(
-        auditEvent(
-          user,
-          "delivery_request.revised",
-          "delivery_request_revision",
-          revision.id,
-          request.organizationId,
-          requestId,
-          {
-            delivery_request_id: id,
-            revision_number: { from: request.currentRevisionNumber, to: nextNumber },
-          },
-          now,
-        ),
-      );
-      return updated;
-    });
-  }
-
-  async listRevisions(
-    actor: ActorContext | null,
-    id: string,
-    input: ListRevisionsRequest,
-  ): Promise<Page<DeliveryRequestRevision>> {
-    const request = await this.getDeliveryRequest(actor, id);
-    const beforeRevisionNumber = decodeRevisionCursor(input.cursor);
-    return await this.transaction.run(async ({ deliveryRequests }) => {
-      const rows = await deliveryRequests.listRevisions(request.id, {
-        limit: input.limit + 1,
-        ...(beforeRevisionNumber ? { beforeRevisionNumber } : {}),
-      });
-      const hasNext = rows.length > input.limit;
-      const items = hasNext ? rows.slice(0, input.limit) : rows;
-      const last = items.at(-1);
-      return {
-        items,
-        nextCursor: hasNext && last ? encodeRevisionCursor(last.revisionNumber) : null,
-      };
-    });
-  }
-
-  async getRevision(
-    actor: ActorContext | null,
-    id: string,
-    revisionNumber: number,
-  ): Promise<DeliveryRequestRevision> {
-    const request = await this.getDeliveryRequest(actor, id);
-    return await this.transaction.run(async ({ deliveryRequests }) => {
-      const revision = await deliveryRequests.findRevision(request.id, revisionNumber);
-      if (!revision) throw taskErrors.notFound;
-      return revision;
-    });
-  }
-
   async updateStatus(
     actor: ActorContext | null,
     id: string,
@@ -395,7 +323,11 @@ export class DeliveryRequestService {
       const request = await deliveryRequests.lockDeliveryRequest(id);
       if (!request) throw taskErrors.notFound;
       await requireOrganization(organizationAccess, request.organizationId);
+      if (request.lockVersion !== input.expected_lock_version) throw taskErrors.conflict;
       if (request.status === input.status) return request;
+      // Planning is exited only by publishing an approved version.
+      if (request.status !== "developing" || input.status !== "completed")
+        throw taskErrors.conflict;
       const now = this.now();
       const updated = await deliveryRequests.updateDeliveryRequestStatus(id, input.status, now);
       if (!updated) throw taskErrors.notFound;
@@ -446,56 +378,6 @@ function requireActor(actor: ActorContext | null, type: ActorType): ActorContext
 
 function requireUuid(value: string): void {
   if (!isUuid(value)) throw taskErrors.invalidInput;
-}
-
-function buildRevision(
-  request: DeliveryRequest,
-  revisionNumber: number,
-  userId: string,
-  changeSummary: string | null,
-  now: Date,
-): DeliveryRequestRevision {
-  return {
-    id: crypto.randomUUID(),
-    deliveryRequestId: request.id,
-    revisionNumber,
-    title: request.title,
-    description: request.description,
-    changeSummary,
-    userId,
-    isDeleted: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function encodeRevisionCursor(revisionNumber: number): string {
-  return btoa(JSON.stringify({ before_revision_number: revisionNumber }))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/u, "");
-}
-
-function decodeRevisionCursor(cursor: string | undefined): number | undefined {
-  if (cursor === undefined) return undefined;
-  try {
-    const base64 = cursor.replaceAll("-", "+").replaceAll("_", "/");
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-    const value: unknown = JSON.parse(atob(padded));
-    if (
-      !value ||
-      typeof value !== "object" ||
-      !("before_revision_number" in value) ||
-      !Number.isSafeInteger(value.before_revision_number) ||
-      Number(value.before_revision_number) <= 0
-    ) {
-      throw taskErrors.invalidInput;
-    }
-    return Number(value.before_revision_number);
-  } catch (error) {
-    if (error === taskErrors.invalidInput) throw error;
-    throw taskErrors.invalidInput;
-  }
 }
 
 function auditEvent(
