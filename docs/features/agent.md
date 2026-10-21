@@ -1,161 +1,96 @@
-# Agent 需求分析与任务计划确认
+# Agent 需求分析与交付版本审批
 
-本文描述用户、Agent 和管理员如何共同把一项需求转化为正式 Task Graph。
+> 工作流详细设计：[N8N-like Delivery Request 版本与审批工作流](../sdd/sdd-n8n-like-workflow.md)
+>
+> AI 数据基础设施：[Agent 与 AI 数据基础设施](../sdd/sdd-agent.md)
 
-核心原则是：
+用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。工作区采用单编辑租约，每次保存产生不可变完整 Version；正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
 
-> Agent 提高需求分析效率，管理员保证计划可以执行，用户负责确认最终交付内容。只有经过必要确认的计划才能进入开发。
+## 1. 核心流程
 
-## 1. 参与者与职责
+```text
+单一共享工作区
+→ 自动保存不可变 Version
+→ 选择一个 Version 创建 Change
+→ User 和 Admin 确认同一个 Version
+→ 发布为正式 Delivery Request 和 Task Graph
+```
+
+系统没有 Branch、Merge、Rebase、需求 Revision、图 Revision、Graph Mutation 或 User/Admin 私有草稿。
+
+## 2. 参与者
 
 ### Hub User
 
-- 描述需求并与 Agent 持续讨论；
-- 查看 Agent 或管理员提交的任务计划；
-- 对计划执行批准或拒绝；
-- 不能直接编辑任务节点、依赖关系和管理员草稿。
+- 通过对话或编辑器澄清需求；
+- 在取得编辑租约后编辑共享工作区；
+- 查看候选 Version 与正式 Version 的 Diff；
+- 确认候选 Version 或要求修改。
 
 ### Agent
 
-- 根据用户输入分析和澄清需求；
-- 在信息不足时继续提问；
-- 在需求足够完整时生成候选任务计划；
-- 不负责决定计划是否进入开发。
+- 根据对话生成候选 `delivery-request-version/v1`；
+- 通过 Hub 接口保存不可变 Version；
+- 不代表 User 或 Admin 确认；
+- 不建立独立分支。
 
 ### Admin
 
-- 审核用户已经认可的 Agent 计划；
-- 在仅管理员可见的草稿中调整任务图；
-- 决定直接采用原计划，或者把修改后的计划重新提交给用户确认。
+- 在取得编辑租约后编辑共享工作区；
+- 确认候选 Version 或要求修改；
+- 直接维护负责人、排期、任务执行状态和内部优先级。
 
-## 2. 业务流程
+## 3. Current 与 Published
 
-```text
-user_agent_discussing
-    │ 用户认可 Agent 计划
-    ▼
-admin_confirming
-    ├─ 未修改用户可见内容 → developing
-    └─ 修改了用户可见内容 → user_admin_discussing
-                                  ├─ 用户批准 → developing
-                                  └─ 用户拒绝 → admin_revisioning
-                                                      │
-                                                      └─ 提交新版本
-                                                            ↓
-                                                  user_admin_discussing
-```
-
-### 2.1 用户与 Agent 讨论
-
-用户提交需求后，Delivery Request 进入 `user_agent_discussing`。
-
-用户可以不断补充信息，Agent 也可以持续提问或重新生成计划。在用户主动表示满意之前，Delivery Request 始终保持该状态。Agent 单次分析成功、失败或重试不会改变业务状态。
-
-用户认可当前 Agent 计划并提交管理员审核后，当前计划版本被冻结，Delivery Request 进入 `admin_confirming`。
-
-### 2.2 管理员确认
-
-管理员审核用户已经认可的计划，并可以创建一份仅管理员可见的草稿。管理员编辑过程不对用户展示，用户仍然只能看到自己最后确认过的版本和“管理员审核中”的状态。
-
-管理员完成审核后：
-
-- 如果没有改变用户可见的计划内容，可以直接进入 `developing`；
-- 如果改变了用户可见的计划内容，必须发布一个新版本，并进入 `user_admin_discussing`。
-
-是否发生变更应根据用户可见内容的最终差异判断，不能仅依赖管理员手动声明。内部负责人、内部备注等仅供管理使用的字段不属于用户确认范围。
-
-### 2.3 用户确认管理员版本
-
-在 `user_admin_discussing` 中，用户可以批准或拒绝管理员发布的计划，但不能直接修改任务图。
-
-- 批准后，该版本成为正式执行计划，Delivery Request 进入 `developing`；
-- 拒绝后，Delivery Request 进入 `admin_revisioning`，管理员根据用户意见继续修订。
-
-一旦进入 `admin_revisioning`，管理员下一次提交的版本必须重新进入 `user_admin_discussing`。即使管理员最终没有修改内容，也不能绕过用户确认直接进入开发。
-
-## 3. Delivery Request 状态
-
-| 状态                    | 含义                                    |
-| ----------------------- | --------------------------------------- |
-| `user_agent_discussing` | 用户与 Agent 正在澄清需求和迭代候选计划 |
-| `admin_confirming`      | 管理员正在审核用户认可的 Agent 计划     |
-| `user_admin_discussing` | 用户正在确认管理员发布的新计划版本      |
-| `admin_revisioning`     | 管理员正在根据用户拒绝意见修订计划      |
-| `developing`            | 已确认的计划正在执行                    |
-| `completed`             | 任务已经完成                            |
-
-Delivery Request 状态只表达业务协作阶段，不表达 AI 当前是否正在运行。
-
-## 4. Agent Analysis 状态
-
-每次用户消息触发一条独立的 `AgentAnalysis`。一次失败后的重试会创建新的分析记录，不会覆盖或重置旧记录。
+Delivery Request 保存两个版本指针：
 
 ```text
-pending → running → succeeded
-                  └→ failed
-
-pending/running → cancelled
+current_version_id     最新保存的工作区 Version
+published_version_id   当前正式生效的 Version
 ```
 
-| 状态        | 含义                   |
-| ----------- | ---------------------- |
-| `pending`   | 等待执行               |
-| `running`   | 正在执行               |
-| `succeeded` | 已产生有效回复或候选图 |
-| `failed`    | 本次分析失败           |
-| `cancelled` | 本次分析已取消         |
+两者可以不同。审批期间继续编辑只会产生新的 Current Version，不会改变正在审批的 Candidate Version。
 
-成功结果可以是：
+## 4. Version 内容
 
-- `message`：Agent 继续提问或只回复文字；
-- `graph_document`：产生完整候选图；
-- `graph_mutation`：产生基于已有图的变更建议。
+Version 是 Delivery Request 用户契约字段和 Task Graph 的完整快照，包括：
 
-Agent Analysis 的状态只描述一次 AI 执行。分析失败时，Delivery Request 仍然停留在当前业务状态，用户可以继续输入或重试。
+- 需求标题和描述；
+- 任务名称和描述；
+- 预计工时和估算来源；
+- 节点和依赖边。
 
-## 5. 数据边界
+Version 不包含负责人、排期、任务执行状态、内部优先级、评论或实际工时。发布 Version 时必须保留这些开发执行信息。
 
-系统分别保存以下数据：
+## 5. Change 审批
 
-- `agent_analysis`：AI 执行状态、输入、输出、候选图、错误和重试关系；
-- `delivery_request_discussion_messages`：用户实际看到的对话历史；
-- 计划版本与管理员私有草稿：Agent 计划、管理员修改以及各次提交版本；
-- Task Graph：进入 `developing` 后使用的正式执行图。
+Change 固定：
 
-AI Worker 拥有 Agent Analysis。Hub Worker 拥有讨论、计划确认和 Delivery Request 状态。Hub 在 Agent 成功后把 `output_text` 固化为讨论消息，并在产生候选图时建立对应的计划版本。
+- `baseline_version_id`：提交时的正式版本；
+- `candidate_version_id`：双方正在确认的不可变版本。
 
-讨论消息不能代替业务决策。用户认可、管理员提交、用户批准和用户拒绝都必须绑定具体的计划版本，并由领域服务执行状态迁移。
+状态机：
 
-## 6. 可见性与权限
+```text
+waiting_review
+├── 双方确认 → applied
+├── 要求修改 → changes_requested
+└── 发起方撤回 → withdrawn
 
-| 数据或操作            | Hub User           | Admin            |
-| --------------------- | ------------------ | ---------------- |
-| 用户与 Agent 的讨论   | 可见               | 可见             |
-| 用户认可的 Agent 计划 | 可见、可批准或拒绝 | 可见             |
-| 管理员编辑中的草稿    | 不可见             | 可见、可编辑     |
-| 管理员发布的计划      | 可见、可批准或拒绝 | 可见             |
-| 正式 Task Graph       | 可见               | 可见、可管理     |
-| 直接编辑候选任务图    | 不允许             | 允许编辑私有草稿 |
+changes_requested
+├── 提交新 Candidate → waiting_review
+└── 发起方撤回 → withdrawn
+```
 
-用户可见的计划内容包括任务名称、描述、依赖关系、交付范围、里程碑以及对用户承诺的工期和验收条件。内部负责人、成本、利润、内部风险备注、Prompt 和模型信息不对用户展示。
+更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内更新正式需求字段、任务节点、依赖边和 `published_version_id`。
 
-## 7. 关键业务规则
+## 6. 对话和 AI 执行历史
 
-1. 只有用户确认过的同一计划版本才能进入 `developing`；
-2. 用户不能直接修改任务图，只能继续讨论、批准或拒绝；
-3. 管理员草稿在发布前仅管理员可见；
-4. 管理员改变用户可见内容后必须重新获得用户确认；
-5. 用户拒绝管理员版本后，管理员不能直接把任务推进到 `developing`；
-6. Agent 的运行状态不能直接推进 Delivery Request 的业务状态；
-7. 计划变化必须产生新版本，已有批准不能自动继承到新版本。
+每个 Delivery Request 绑定一个 AI Conversation Session。AI Schema 保存：
 
-## 8. 方案优势
+- 完整用户可见消息历史；
+- 每条消息触发的 Agent Analysis；
+- 实际 Model Run；
+- 每次模型调用实际使用的上下文来源和内容 hash。
 
-- 用户不需要理解任务图编辑方式，只需清楚表达需求并确认结果；
-- Agent 可以快速完成需求澄清和初步拆解，降低管理员前期沟通成本；
-- 管理员可以安全地迭代私有草稿，不会向用户暴露半成品；
-- 未改变用户已确认内容时可以直接进入开发，避免无意义的重复确认；
-- 用户可见内容发生变化时必须重新确认，减少范围和交付争议；
-- 讨论、分析、计划版本和正式任务图相互隔离，历史过程可以追踪；
-- AI 状态与业务状态解耦，方便后续增加队列、重试、并行分析或更换模型；
-- 明确的状态机和权限边界便于实现前端页面、通知、审计与接口授权。
+Hub Schema 保存 Version、Change、双确认、正式投影和审计。AI 和 Hub 之间不建立跨 Schema 外键。

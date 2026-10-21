@@ -1,6 +1,6 @@
 # Task System 软件设计说明
 
-> 状态：MVP 已实现，Module 深化已完成
+> 状态：旧任务系统实现说明；版本与写入工作流已被 [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 取代
 >
 > 版本：0.1
 >

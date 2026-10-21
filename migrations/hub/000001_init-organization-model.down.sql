@@ -1,2 +1,0 @@
-DROP TABLE IF EXISTS hub.organizations;
-DROP SCHEMA IF EXISTS hub;

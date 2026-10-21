@@ -1,5 +1,7 @@
 # Graph JSON 契约
 
+> 状态：旧 Graph Mutation 契约，仅用于说明现有实现。Delivery Request 的目标写入契约已由 [`delivery-request-version/v1`](../sdd/sdd-n8n-like-workflow.md) 取代；新设计不再使用图 Revision 或 Graph Mutation。
+
 本文定义两个可组合的 JSON 契约：
 
 - `Graph Document` 表示某一 revision 的完整有向图，用于读取、预览、缓存和校验结果；

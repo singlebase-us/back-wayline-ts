@@ -11,9 +11,21 @@ CREATE TABLE hub.audit_events (
     request_id VARCHAR(128) NOT NULL,
     changes JSONB NOT NULL DEFAULT '{}'::JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT audit_events_actor_type_check CHECK (actor_type IN ('user', 'admin')),
-    CONSTRAINT audit_events_resource_type_check
-        CHECK (resource_type IN ('organization', 'developer_profile'))
+    CONSTRAINT audit_events_actor_type_check
+        CHECK (actor_type IN ('user', 'admin', 'agent', 'system')),
+    CONSTRAINT audit_events_resource_type_check CHECK (
+        resource_type IN (
+            'organization',
+            'developer_profile',
+            'task_group',
+            'delivery_request',
+            'task_node',
+            'task_node_comment',
+            'dependency_edge',
+            'delivery_request_version',
+            'delivery_request_change'
+        )
+    )
 );
 
 CREATE INDEX audit_events_resource_idx

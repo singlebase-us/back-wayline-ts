@@ -2,6 +2,8 @@
 
 > 状态：任务系统 MVP 已完成
 >
+> 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 已被 [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 取代；本文相关章节仅描述迁移前实现。
+>
 > 版本：0.22
 >
 > 最后更新：2026-10-20
