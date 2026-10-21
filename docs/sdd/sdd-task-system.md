@@ -1,6 +1,6 @@
 # Task System 软件设计说明
 
-> 状态：旧任务系统实现说明；版本与写入工作流已被 [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 取代
+> 状态：历史实现说明；旧 Revision、Mutation 和 Draft 代码已删除，当前实现及接口以 [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 为准
 >
 > 版本：0.1
 >

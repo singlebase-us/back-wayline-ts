@@ -10,6 +10,8 @@
 >
 > 范围：当前 Hub 基础 MVP。本文不包含任务图、任务分组、评论、工时、邀请、Owner 转让或 AI/MCP API。
 
+交付版本、租约、审批及正式任务图接口见 [N8N-like 工作流 SDD](./sdd-n8n-like-workflow.md#13-实现与接口)；完整接口契约通过 `pnpm api:generate` 生成。
+
 ## 1. API 边界
 
 客户端只访问 Gateway。本文使用客户端可见路径，统一以 `/hub` 开头；Gateway 转发到 Hub Worker 时会去掉 `/hub`。

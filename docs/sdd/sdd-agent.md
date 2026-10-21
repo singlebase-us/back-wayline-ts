@@ -83,6 +83,10 @@ User Message
 
 AI 不直接写 Hub 数据库。调用失败时由 AI 应用任务以 Analysis ID 重试。系统不使用 Outbox/Inbox，因此接受没有事务级提交后必达保证，以换取更简单的基础设施。
 
+Hub 的 Agent 内部工作区接口已实现，使用独立的 `HUB_AGENT_API_KEY` 鉴权，具体端点见工作流 SDD 第 14 节。AI 对话、Analysis 队列和模型调用的运行时编排不属于本次 Hub 工作流实现。
+
+旧 `agent-analysis-results` CRUD 代码和接口已移除，AI migration `000004` 删除该旧表；Prompt 版本管理继续保留。该迁移的 down 仅恢复旧表结构，不恢复历史数据。
+
 Agent 要把候选 Version 设置为共享工作区的 Current Version 时，仍需遵守 Hub Edit Lease 和 `expected_current_version_id`。如果人类编辑期间 Current 已变化，Agent 必须重新读取并重新规划，不能覆盖最新工作区。
 
 ## 6. 数据保留

@@ -1,8 +1,8 @@
 # N8N-like Delivery Request 版本与审批工作流
 
-> 状态：当前设计
+> 状态：Hub 工作流已实现；AI 模型执行与对话编排由独立 AI SDD 管理
 >
-> 版本：1.1
+> 版本：1.2
 >
 > 最后更新：2026-10-21
 >
@@ -13,7 +13,7 @@
 Delivery Request 和 Task Graph 使用类似 n8n 的单工作区版本模型：
 
 - 每个 Delivery Request 只有一个共享编辑工作区；
-- 同一时间只有一个 User、Admin 或 Agent 可以取得编辑租约；
+- 同一时间只有一个 Admin 或 Agent 可以取得编辑租约；User 不直接编辑，通过未来 Agent 间接修改内容，但保留审批权限；
 - 每次保存产生一个不可变的完整 Version；
 - `current_version_id` 指向最新编辑版本；
 - `published_version_id` 指向当前正式版本；
@@ -193,7 +193,7 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 
 自动保存允许记录尚未完成的中间工作状态，例如暂时缺少 Summary Node 或暂时没有连接完所有边。保存时只校验 Payload 可解析、Schema Version、资源边界和引用格式；必填字段、引用完整性和最终 DAG 在 Version 被固定为 Change Candidate 时校验，并在发布事务中再次校验。无实际内容变化时，应用可以跳过创建 Version。
 
-同一用户的多个浏览器标签页也必须携带 `expected_current_version_id`，避免晚到请求覆盖新内容。
+同一管理员的多个浏览器标签页也必须携带 `expected_current_version_id`，避免晚到请求覆盖新内容。
 
 ## 6. 审批状态机
 
@@ -217,7 +217,7 @@ Change 更新 `candidate_version_id` 时必须：
 5. 增加 `lock_version`；
 6. 回到 `waiting_review`。
 
-提交者是 User 时，提交动作可以同时写入 User 确认；提交者是 Admin 时可以同时写入 Admin 确认；Agent 提交不代表任何人确认。
+当前实现中，创建 Change 不隐式确认；User 和 Admin 都必须显式确认候选版本。Agent 提交不代表任何人确认。
 
 ## 7. 审批期间继续编辑
 
@@ -238,11 +238,11 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 第二方确认时，在一个 Hub 数据库事务中：
 
 ```text
-锁定 DeliveryRequestChange
+锁定 DeliveryRequest
+→ 读取 DeliveryRequestChange
 → 校验状态和 lock_version
 → 校验双方 confirmed_version_id = candidate_version_id
 → 加载并校验 Candidate Version
-→ 锁定 DeliveryRequest
 → 计算 Candidate 与正式投影的差异
 → 更新 Delivery Request 用户契约字段
 → 软删除候选版本中不存在的边和节点
@@ -269,7 +269,7 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 - 自动保存版本可以设置保留策略；
 - Published、当前、审批中或人工命名的 Version 不得被保留策略删除。
 
-当前数据库迁移不实现自动清理，避免在核心数据模型中提前绑定保留周期。
+当前数据库迁移不实现自动清理，避免在核心数据模型中提前绑定保留周期。Version 的不可变性由应用层只追加 API 和 Store 保证；不提供更新、删除 Version 的接口，也不增加数据库不可变触发器。
 
 ## 10. AI 协作
 
@@ -313,3 +313,54 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 - 发布旧于 Current 的 Candidate 后，Current 仍然保留；
 - 恢复历史记录会创建新 Version；
 - Agent 重试不会重复创建同一 Analysis 对应的 Version。
+
+## 13. 实现与接口
+
+Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；Task Graph Module 负责正式图查询、发布投影与开发执行字段。平台将所有 Store 绑定到同一个 PostgreSQL 事务，审计失败也会回滚整个命令。
+
+所有工作区、审批、发布和开发执行写入先锁定 Delivery Request，再访问 Lease、Change 或 Node。评论写入同样先取得请求锁再锁节点。这是对第 8 节事务步骤的统一锁顺序，避免发布、编辑和评论之间的死锁。读取工作区和正式图也在请求锁下取得一致快照。
+
+租约固定为 60 秒，使用数据库时钟。租约未过期时，第二个标签页即使属于同一用户也不能重新获取；只能凭现有 token 续租。工作区查询仅返回持有者和过期时间，不返回 token。
+
+User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin/delivery-requests/{id}`：
+
+| 方法                | 后缀                                   | 行为                                                          |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------- |
+| GET                 | `/workspace`                           | Current、Published、开放 Change 与租约持有者                  |
+| POST / PUT / DELETE | `/edit-lease`                          | 获取、续租、释放租约                                          |
+| POST / GET          | `/versions`                            | 保存完整快照、分页历史                                        |
+| GET                 | `/versions/{versionId}`                | 不可变版本详情                                                |
+| POST                | `/versions/{versionId}/restore`        | 复制历史快照为新的 Current                                    |
+| GET                 | `/version-diff?before=UUID&after=UUID` | 比较需求、节点和边                                            |
+| POST / GET          | `/changes`                             | 发起审批、分页审批历史                                        |
+| GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                            |
+| POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
+
+保存和恢复需要 `lease_token` 与 `expected_current_version_id`；发起审批需要 `candidate_version_id` 与 `expected_published_version_id`；审批命令需要 `expected_lock_version`，确认必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一 Candidate 返回原 Change，不重复发布。
+
+上表中，编辑租约、保存版本和恢复版本仅在 Admin 前缀注册，User 对应写接口不存在（404）。User 的审批命令不接受 `replace_candidate`；服务层也独立拒绝 User 获取/续租/释放租约、保存、恢复和更换候选，防止绕过 HTTP 权限。
+
+组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 确认或要求修改，以及撤回本人提交的审批；不可直接编辑内容。用户修改需求通过未来 Agent 间接完成，Agent 使用自身身份和编辑租约，不继承用户审批权限。管理员保留直接编辑权限。具体操作者记录在审计事件中。撤回仅限原始提交者。资源及版本必须属于当前请求，非成员和跨请求引用返回 404。
+
+正式图读取保持 `GET .../task-graph` 路径，返回 `graph-document/v2`，以 `published_version_id` 取代旧整数 revision。稳定节点 ref 不允许更改类型。发布时恢复被软删除的原节点和边，保留原 UUID；节点评论、负责人和执行字段都保留。
+
+管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/task-nodes/{nodeRef}/execution` 修改负责人、开始时间、优先级和执行状态。请求严格拒绝标题、描述、工时和图结构字段。只有审批发布能让 `planning` 进入 `developing`；管理员状态接口需要 `expected_lock_version`，允许 `developing → completed`。对已完成请求发布新批准内容会重新进入 `developing`。
+
+新建请求的初始版本包含原始需求与空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
+
+## 14. Agent 接入与旧方案下线
+
+Agent 接口前缀为 `/internal/v1/delivery-requests/{id}`，支持读取 Current（`GET /workspace`）、获取/续租/释放租约，以及 `POST /versions`。内部保存额外要求 `source_agent_analysis_id`；相同 Analysis、相同内容的重试返回原 Version，且不移动 Current。重复 Analysis 携带不同内容会冲突。
+
+内部接口要求 `X-Internal-API-Key`，密钥来自 `HUB_AGENT_API_KEY`。未配置时内部接口关闭；User/Admin 接口仍可使用。服务端固定 Agent 身份，不采信外部传入的角色。Agent 接口不提供确认审批。Cloudflare 需配置同名 secret；Docker 从同名环境变量读取，AI 调用方持有相同密钥。
+
+旧 Revision、Graph Mutation、管理员 Draft 的 Domain、DTO、Repository、Service、Router 和测试已移除；旧接口返回 404。AI 的旧 `agent-analysis-results` 管理接口也已下线，`migrations/ai/000004_remove-legacy-analysis-results` 删除旧结果表，后续执行结果使用 `agent_analyses`。该迁移回滚仅恢复表结构，不恢复已删除的旧数据。
+
+Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容旧前端的 Revision/Mutation 请求；前端必须切换到本节接口。运行 `pnpm api:generate` 可生成最新接口文档。
+
+## 15. 验证
+
+- 领域测试覆盖稳定 hash、严格快照字段、缺失引用、重复引用、环、自环、单 Summary、末端汇聚及 Diff。
+- HTTP 测试覆盖 User/Admin 身份、Agent 密钥、严格输入、旧路径下线和 OpenAPI。
+- `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证租约与保存并发、审批竞态、旧候选发布、执行数据和评论保留、删除后恢复、历史分页及失败事务回滚。
+- 数据库测试使用新的隔离测试库，通过 `HUB_TEST_DATABASE_URL=... pnpm exec vitest run --config vitest.postgres.config.ts apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 运行；测试拒绝复用已有 Hub Schema。
