@@ -50,13 +50,14 @@
 
 ## 工作区快照
 
-工作区保存使用 `delivery-request-version/v1`：
+工作区保存使用 `task-graph-version/v1`：
 
-- `request` 保存需求标题和描述。
 - `graph.nodes` 保存稳定 ref、节点类型及契约字段。Task attributes 包含标题、描述、预计工时和估算来源；Summary attributes 只有标题。
 - `graph.edges` 保存 ref、source、target，不携带读取响应中的空 attributes。
 - 执行状态、优先级、负责人、排期和 metadata 不属于 Version；接口拒绝这些额外字段。
 - 保存快照需要当前有效租约 token 和 `expected_current_version_id`。
+
+Delivery Request 标题和需求描述是当前展示文本，通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 和 `expected_lock_version` 独立更新；它们不进入图 Version，也不受图 Edit Lease 或审批状态约束。
 
 节点 ref 满足 `^n_[A-Z0-9]{6,61}$`，边 ref 满足 `^e_[A-Z0-9]{6,61}$`。编辑器为新元素分配稳定 ref，并在快照中直接使用；不再使用临时 local ref 或 Mutation Operation。已发布 ref 的节点类型不能改变，历史恢复沿用原 UUID。
 

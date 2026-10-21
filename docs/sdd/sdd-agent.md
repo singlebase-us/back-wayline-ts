@@ -41,7 +41,7 @@ pending/running → cancelled
 成功结果：
 
 - `message`：Agent 只产生用户可见回复；
-- `delivery_request_version`：Agent 同时产生候选 `delivery-request-version/v1`。
+- `delivery_request_version`：Agent 同时产生候选 `task-graph-version/v1`。
 
 AI 调用 Hub 的幂等接口创建 Version，Hub 通过 `source_agent_analysis_id` 唯一索引防止重试产生重复 Version。Agent 创建 Version 不代表 User 或 Admin 已确认。
 

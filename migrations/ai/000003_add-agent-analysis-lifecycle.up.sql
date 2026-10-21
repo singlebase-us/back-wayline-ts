@@ -126,7 +126,7 @@ COMMENT ON COLUMN ai.agent_analyses.trigger_message_id IS
     'Reference to the AI conversation message that triggered this analysis.';
 
 COMMENT ON COLUMN ai.agent_analyses.delivery_request_version_payload IS
-    'Candidate delivery-request-version/v1 payload proposed to the Hub workspace.';
+    'Candidate task-graph-version/v1 payload proposed to the Hub workspace.';
 
 ALTER TABLE ai.conversation_sessions
     ADD CONSTRAINT conversation_sessions_active_analysis_fk

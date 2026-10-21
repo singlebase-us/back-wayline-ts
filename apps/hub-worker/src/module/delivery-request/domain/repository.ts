@@ -45,4 +45,9 @@ export interface DeliveryRequestRepository {
     status: DeliveryRequest["status"],
     updatedAt: Date,
   ): Promise<DeliveryRequest | null>;
+  updateDeliveryRequestContent(
+    id: string,
+    content: Pick<DeliveryRequest, "title" | "description">,
+    updatedAt: Date,
+  ): Promise<DeliveryRequest | null>;
 }

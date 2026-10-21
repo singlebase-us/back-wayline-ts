@@ -9,6 +9,7 @@ import type {
   CreateTaskGroupRequest,
   ListDeliveryRequestsRequest,
   MoveDeliveryRequestRequest,
+  UpdateDeliveryRequestContentRequest,
   UpdateDeliveryRequestStatusRequest,
   UpdateTaskGroupRequest,
 } from "../app/dto";
@@ -187,8 +188,7 @@ export class DeliveryRequestService {
           updatedAt: now,
         };
         const payload = canonicalPayload({
-          schema_version: "delivery-request-version/v1",
-          request: { title: request.title, description: request.description },
+          schema_version: "task-graph-version/v1",
           graph: { nodes: [], edges: [] },
         });
         await deliveryRequests.createDeliveryRequest(deliveryRequest);
@@ -340,6 +340,50 @@ export class DeliveryRequestService {
           request.organizationId,
           requestId,
           { status: { from: request.status, to: input.status } },
+          now,
+        ),
+      );
+      return updated;
+    });
+  }
+
+  async updateContent(
+    actor: ActorContext | null,
+    id: string,
+    input: UpdateDeliveryRequestContentRequest,
+    requestId: string,
+  ): Promise<DeliveryRequest> {
+    const admin = requireActor(actor, ActorType.AdminUser);
+    requireUuid(id);
+    return this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
+      const request = await deliveryRequests.lockDeliveryRequest(id);
+      if (!request) throw taskErrors.notFound;
+      await requireOrganization(organizationAccess, request.organizationId);
+      if (request.lockVersion !== input.expected_lock_version) throw taskErrors.conflict;
+      const title = input.title ?? request.title;
+      const description = input.description ?? request.description;
+      if (title === request.title && description === request.description) return request;
+      const now = this.now();
+      const updated = await deliveryRequests.updateDeliveryRequestContent(
+        id,
+        { title, description },
+        now,
+      );
+      if (!updated) throw taskErrors.notFound;
+      await audits.append(
+        auditEvent(
+          admin,
+          "delivery_request.content_updated",
+          "delivery_request",
+          id,
+          request.organizationId,
+          requestId,
+          {
+            ...(title !== request.title ? { title: { from: request.title, to: title } } : {}),
+            ...(description !== request.description
+              ? { description: { from: request.description, to: description } }
+              : {}),
+          },
           now,
         ),
       );

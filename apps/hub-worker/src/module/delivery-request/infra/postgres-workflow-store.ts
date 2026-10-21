@@ -11,6 +11,7 @@ import {
   type EditLease,
 } from "../domain/workflow";
 import type { WorkflowStore } from "../domain/workflow-store";
+import { normalizeVersionPayload, payloadHash } from "../domain/version-payload";
 export class PostgresWorkflowStore implements WorkflowStore {
   constructor(private readonly provider: PostgresDatabaseProvider) {}
   async now(): Promise<Date> {
@@ -25,32 +26,32 @@ export class PostgresWorkflowStore implements WorkflowStore {
     });
   }
   async findVersion(requestId: string, versionId: string) {
-    return this.provider.withDatabase(
-      async (db) =>
-        (
-          await db
-            .select()
-            .from(versions)
-            .where(and(eq(versions.id, versionId), eq(versions.deliveryRequestId, requestId)))
-            .limit(1)
-        )[0] ?? null,
-    );
+    return this.provider.withDatabase(async (db) => {
+      const version = (
+        await db
+          .select()
+          .from(versions)
+          .where(and(eq(versions.id, versionId), eq(versions.deliveryRequestId, requestId)))
+          .limit(1)
+      )[0];
+      return version ? normalizeVersion(version) : null;
+    });
   }
   async findAnalysisVersion(analysisId: string) {
-    return this.provider.withDatabase(
-      async (db) =>
-        (
-          await db
-            .select()
-            .from(versions)
-            .where(eq(versions.sourceAgentAnalysisId, analysisId))
-            .limit(1)
-        )[0] ?? null,
-    );
+    return this.provider.withDatabase(async (db) => {
+      const version = (
+        await db
+          .select()
+          .from(versions)
+          .where(eq(versions.sourceAgentAnalysisId, analysisId))
+          .limit(1)
+      )[0];
+      return version ? normalizeVersion(version) : null;
+    });
   }
   async listVersions(requestId: string, query: { limit: number; cursor?: PageCursor }) {
-    return this.provider.withDatabase(async (db) =>
-      db
+    return this.provider.withDatabase(async (db) => {
+      const result = await db
         .select()
         .from(versions)
         .where(
@@ -68,8 +69,9 @@ export class PostgresWorkflowStore implements WorkflowStore {
           ),
         )
         .orderBy(desc(versions.createdAt), desc(versions.id))
-        .limit(query.limit),
-    );
+        .limit(query.limit);
+      return Promise.all(result.map(normalizeVersion));
+    });
   }
   async updateRequest(request: DeliveryRequest): Promise<void> {
     await this.provider.withDatabase(async (db) => {
@@ -170,4 +172,9 @@ export class PostgresWorkflowStore implements WorkflowStore {
       await db.update(changes).set(change).where(eq(changes.id, change.id));
     });
   }
+}
+
+async function normalizeVersion(version: DeliveryRequestVersion): Promise<DeliveryRequestVersion> {
+  const versionPayload = normalizeVersionPayload(version.versionPayload);
+  return { ...version, versionPayload, contentHash: await payloadHash(versionPayload) };
 }

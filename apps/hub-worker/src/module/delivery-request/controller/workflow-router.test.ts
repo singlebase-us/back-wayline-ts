@@ -12,6 +12,7 @@ import type { DeveloperProfileService } from "../../developer-profile/service/de
 import { createHubOpenApiDocument } from "../../../openapi";
 const id = "10000000-0000-4000-8000-000000000001";
 const versionId = "20000000-0000-4000-8000-000000000001";
+const organizationId = "30000000-0000-4000-8000-000000000001";
 function fixture() {
   const services: HubServices = {
     workflow: mockPort<WorkflowService>(),
@@ -31,8 +32,7 @@ function fixture() {
   };
 }
 const payload = {
-  schema_version: "delivery-request-version/v1" as const,
-  request: { title: "Draft", description: "" },
+  schema_version: "task-graph-version/v1" as const,
   graph: { nodes: [], edges: [] },
 };
 function body(
@@ -47,6 +47,43 @@ function body(
   };
 }
 describe("workflow HTTP contracts", () => {
+  it("updates display content through the independent admin endpoint", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.deliveryRequests.updateContent).mockResolvedValue({
+      id,
+      organizationId,
+      taskGroupId: versionId,
+      title: "Renamed",
+      description: "Updated display text",
+      status: "planning",
+      currentVersionId: versionId,
+      publishedVersionId: versionId,
+      lockVersion: 1,
+      userId: id,
+      isDeleted: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const response = await app.request(
+      `/api/v1/admin/delivery-requests/${id}/content`,
+      body(
+        { title: "Renamed", description: "Updated display text", expected_lock_version: 0 },
+        { "X-Admin-ID": id },
+        "PATCH",
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { title: "Renamed", description: "Updated display text", lock_version: 1 },
+    });
+    expect(services.deliveryRequests.updateContent).toHaveBeenCalledWith(
+      { type: ActorType.AdminUser, id },
+      id,
+      { title: "Renamed", description: "Updated display text", expected_lock_version: 0 },
+      expect.any(String),
+    );
+  });
+
   it("does not expose direct user editing routes", async () => {
     const { app, services } = fixture();
     for (const [method, suffix] of [

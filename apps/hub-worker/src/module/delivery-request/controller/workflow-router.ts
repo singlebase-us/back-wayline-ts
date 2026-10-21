@@ -78,10 +78,6 @@ const node = versionPayloadSchema.shape.graph.shape.nodes.element;
 const edge = versionPayloadSchema.shape.graph.shape.edges.element;
 const diffSchema = z
   .object({
-    request: z.object({
-      before: versionPayloadSchema.shape.request,
-      after: versionPayloadSchema.shape.request,
-    }),
     nodes: z.object({
       added: z.array(node),
       removed: z.array(node),

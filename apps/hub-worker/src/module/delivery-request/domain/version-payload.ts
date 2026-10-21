@@ -5,8 +5,7 @@ const nodeRef = z.string().regex(/^n_[A-Z0-9]{6,61}$/);
 const edgeRef = z.string().regex(/^e_[A-Z0-9]{6,61}$/);
 export const versionPayloadSchema = z
   .object({
-    schema_version: z.literal("delivery-request-version/v1"),
-    request: z.object({ title: z.string().max(255), description: z.string().max(20000) }).strict(),
+    schema_version: z.literal("task-graph-version/v1"),
     graph: z
       .object({
         nodes: z
@@ -45,6 +44,22 @@ export const versionPayloadSchema = z
   .strict();
 export type VersionPayload = z.infer<typeof versionPayloadSchema>;
 
+const legacyVersionPayloadSchema = z
+  .object({
+    schema_version: z.literal("delivery-request-version/v1"),
+    request: z.object({ title: z.string(), description: z.string() }).strict(),
+    graph: versionPayloadSchema.shape.graph,
+  })
+  .strict();
+
+export function normalizeVersionPayload(value: unknown): VersionPayload {
+  const current = versionPayloadSchema.safeParse(value);
+  if (current.success) return canonicalPayload(current.data);
+  const legacy = legacyVersionPayloadSchema.safeParse(value);
+  if (!legacy.success) throw errors.invalidInput;
+  return canonicalPayload({ schema_version: "task-graph-version/v1", graph: legacy.data.graph });
+}
+
 export function canonicalPayload(value: unknown): VersionPayload {
   const parsed = versionPayloadSchema.safeParse(value);
   if (!parsed.success) throw errors.invalidInput;
@@ -66,7 +81,6 @@ export async function payloadHash(payload: VersionPayload): Promise<string> {
 
 export function validatePublishable(payload: VersionPayload): void {
   canonicalPayload(payload);
-  if (!payload.request.title.trim()) throw errors.invalidInput;
   const { nodes, edges } = payload.graph;
   const summaries = nodes.filter((node) => node.type === "summary");
   if (summaries.length !== 1) throw errors.invalidInput;
@@ -130,7 +144,6 @@ export function diffVersions(before: VersionPayload, after: VersionPayload) {
   const a = canonicalPayload(before),
     b = canonicalPayload(after);
   return {
-    request: { before: a.request, after: b.request },
     nodes: diff(a.graph.nodes, b.graph.nodes),
     edges: diff(a.graph.edges, b.graph.edges),
   };

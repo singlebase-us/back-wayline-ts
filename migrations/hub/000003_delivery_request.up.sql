@@ -318,7 +318,7 @@ COMMENT ON TABLE hub.delivery_request_versions IS
     'Immutable snapshots of the user-contract fields of a Delivery Request and its Task Graph.';
 
 COMMENT ON COLUMN hub.delivery_request_versions.version_payload IS
-    'Canonical delivery-request-version/v1 payload. Execution-only task fields are excluded.';
+    'Canonical task-graph-version/v1 payload. Delivery Request display text and execution-only task fields are excluded.';
 
 COMMENT ON COLUMN hub.delivery_request_versions.content_hash IS
     'SHA-256 of the canonical version payload.';

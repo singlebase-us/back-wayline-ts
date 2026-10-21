@@ -83,12 +83,25 @@ export const updateDeliveryRequestStatusSchema = z
   .strict()
   .meta({ id: "UpdateDeliveryRequestStatusRequest" });
 
+export const updateDeliveryRequestContentSchema = z
+  .object({
+    title: z.string().trim().min(1).max(255).optional(),
+    description: z.string().max(20_000).optional(),
+    expected_lock_version: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((value) => value.title !== undefined || value.description !== undefined)
+  .meta({ id: "UpdateDeliveryRequestContentRequest" });
+
 export type CreateTaskGroupRequest = z.output<typeof createTaskGroupRequestSchema>;
 export type UpdateTaskGroupRequest = z.output<typeof updateTaskGroupRequestSchema>;
 export type MoveDeliveryRequestRequest = z.output<typeof moveDeliveryRequestRequestSchema>;
 export type CreateDeliveryRequestRequest = z.output<typeof createDeliveryRequestRequestSchema>;
 export type ListDeliveryRequestsRequest = z.output<typeof listAdminDeliveryRequestsQuerySchema>;
 export type UpdateDeliveryRequestStatusRequest = z.output<typeof updateDeliveryRequestStatusSchema>;
+export type UpdateDeliveryRequestContentRequest = z.output<
+  typeof updateDeliveryRequestContentSchema
+>;
 export type TaskGroupView = z.output<typeof taskGroupSchema>;
 export type DeliveryRequestView = z.output<typeof deliveryRequestSchema>;
 export type AdminDeliveryRequestListItemView = z.output<typeof adminDeliveryRequestListItemSchema>;

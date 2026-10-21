@@ -10,11 +10,11 @@
 
 ## 1. 设计结论
 
-Delivery Request 和 Task Graph 使用类似 n8n 的单工作区版本模型：
+Task Graph 使用类似 n8n 的单工作区版本模型；Delivery Request 标题和描述作为当前展示文本独立维护：
 
 - 每个 Delivery Request 只有一个共享编辑工作区；
 - 同一时间只有一个 Admin 或 Agent 可以取得编辑租约；User 不直接编辑，通过未来 Agent 间接修改内容，但保留审批权限；
-- 每次保存产生一个不可变的完整 Version；
+- 每次保存任务图产生一个不可变的完整 Version；
 - `current_version_id` 指向最新编辑版本；
 - `published_version_id` 指向当前正式版本；
 - Change 固定一个候选 Version，并由 User 和 Admin 双方确认；
@@ -57,19 +57,15 @@ erDiagram
     }
 ```
 
-`delivery_requests`、`task_nodes` 和 `dependency_edges` 是正式发布版本的查询投影。Version 是审批、历史、比较和恢复的事实记录。
+`task_nodes` 和 `dependency_edges` 是正式发布图的查询投影。`delivery_requests.title` 与 `description` 是可独立修改的当前展示文本。Version 是任务图审批、历史、比较和恢复的事实记录。
 
 ## 3. Version Payload
 
-`delivery-request-version/v1` 是 Delivery Request 用户契约字段的完整快照：
+`task-graph-version/v1` 是 Task Graph 契约的完整快照：
 
 ```json
 {
-  "schema_version": "delivery-request-version/v1",
-  "request": {
-    "title": "实现企业登录",
-    "description": "支持企业成员通过邮箱登录"
-  },
+  "schema_version": "task-graph-version/v1",
   "graph": {
     "nodes": [
       {
@@ -90,13 +86,13 @@ erDiagram
 
 Version 包含：
 
-- Delivery Request 标题和需求描述；
 - Task Node 的稳定 `ref`、类型、标题和描述；
 - 预计工时和估算来源；
 - Dependency Edge 的稳定 `ref` 和两个端点。
 
 Version 不包含：
 
+- Delivery Request 标题和需求描述；
 - 任务执行状态；
 - 内部优先级；
 - 负责人；
@@ -108,23 +104,25 @@ Version 不包含：
 
 Version Payload 在计算 SHA-256 前必须规范化：对象键稳定、节点按 `ref` 排序、边按 `ref` 排序。数据库保存结果，不在约束中重复实现 JSON Schema 和 DAG 规则。
 
+新写入只接受 `task-graph-version/v1`。读取历史 `delivery-request-version/v1` 时，Store 会丢弃其中旧的 `request` 展示字段，规范化为纯图快照并重算返回的内容 hash，确保历史 Diff、恢复和 Agent 幂等重试继续工作。
+
 ## 4. 数据表
 
 ### 4.1 `hub.delivery_request_versions`
 
-不可变的完整版本快照。
+不可变的任务图版本快照。
 
-| 字段                       | 说明                                   |
-| -------------------------- | -------------------------------------- |
-| `id`                       | Version ID                             |
-| `delivery_request_id`      | 所属 Delivery Request                  |
-| `version_payload`          | `delivery-request-version/v1` 完整快照 |
-| `content_hash`             | 规范化 Payload 的 SHA-256              |
-| `name` / `description`     | 人工命名和版本说明                     |
-| `is_autosaved`             | 是否由自动保存产生                     |
-| `source_agent_analysis_id` | 生成该版本的 AI Analysis 逻辑引用      |
-| `created_by_type/id`       | 版本创建者                             |
-| `created_at`               | 创建时间                               |
+| 字段                       | 说明                              |
+| -------------------------- | --------------------------------- |
+| `id`                       | Version ID                        |
+| `delivery_request_id`      | 所属 Delivery Request             |
+| `version_payload`          | `task-graph-version/v1` 完整快照  |
+| `content_hash`             | 规范化 Payload 的 SHA-256         |
+| `name` / `description`     | 人工命名和版本说明                |
+| `is_autosaved`             | 是否由自动保存产生                |
+| `source_agent_analysis_id` | 生成该版本的 AI Analysis 逻辑引用 |
+| `created_by_type/id`       | 版本创建者                        |
+| `created_at`               | 创建时间                          |
 
 Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新的 Version，而不是移动 `current_version_id` 到旧记录。
 
@@ -174,7 +172,7 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 - `published_version_id`：正式投影对应的 Version；
 - `lock_version`：聚合命令的技术乐观锁。
 
-新建 Delivery Request 时，应用使用 `gen_random_uuid()` 或应用层 UUID 生成器产生初始 Version ID，并让 Current 和 Published 同时指向它。Delivery Request 和初始 Version 在一个事务中插入；两个 Version 外键为延迟校验，以支持该创建顺序。
+新建 Delivery Request 时，应用使用 `gen_random_uuid()` 或应用层 UUID 生成器产生空图初始 Version ID，并让 Current 和 Published 同时指向它。Delivery Request 和初始 Version 在一个事务中插入；两个 Version 外键为延迟校验，以支持该创建顺序。
 
 ## 5. 编辑与自动保存
 
@@ -244,7 +242,6 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 → 校验双方 confirmed_version_id = candidate_version_id
 → 加载并校验 Candidate Version
 → 计算 Candidate 与正式投影的差异
-→ 更新 Delivery Request 用户契约字段
 → 软删除候选版本中不存在的边和节点
 → 更新或恢复已有节点
 → 创建新节点和边
@@ -278,7 +275,7 @@ Conversation、Message、Agent Analysis、Model Run 和实际模型上下文仍�
 Agent 成功结果可以是：
 
 - `message`：仅回复用户；
-- `delivery_request_version`：提供候选 `delivery-request-version/v1`。
+- `delivery_request_version`：提供候选 `task-graph-version/v1`。
 
 AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保证一次 Analysis 最多对应一个 Version。Agent 不建立独立分支；写入共享工作区时同样遵守 Edit Lease 和 `expected_current_version_id`。
 
@@ -331,7 +328,7 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 | POST / GET          | `/versions`                            | 保存完整快照、分页历史                                        |
 | GET                 | `/versions/{versionId}`                | 不可变版本详情                                                |
 | POST                | `/versions/{versionId}/restore`        | 复制历史快照为新的 Current                                    |
-| GET                 | `/version-diff?before=UUID&after=UUID` | 比较需求、节点和边                                            |
+| GET                 | `/version-diff?before=UUID&after=UUID` | 比较节点和边                                                  |
 | POST / GET          | `/changes`                             | 发起审批、分页审批历史                                        |
 | GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                            |
 | POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
@@ -340,13 +337,15 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 
 上表中，编辑租约、保存版本和恢复版本仅在 Admin 前缀注册，User 对应写接口不存在（404）。User 的审批命令不接受 `replace_candidate`；服务层也独立拒绝 User 获取/续租/释放租约、保存、恢复和更换候选，防止绕过 HTTP 权限。
 
+管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述，请求携带 `expected_lock_version`。该操作不需要 Edit Lease，不创建 Version，不改变 Current、Published 或正在审批的 Candidate，也不会清除任何确认。发布或恢复任务图时始终保留 Delivery Request 当时最新的标题和描述。
+
 组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 确认或要求修改，以及撤回本人提交的审批；不可直接编辑内容。用户修改需求通过未来 Agent 间接完成，Agent 使用自身身份和编辑租约，不继承用户审批权限。管理员保留直接编辑权限。具体操作者记录在审计事件中。撤回仅限原始提交者。资源及版本必须属于当前请求，非成员和跨请求引用返回 404。
 
 正式图读取保持 `GET .../task-graph` 路径，返回 `graph-document/v2`，以 `published_version_id` 取代旧整数 revision。稳定节点 ref 不允许更改类型。发布时恢复被软删除的原节点和边，保留原 UUID；节点评论、负责人和执行字段都保留。
 
 管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/task-nodes/{nodeRef}/execution` 修改负责人、开始时间、优先级和执行状态。请求严格拒绝标题、描述、工时和图结构字段。只有审批发布能让 `planning` 进入 `developing`；管理员状态接口需要 `expected_lock_version`，允许 `developing → completed`。对已完成请求发布新批准内容会重新进入 `developing`。
 
-新建请求的初始版本包含原始需求与空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
+新建请求的初始版本只包含空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
 
 ## 14. Agent 接入与旧方案下线
 

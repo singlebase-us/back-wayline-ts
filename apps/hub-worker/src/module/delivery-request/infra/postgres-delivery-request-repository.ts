@@ -231,4 +231,19 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
       return rows[0] ?? null;
     });
   }
+
+  async updateDeliveryRequestContent(
+    id: string,
+    content: Pick<DeliveryRequest, "title" | "description">,
+    updatedAt: Date,
+  ): Promise<DeliveryRequest | null> {
+    return await this.database.withDatabase(async (database) => {
+      const rows = await database
+        .update(deliveryRequests)
+        .set({ ...content, updatedAt, lockVersion: sql`${deliveryRequests.lockVersion} + 1` })
+        .where(and(eq(deliveryRequests.id, id), eq(deliveryRequests.isDeleted, false)))
+        .returning();
+      return rows[0] ?? null;
+    });
+  }
 }

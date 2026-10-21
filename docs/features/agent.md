@@ -29,7 +29,7 @@
 
 ### Agent
 
-- 根据对话生成候选 `delivery-request-version/v1`；
+- 根据对话生成候选 `task-graph-version/v1`；
 - 通过 Hub 接口保存不可变 Version；
 - 不代表 User 或 Admin 确认；
 - 不建立独立分支。
@@ -53,14 +53,13 @@ published_version_id   当前正式生效的 Version
 
 ## 4. Version 内容
 
-Version 是 Delivery Request 用户契约字段和 Task Graph 的完整快照，包括：
+Version 是 Task Graph 的完整快照，包括：
 
-- 需求标题和描述；
 - 任务名称和描述；
 - 预计工时和估算来源；
 - 节点和依赖边。
 
-Version 不包含负责人、排期、任务执行状态、内部优先级、评论或实际工时。发布 Version 时必须保留这些开发执行信息。
+Version 不包含 Delivery Request 标题和需求描述，也不包含负责人、排期、任务执行状态、内部优先级、评论或实际工时。标题和需求描述直接更新 Delivery Request，不创建 Version、不参与审批。发布 Version 时必须保留这些展示文本和开发执行信息。
 
 ## 5. Change 审批
 
@@ -82,7 +81,7 @@ changes_requested
 └── 发起方撤回 → withdrawn
 ```
 
-更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内更新正式需求字段、任务节点、依赖边和 `published_version_id`。
+更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内更新正式任务节点、依赖边和 `published_version_id`。
 
 ## 6. 对话和 AI 执行历史
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canonicalPayload,
+  normalizeVersionPayload,
   payloadHash,
   validatePublishable,
   diffVersions,
@@ -8,8 +9,7 @@ import {
 } from "./version-payload";
 function valid(): VersionPayload {
   return {
-    schema_version: "delivery-request-version/v1",
-    request: { title: "Request", description: "" },
+    schema_version: "task-graph-version/v1",
     graph: {
       nodes: [
         {
@@ -33,7 +33,6 @@ describe("immutable version payload", () => {
     const first = valid();
     const second = {
       graph: { edges: [...first.graph.edges], nodes: [...first.graph.nodes].reverse() },
-      request: { description: "", title: "Request" },
       schema_version: first.schema_version,
     };
     expect(await payloadHash(canonicalPayload(second))).toBe(await payloadHash(first));
@@ -46,6 +45,19 @@ describe("immutable version payload", () => {
     const duplicate = valid();
     duplicate.graph.nodes.push(duplicate.graph.nodes[0]!);
     expect(() => canonicalPayload(duplicate)).toThrow();
+    expect(() =>
+      canonicalPayload({ ...valid(), request: { title: "Display text", description: "" } }),
+    ).toThrow();
+  });
+  it("normalizes legacy requirement-and-graph snapshots to graph-only versions", async () => {
+    const current = valid();
+    const normalized = normalizeVersionPayload({
+      schema_version: "delivery-request-version/v1",
+      request: { title: "Historical display text", description: "No longer versioned" },
+      graph: current.graph,
+    });
+    expect(normalized).toEqual(canonicalPayload(current));
+    expect(await payloadHash(normalized)).toBe(await payloadHash(current));
   });
   it.each([
     "cycle",
@@ -72,9 +84,9 @@ describe("immutable version payload", () => {
     if (scenario === "self loop") value.graph.edges[0]!.target = "n_TASK001";
     if (scenario === "duplicate edge")
       value.graph.edges.push({ ...value.graph.edges[0]!, ref: "e_DEP0002" });
-    if (scenario === "blank title") value.request.title = " ";
     const task = value.graph.nodes[0]!;
     if (task.type === "task") {
+      if (scenario === "blank title") task.attributes.title = " ";
       if (scenario === "blank description") task.attributes.description = " ";
       if (scenario === "unpaired estimate") task.attributes.estimate_source = null;
     }

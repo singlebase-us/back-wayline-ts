@@ -59,15 +59,14 @@ afterAll(async () => {
 });
 function payload(title = "Candidate"): VersionPayload {
   return {
-    schema_version: "delivery-request-version/v1",
-    request: { title, description: "Scope" },
+    schema_version: "task-graph-version/v1",
     graph: {
       nodes: [
         {
           ref: "n_TASK001",
           type: "task",
           attributes: {
-            title: "Task",
+            title,
             description: "Implement",
             estimated_minutes: 60,
             estimate_source: "manual",
@@ -124,6 +123,42 @@ async function publish(versionId: string) {
   );
 }
 describe("n8n-like workflow PostgreSQL transactions", () => {
+  it("updates display content without creating a graph version and preserves it on publication", async () => {
+    const { version } = await candidate();
+    const before = await requests.getDeliveryRequest(user, request.id);
+    const updated = await requests.updateContent(
+      admin,
+      request.id,
+      {
+        title: "Renamed request",
+        description: "Display text changed independently",
+        expected_lock_version: before.lockVersion,
+      },
+      "test",
+    );
+    expect(updated.currentVersionId).toBe(version.id);
+    expect(updated.publishedVersionId).toBe(request.publishedVersionId);
+    await expect(
+      requests.updateContent(
+        admin,
+        request.id,
+        { title: "Stale", expected_lock_version: before.lockVersion },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    await publish(version.id);
+    const published = await requests.getDeliveryRequest(user, request.id);
+    expect(published).toMatchObject({
+      title: "Renamed request",
+      description: "Display text changed independently",
+      publishedVersionId: version.id,
+    });
+    expect(
+      await workflow.diff(user, request.id, request.publishedVersionId, version.id),
+    ).not.toHaveProperty("request");
+  });
+
   it("does not allow lifecycle updates to bypass approval", async () => {
     await expect(
       requests.updateStatus(
@@ -283,9 +318,10 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     const initial = await workflow.getVersion(user, request.id, request.currentVersionId);
     expect(request.publishedVersionId).toBe(initial.id);
     await candidate();
-    expect(
-      (await workflow.getVersion(user, request.id, initial.id)).versionPayload.request.title,
-    ).toBe("Initial");
+    expect((await workflow.getVersion(user, request.id, initial.id)).versionPayload).toEqual({
+      schema_version: "task-graph-version/v1",
+      graph: { nodes: [], edges: [] },
+    });
     expect((await requests.getDeliveryRequest(user, request.id)).title).toBe("Initial");
   });
   it("grants only one lease under concurrent acquisition, including same-admin tabs", async () => {

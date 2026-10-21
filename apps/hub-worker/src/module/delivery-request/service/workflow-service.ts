@@ -365,7 +365,6 @@ export class WorkflowService {
           await repos.taskGraphs.publish(id, version.versionPayload, now);
           await repos.workflow.updateRequest({
             ...request,
-            ...version.versionPayload.request,
             publishedVersionId: version.id,
             status: "developing",
             lockVersion: request.lockVersion + 1,
