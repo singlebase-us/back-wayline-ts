@@ -6,6 +6,7 @@ import { ActorType } from "@wayline/common/identity";
 import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
 import { WorkflowService } from "../../module/delivery-request/service/workflow-service";
 import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
+import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { DeliveryRequest } from "../../module/delivery-request/domain/delivery-request";
 import type { VersionPayload } from "../../module/delivery-request/domain/version-payload";
@@ -22,6 +23,7 @@ const transaction = new PostgresHubTransaction(new PostgresClient(url));
 const workflow = new WorkflowService(transaction);
 const requests = new DeliveryRequestService(transaction);
 const graphs = new TaskGraphService(transaction);
+const executions = new TaskExecutionService(transaction);
 const user = { type: ActorType.HubUser, id: crypto.randomUUID() };
 const admin = { type: ActorType.AdminUser, id: crypto.randomUUID() };
 const agent: WorkflowActor = { type: "agent", id: crypto.randomUUID() };
@@ -190,11 +192,11 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
   it("restores deleted nodes with their original IDs, execution state and comments", async () => {
     const { version, lease } = await candidate();
     await publish(version.id);
-    await graphs.updateExecution(
+    await executions.update(
       admin,
       request.id,
       "n_TASK001",
-      { status: "implementing" },
+      { expected_lock_version: 0, status: "implementing" },
       "test",
     );
     await new TaskDiscussionService(transaction).createComment(
@@ -204,8 +206,9 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       { content: "Retained" },
       "test",
     );
-    const original = (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'"))
-      .rows[0] as { id: string };
+    const original = (
+      await sql.query("SELECT id FROM hub.task_node_identities WHERE node_ref='n_TASK001'")
+    ).rows[0] as { id: string };
     const reduced = payload();
     reduced.graph.nodes = reduced.graph.nodes.filter((node) => node.type === "summary");
     reduced.graph.edges = [];
@@ -233,11 +236,15 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     request = await requests.getDeliveryRequest(user, request.id);
     await publish(restored.id);
     expect(
-      (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")).rows[0],
+      (await sql.query("SELECT id FROM hub.task_node_identities WHERE node_ref='n_TASK001'"))
+        .rows[0],
     ).toEqual(original);
     expect(
       (await graphs.getGraph(user, request.id)).nodes.find((node) => node.ref === "n_TASK001"),
-    ).toMatchObject({ attributes: { status: "implementing" }, metadata: { comment_count: 1 } });
+    ).toMatchObject({ metadata: { comment_count: 1 } });
+    expect(
+      (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
+    ).toMatchObject({ status: "implementing" });
   });
   it("revalidates the candidate at publication and leaves first approval intact on failure", async () => {
     const { version } = await candidate();
@@ -414,9 +421,60 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     const actual = await requests.getDeliveryRequest(user, request.id);
     expect(actual.currentVersionId).toBe(later.id);
     expect(actual.publishedVersionId).toBe(version.id);
-    expect(actual.title).toBe("Candidate");
+    expect(actual.title).toBe("Initial");
     expect(actual.status).toBe("developing");
     expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(2);
+  });
+  it("tracks proposed-node execution independently and preserves it when the structure is published", async () => {
+    const { version } = await candidate();
+    const developerId = crypto.randomUUID();
+    await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
+      developerId,
+    ]);
+    expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(0);
+    expect(
+      (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
+    ).toMatchObject({ status: "not_started", lock_version: 0 });
+    const updated = await executions.update(
+      admin,
+      request.id,
+      "n_TASK001",
+      {
+        expected_lock_version: 0,
+        status: "designing",
+        assignee_developer_profile_ids: [developerId],
+      },
+      "test",
+    );
+    expect(updated).toMatchObject({
+      status: "designing",
+      assignee_developer_profile_ids: [developerId],
+      lock_version: 1,
+    });
+    await expect(
+      executions.update(
+        admin,
+        request.id,
+        "n_TASK001",
+        { expected_lock_version: 0, status: "completed" },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await publish(version.id);
+    const graphNode = (await graphs.getGraph(user, request.id)).nodes.find(
+      (node) => node.ref === "n_TASK001",
+    )!;
+    expect(graphNode.attributes).not.toHaveProperty("status");
+    expect(
+      (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
+    ).toMatchObject({ status: "designing", assignee_developer_profile_ids: [developerId] });
+    expect(
+      (
+        await sql.query<{ assignee_developer_profile_ids: string[] }>(
+          "SELECT assignee_developer_profile_ids FROM hub.task_node_execution_states",
+        )
+      ).rows[0]?.assignee_developer_profile_ids,
+    ).toEqual([developerId]);
   });
   it("clears approvals on replacement and rejects confirmations for another version", async () => {
     const { version, lease } = await candidate();
@@ -562,11 +620,12 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
       developerId,
     ]);
-    await graphs.updateExecution(
+    await executions.update(
       admin,
       request.id,
       "n_TASK001",
       {
+        expected_lock_version: 0,
         status: "implementing",
         priority: "urgent",
         planned_start_at: "2026-11-01T00:00:00Z",
@@ -582,7 +641,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       "test",
     );
     const originalNode = (
-      await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")
+      await sql.query("SELECT id FROM hub.task_node_identities WHERE node_ref='n_TASK001'")
     ).rows[0] as { id: string };
     const nextPayload = payload("Next");
     nextPayload.graph.nodes[0]!.attributes.title = "Renamed";
@@ -601,16 +660,19 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     await publish(next.id);
     const graph = await graphs.getGraph(user, request.id);
     expect(graph.nodes.find((node) => node.ref === "n_TASK001")).toMatchObject({
-      attributes: {
-        title: "Renamed",
-        status: "implementing",
-        priority: "urgent",
-        assignee_developer_profile_ids: [developerId],
-      },
+      attributes: { title: "Renamed" },
       metadata: { comment_count: 1 },
     });
     expect(
-      (await sql.query("SELECT id FROM hub.task_nodes WHERE node_ref='n_TASK001'")).rows[0],
+      (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
+    ).toMatchObject({
+      status: "implementing",
+      priority: "urgent",
+      assignee_developer_profile_ids: [developerId],
+    });
+    expect(
+      (await sql.query("SELECT id FROM hub.task_node_identities WHERE node_ref='n_TASK001'"))
+        .rows[0],
     ).toEqual(originalNode);
     const restored = await workflow.restore(
       admin,

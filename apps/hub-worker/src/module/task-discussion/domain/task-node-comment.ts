@@ -1,5 +1,5 @@
 import { boolean, index, pgSchema, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { taskNodes } from "../../task-graph/domain/task-graph";
+import { taskNodeIdentities } from "../../task-execution/domain/task-execution";
 
 const hubSchema = pgSchema("hub");
 
@@ -9,7 +9,7 @@ export const taskNodeComments = hubSchema.table(
     id: uuid("id").primaryKey(),
     taskNodeId: uuid("task_node_id")
       .notNull()
-      .references(() => taskNodes.id, { onDelete: "restrict" }),
+      .references(() => taskNodeIdentities.id, { onDelete: "restrict" }),
     userId: uuid("user_id").notNull(),
     content: text("content").notNull(),
     isDeleted: boolean("is_deleted").notNull().default(false),

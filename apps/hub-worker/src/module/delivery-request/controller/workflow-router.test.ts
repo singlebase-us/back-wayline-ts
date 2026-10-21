@@ -6,6 +6,7 @@ import { createHubApp, type HubServices } from "../../../platform/bootstrap/app"
 import type { DeliveryRequestService } from "../service/delivery-request-service";
 import { WorkflowService } from "../service/workflow-service";
 import type { TaskGraphService } from "../../task-graph/service/task-graph-service";
+import type { TaskExecutionService } from "../../task-execution/service/task-execution-service";
 import type { TaskDiscussionService } from "../../task-discussion/service/task-discussion-service";
 import type { OrganizationService } from "../../organization/service/organization-service";
 import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
@@ -18,6 +19,7 @@ function fixture() {
     workflow: mockPort<WorkflowService>(),
     deliveryRequests: mockPort<DeliveryRequestService>(),
     taskGraphs: mockPort<TaskGraphService>(),
+    taskExecutions: mockPort<TaskExecutionService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
     organizations: mockPort<OrganizationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
@@ -216,12 +218,57 @@ describe("workflow HTTP contracts", () => {
     expect(
       (
         await app.request(
-          `/api/v1/admin/delivery-requests/${id}/task-nodes/n_TASK001/execution`,
-          body({ estimated_minutes: 10 }, { "X-Admin-ID": id }, "PATCH"),
+          `/api/v1/admin/delivery-requests/${id}/task-execution/nodes/n_TASK001`,
+          body({ expected_lock_version: 0, estimated_minutes: 10 }, { "X-Admin-ID": id }, "PATCH"),
         )
       ).status,
     ).toBe(400);
+    expect(
+      (
+        await app.request(
+          `/api/v1/admin/delivery-requests/${id}/task-nodes/n_TASK001/execution`,
+          body({ status: "implementing" }, { "X-Admin-ID": id }, "PATCH"),
+        )
+      ).status,
+    ).toBe(404);
     expect(services.workflow.command).not.toHaveBeenCalled();
+  });
+  it("exposes execution through the new document API with optimistic locking", async () => {
+    const { app, services } = fixture();
+    const execution = {
+      node_ref: "n_TASK001",
+      status: "implementing" as const,
+      priority: "high" as const,
+      planned_start_at: null,
+      assignee_developer_profile_ids: [id],
+      lock_version: 2,
+      updated_at: new Date().toISOString(),
+    };
+    vi.mocked(services.taskExecutions.get).mockResolvedValue({
+      schema_version: "task-execution-document/v1",
+      delivery_request_id: id,
+      nodes: [execution],
+    });
+    vi.mocked(services.taskExecutions.update).mockResolvedValue(execution);
+    const read = await app.request(`/api/v1/admin/delivery-requests/${id}/task-execution`, {
+      headers: { "X-Admin-ID": id },
+    });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({
+      data: { schema_version: "task-execution-document/v1", nodes: [execution] },
+    });
+    const updated = await app.request(
+      `/api/v1/admin/delivery-requests/${id}/task-execution/nodes/n_TASK001`,
+      body({ expected_lock_version: 1, status: "implementing" }, { "X-Admin-ID": id }, "PATCH"),
+    );
+    expect(updated.status).toBe(200);
+    expect(services.taskExecutions.update).toHaveBeenCalledWith(
+      { type: ActorType.AdminUser, id },
+      id,
+      "n_TASK001",
+      { expected_lock_version: 1, status: "implementing" },
+      expect.any(String),
+    );
   });
   it("protects Agent endpoints with a separate secret and derives the Agent identity server-side", async () => {
     const { app, services } = fixture();

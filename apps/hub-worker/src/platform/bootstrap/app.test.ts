@@ -10,6 +10,7 @@ import { organizationErrors } from "../../module/organization/domain/error";
 import type { OrganizationService } from "../../module/organization/service/organization-service";
 import type { WorkflowService } from "../../module/delivery-request/service/workflow-service";
 import type { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
+import type { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import type { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import { createHubApp, type HubServices } from "./app";
 
@@ -149,6 +150,7 @@ function fixture(readiness: { check(): Promise<void> } = { check: async () => un
     deliveryRequests: mockPort<DeliveryRequestService>(),
     workflow: mockPort<WorkflowService>(),
     taskGraphs: mockPort<TaskGraphService>(),
+    taskExecutions: mockPort<TaskExecutionService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
   };
   return { services, app: createHubApp({ readiness, services }) };

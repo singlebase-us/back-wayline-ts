@@ -5,7 +5,7 @@ import { PostgresDeveloperProfileRepository } from "../../module/developer-profi
 import { PostgresDeveloperEligibility } from "../../module/developer-profile/infra/postgres-developer-eligibility";
 import { PostgresOrganizationAccess } from "../../module/organization/infra/postgres-organization-access";
 import { PostgresOrganizationRepository } from "../../module/organization/infra/postgres-organization-repository";
-import { PostgresTaskGraphStore } from "../../module/task-graph/infra/postgres-task-graph-store";
+import { PostgresTaskExecutionStore } from "../../module/task-execution/infra/postgres-task-execution-store";
 import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
 import type { HubRepositories, HubTransaction } from "../../module/shared/app/transaction";
 import type { PostgresClient, PostgresDatabase, PostgresDatabaseProvider } from "./postgres-client";
@@ -21,7 +21,7 @@ export class PostgresHubTransaction implements HubTransaction {
         developerProfiles: new PostgresDeveloperProfileRepository(provider),
         organizationAccess: new PostgresOrganizationAccess(provider),
         developerEligibility: new PostgresDeveloperEligibility(provider),
-        taskGraphs: new PostgresTaskGraphStore(provider),
+        taskExecutions: new PostgresTaskExecutionStore(provider),
         workflow: new PostgresWorkflowStore(provider),
         deliveryRequests: new PostgresDeliveryRequestRepository(provider),
         taskDiscussions: new PostgresTaskDiscussionStore(provider),

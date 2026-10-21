@@ -22,6 +22,9 @@ import { OrganizationService } from "../../module/organization/service/organizat
 import { createAdminTaskGraphRouter } from "../../module/task-graph/controller/admin-task-graph-router";
 import { createTaskGraphRouter } from "../../module/task-graph/controller/task-graph-router";
 import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
+import { createAdminTaskExecutionRouter } from "../../module/task-execution/controller/admin-task-execution-router";
+import { createTaskExecutionRouter } from "../../module/task-execution/controller/task-execution-router";
+import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
@@ -47,6 +50,7 @@ export interface HubServices {
   developerProfiles: DeveloperProfileService;
   deliveryRequests: DeliveryRequestService;
   taskGraphs: TaskGraphService;
+  taskExecutions: TaskExecutionService;
   workflow: WorkflowService;
   taskDiscussions: TaskDiscussionService;
 }
@@ -75,6 +79,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
           deliveryRequests: new DeliveryRequestService(dependencies.transaction),
           workflow: new WorkflowService(dependencies.transaction),
           taskGraphs: new TaskGraphService(dependencies.transaction),
+          taskExecutions: new TaskExecutionService(dependencies.transaction),
           taskDiscussions: new TaskDiscussionService(dependencies.transaction),
         };
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
@@ -89,6 +94,8 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createWorkflowRouter(services.workflow, ActorType.AdminUser));
   app.route("/", createTaskGraphRouter(services.taskGraphs));
   app.route("/", createAdminTaskGraphRouter(services.taskGraphs));
+  app.route("/", createTaskExecutionRouter(services.taskExecutions));
+  app.route("/", createAdminTaskExecutionRouter(services.taskExecutions));
   app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
   return app;
 }

@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { deliveryRequests } from "../../delivery-request/domain/delivery-request";
-import { taskNodes } from "../../task-graph/domain/task-graph";
+import { taskNodeIdentities } from "../../task-execution/domain/task-execution";
 import type { CommentListQuery, TaskDiscussionStore, TaskNodeContext } from "../domain/store";
 import { taskNodeComments, type TaskNodeComment } from "../domain/task-node-comment";
 
@@ -20,9 +20,9 @@ export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
     await this.database.withDatabase(async (database) => {
       await database.insert(taskNodeComments).values(comment);
       await database
-        .update(taskNodes)
-        .set({ commentCount: sql`${taskNodes.commentCount} + 1` })
-        .where(eq(taskNodes.id, comment.taskNodeId));
+        .update(taskNodeIdentities)
+        .set({ commentCount: sql`${taskNodeIdentities.commentCount} + 1` })
+        .where(eq(taskNodeIdentities.id, comment.taskNodeId));
     });
   }
 
@@ -68,16 +68,15 @@ export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
       }
       const query = database
         .select({
-          taskNodeId: taskNodes.id,
+          taskNodeId: taskNodeIdentities.id,
           organizationId: deliveryRequests.organizationId,
         })
-        .from(taskNodes)
-        .innerJoin(deliveryRequests, eq(taskNodes.deliveryRequestId, deliveryRequests.id))
+        .from(taskNodeIdentities)
+        .innerJoin(deliveryRequests, eq(taskNodeIdentities.deliveryRequestId, deliveryRequests.id))
         .where(
           and(
-            eq(taskNodes.deliveryRequestId, deliveryRequestId),
-            eq(taskNodes.nodeRef, nodeRef),
-            eq(taskNodes.isDeleted, false),
+            eq(taskNodeIdentities.deliveryRequestId, deliveryRequestId),
+            eq(taskNodeIdentities.nodeRef, nodeRef),
             eq(deliveryRequests.isDeleted, false),
           ),
         );

@@ -153,6 +153,7 @@ export class WorkflowService {
       createdAt: now,
     };
     await repos.workflow.insertVersion(version);
+    await repos.taskExecutions.registerNodes(request.id, payload.graph.nodes, now);
     await repos.workflow.updateRequest({
       ...request,
       currentVersionId: version.id,
@@ -362,7 +363,6 @@ export class WorkflowService {
           if (request.publishedVersionId !== change.baselineVersionId) throw errors.conflict;
           const version = await this.version(repos, id, change.candidateVersionId);
           validatePublishable(version.versionPayload);
-          await repos.taskGraphs.publish(id, version.versionPayload, now);
           await repos.workflow.updateRequest({
             ...request,
             publishedVersionId: version.id,
