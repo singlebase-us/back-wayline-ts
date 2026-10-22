@@ -66,7 +66,7 @@ const changeSchema = z
 const leaseSchema = z
   .object({
     delivery_request_id: z.uuid(),
-    editor_type: z.literal("admin"),
+    editor_type: z.enum(["user", "admin"]),
     editor_id: z.uuid(),
     lease_token: z.uuid(),
     expires_at: timestamp,
@@ -161,119 +161,108 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       );
     },
   );
-  if (type === ActorType.AdminUser) {
-    router.openapi(
-      createRoute({
-        ...common,
-        method: "post",
-        path: prefix + "/edit-lease",
-        summary: "后台获取工作区编辑租约",
-        request: { params: path },
-        responses: {
-          200: jsonResponse("编辑租约", successSchema(label + "Lease", leaseSchema)),
-          ...errors,
-        },
-      }),
-      async (c) =>
-        c.json(
-          successBody(
-            presentLease(
-              await service.acquireLease(
-                actorFromRequest(c.req.raw, type),
-                c.req.valid("param").id,
-              ),
-            ),
+  router.openapi(
+    createRoute({
+      ...common,
+      method: "post",
+      path: prefix + "/edit-lease",
+      summary: summaryPrefix + "获取工作区编辑租约",
+      request: { params: path },
+      responses: {
+        200: jsonResponse("编辑租约", successSchema(label + "Lease", leaseSchema)),
+        ...errors,
+      },
+    }),
+    async (c) =>
+      c.json(
+        successBody(
+          presentLease(
+            await service.acquireLease(actorFromRequest(c.req.raw, type), c.req.valid("param").id),
           ),
-          200,
         ),
-    );
-  }
-  if (type === ActorType.AdminUser) {
-    router.openapi(
-      createRoute({
-        ...common,
-        method: "put",
-        path: prefix + "/edit-lease",
-        summary: "后台续期工作区编辑租约",
-        request: { params: path, body: jsonBody(leaseTokenSchema, "续租令牌") },
-        responses: {
-          200: jsonResponse("续租", successSchema(label + "RenewLease", leaseSchema)),
-          ...errors,
-        },
-      }),
-      async (c) =>
-        c.json(
-          successBody(
-            presentLease(
-              await service.renewLease(
-                actorFromRequest(c.req.raw, type),
-                c.req.valid("param").id,
-                c.req.valid("json").lease_token,
-              ),
-            ),
-          ),
-          200,
-        ),
-    );
-  }
-  if (type === ActorType.AdminUser) {
-    router.openapi(
-      createRoute({
-        ...common,
-        method: "delete",
-        path: prefix + "/edit-lease",
-        summary: "后台释放工作区编辑租约",
-        request: { params: path, body: jsonBody(leaseTokenSchema, "释放租约") },
-        responses: {
-          200: jsonResponse(
-            "已释放",
-            successSchema(label + "ReleaseLease", z.object({ id: z.uuid() })),
-          ),
-          ...errors,
-        },
-      }),
-      async (c) =>
-        c.json(
-          successBody(
-            await service.releaseLease(
+        200,
+      ),
+  );
+  router.openapi(
+    createRoute({
+      ...common,
+      method: "put",
+      path: prefix + "/edit-lease",
+      summary: summaryPrefix + "续期工作区编辑租约",
+      request: { params: path, body: jsonBody(leaseTokenSchema, "续租令牌") },
+      responses: {
+        200: jsonResponse("续租", successSchema(label + "RenewLease", leaseSchema)),
+        ...errors,
+      },
+    }),
+    async (c) =>
+      c.json(
+        successBody(
+          presentLease(
+            await service.renewLease(
               actorFromRequest(c.req.raw, type),
               c.req.valid("param").id,
               c.req.valid("json").lease_token,
             ),
           ),
-          200,
         ),
-    );
-  }
-  if (type === ActorType.AdminUser) {
-    router.openapi(
-      createRoute({
-        ...common,
-        method: "post",
-        path: prefix + "/versions",
-        summary: "后台保存交付版本",
-        request: { params: path, body: jsonBody(saveVersionSchema, "工作区完整快照") },
-        responses: {
-          201: jsonResponse("保存版本", successSchema(label + "SaveVersion", versionSchema)),
-          ...errors,
-        },
-      }),
-      async (c) =>
-        c.json(
-          successBody(
-            presentVersion(
-              await service.save(
-                actorFromRequest(c.req.raw, type),
-                c.req.valid("param").id,
-                c.req.valid("json"),
-                c.get("requestId"),
-              ),
+        200,
+      ),
+  );
+  router.openapi(
+    createRoute({
+      ...common,
+      method: "delete",
+      path: prefix + "/edit-lease",
+      summary: summaryPrefix + "释放工作区编辑租约",
+      request: { params: path, body: jsonBody(leaseTokenSchema, "释放租约") },
+      responses: {
+        200: jsonResponse(
+          "已释放",
+          successSchema(label + "ReleaseLease", z.object({ id: z.uuid() })),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) =>
+      c.json(
+        successBody(
+          await service.releaseLease(
+            actorFromRequest(c.req.raw, type),
+            c.req.valid("param").id,
+            c.req.valid("json").lease_token,
+          ),
+        ),
+        200,
+      ),
+  );
+  router.openapi(
+    createRoute({
+      ...common,
+      method: "post",
+      path: prefix + "/versions",
+      summary: summaryPrefix + "保存交付版本",
+      request: { params: path, body: jsonBody(saveVersionSchema, "工作区完整快照") },
+      responses: {
+        201: jsonResponse("保存版本", successSchema(label + "SaveVersion", versionSchema)),
+        ...errors,
+      },
+    }),
+    async (c) =>
+      c.json(
+        successBody(
+          presentVersion(
+            await service.save(
+              actorFromRequest(c.req.raw, type),
+              c.req.valid("param").id,
+              c.req.valid("json"),
+              c.get("requestId"),
             ),
           ),
-          201,
         ),
-    );
-  }
+        201,
+      ),
+  );
   router.openapi(
     createRoute({
       ...common,
@@ -321,36 +310,34 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         200,
       ),
   );
-  if (type === ActorType.AdminUser) {
-    router.openapi(
-      createRoute({
-        ...common,
-        method: "post",
-        path: prefix + "/versions/{versionId}/restore",
-        summary: "后台恢复交付历史版本",
-        request: { params: versionPath, body: jsonBody(restoreVersionSchema, "恢复历史版本") },
-        responses: {
-          201: jsonResponse("新恢复版本", successSchema(label + "Restore", versionSchema)),
-          ...errors,
-        },
-      }),
-      async (c) =>
-        c.json(
-          successBody(
-            presentVersion(
-              await service.restore(
-                actorFromRequest(c.req.raw, type),
-                c.req.valid("param").id,
-                c.req.valid("param").versionId,
-                c.req.valid("json"),
-                c.get("requestId"),
-              ),
+  router.openapi(
+    createRoute({
+      ...common,
+      method: "post",
+      path: prefix + "/versions/{versionId}/restore",
+      summary: summaryPrefix + "恢复交付历史版本",
+      request: { params: versionPath, body: jsonBody(restoreVersionSchema, "恢复历史版本") },
+      responses: {
+        201: jsonResponse("新恢复版本", successSchema(label + "Restore", versionSchema)),
+        ...errors,
+      },
+    }),
+    async (c) =>
+      c.json(
+        successBody(
+          presentVersion(
+            await service.restore(
+              actorFromRequest(c.req.raw, type),
+              c.req.valid("param").id,
+              c.req.valid("param").versionId,
+              c.req.valid("json"),
+              c.get("requestId"),
             ),
           ),
-          201,
         ),
-    );
-  }
+        201,
+      ),
+  );
   router.openapi(
     createRoute({
       ...common,

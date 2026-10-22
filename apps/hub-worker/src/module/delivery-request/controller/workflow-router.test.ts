@@ -86,25 +86,88 @@ describe("workflow HTTP contracts", () => {
     );
   });
 
-  it("does not expose direct user editing routes", async () => {
+  it("exposes lease, save and restore routes to Hub users", async () => {
     const { app, services } = fixture();
-    for (const [method, suffix] of [
-      ["POST", "edit-lease"],
-      ["PUT", "edit-lease"],
-      ["DELETE", "edit-lease"],
-      ["POST", "versions"],
-      ["POST", `versions/${versionId}/restore`],
-    ]) {
+    const at = new Date();
+    const lease = {
+      deliveryRequestId: id,
+      editorType: "user" as const,
+      editorId: id,
+      leaseToken: crypto.randomUUID(),
+      expiresAt: at,
+      acquiredAt: at,
+      updatedAt: at,
+    };
+    const version = {
+      id: versionId,
+      deliveryRequestId: id,
+      versionPayload: payload,
+      contentHash: "00".repeat(32),
+      name: null,
+      description: null,
+      isAutosaved: false,
+      sourceAgentAnalysisId: null,
+      createdByType: "user" as const,
+      createdById: id,
+      createdAt: at,
+    };
+    vi.mocked(services.workflow.acquireLease).mockResolvedValue(lease);
+    vi.mocked(services.workflow.renewLease).mockResolvedValue(lease);
+    vi.mocked(services.workflow.releaseLease).mockResolvedValue({ id });
+    vi.mocked(services.workflow.save).mockResolvedValue(version);
+    vi.mocked(services.workflow.restore).mockResolvedValue(version);
+
+    expect(
+      (
+        await app.request(`/api/v1/delivery-requests/${id}/edit-lease`, {
+          method: "POST",
+          headers: { "X-User-ID": id },
+        })
+      ).status,
+    ).toBe(200);
+    for (const method of ["PUT", "DELETE"]) {
       expect(
         (
           await app.request(
-            `/api/v1/delivery-requests/${id}/${suffix}`,
-            body({}, { "X-User-ID": id }, method),
+            `/api/v1/delivery-requests/${id}/edit-lease`,
+            body({ lease_token: id }, { "X-User-ID": id }, method),
           )
         ).status,
-      ).toBe(404);
+      ).toBe(200);
     }
-    expect(services.workflow.save).not.toHaveBeenCalled();
+    expect(
+      (
+        await app.request(
+          `/api/v1/delivery-requests/${id}/versions`,
+          body({ payload, expected_current_version_id: versionId, lease_token: id }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await app.request(
+          `/api/v1/delivery-requests/${id}/versions/${versionId}/restore`,
+          body({ expected_current_version_id: versionId, lease_token: id }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(services.workflow.acquireLease).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      id,
+    );
+    expect(services.workflow.save).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      id,
+      expect.objectContaining({ payload, lease_token: id }),
+      expect.any(String),
+    );
+    expect(services.workflow.restore).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      id,
+      versionId,
+      { expected_current_version_id: versionId, lease_token: id },
+      expect.any(String),
+    );
     expect(
       (
         await app.request(
@@ -119,10 +182,15 @@ describe("workflow HTTP contracts", () => {
     ).toBe(400);
     expect(services.workflow.command).not.toHaveBeenCalled();
     const paths = createHubOpenApiDocument().paths!;
-    expect(paths["/api/v1/delivery-requests/{id}/versions"]?.post).toBeUndefined();
-    expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]).toBeUndefined();
+    expect(paths["/api/v1/delivery-requests/{id}/versions"]?.post).toBeDefined();
+    expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]?.post).toBeDefined();
+    expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]?.put).toBeDefined();
+    expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]?.delete).toBeDefined();
+    expect(
+      paths["/api/v1/delivery-requests/{id}/versions/{versionId}/restore"]?.post,
+    ).toBeDefined();
   });
-  it("rejects unauthorized editing and Agent lease access at the service boundary", async () => {
+  it("keeps Agent lease and restore access and user candidate replacement forbidden", async () => {
     const run = vi.fn();
     const service = new WorkflowService({ run });
     const user = { type: ActorType.HubUser, id };
@@ -132,35 +200,29 @@ describe("workflow HTTP contracts", () => {
       expected_current_version_id: versionId,
       is_autosaved: false,
     };
-    for (const operation of [
-      () => service.acquireLease(user, id),
-      () => service.renewLease(user, id, id),
-      () => service.releaseLease(user, id, id),
-      () => service.save(user, id, input, "test"),
-      () => service.restore(user, id, versionId, input, "test"),
-      () =>
-        service.command(
-          user,
-          id,
-          id,
-          {
-            action: "replace_candidate",
-            expected_lock_version: 0,
-            candidate_version_id: versionId,
-          },
-          "test",
-        ),
-    ])
-      await expect(operation()).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.command(
+        user,
+        id,
+        id,
+        {
+          action: "replace_candidate",
+          expected_lock_version: 0,
+          candidate_version_id: versionId,
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 403 });
     for (const operation of [
       () => service.acquireLease({ type: "agent", id }, id),
       () => service.renewLease({ type: "agent", id }, id, id),
       () => service.releaseLease({ type: "agent", id }, id, id),
+      () => service.restore({ type: "agent", id }, id, versionId, input, "test"),
     ])
       await expect(operation()).rejects.toMatchObject({ status: 403 });
     expect(run).not.toHaveBeenCalled();
   });
-  it("maps admin save requests to the service with a trusted identity", async () => {
+  it("maps Hub user and admin save requests to the service with a trusted identity", async () => {
     const { app, services } = fixture();
     vi.mocked(services.workflow.save).mockResolvedValue({
       id: versionId,
@@ -175,7 +237,7 @@ describe("workflow HTTP contracts", () => {
       createdById: id,
       createdAt: new Date(),
     });
-    for (const type of [ActorType.AdminUser]) {
+    for (const type of [ActorType.HubUser, ActorType.AdminUser]) {
       const response = await app.request(
         `/api/v1/${type === ActorType.AdminUser ? "admin/" : ""}delivery-requests/${id}/versions`,
         body(

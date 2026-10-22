@@ -20,14 +20,14 @@ const leaseDurationMs = 60_000;
 export class WorkflowService {
   constructor(private readonly transaction: WorkflowTransaction) {}
 
-  private requireEditor(actor: WorkflowActor | null) {
+  private requireCandidateEditor(actor: WorkflowActor | null) {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
     if (actor.type === "user") throw errors.forbidden;
   }
 
   private requireLeaseEditor(actor: WorkflowActor | null) {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
-    if (actor.type !== "admin") throw errors.forbidden;
+    if (actor.type === "agent") throw errors.forbidden;
   }
 
   private async access<T>(
@@ -74,13 +74,14 @@ export class WorkflowService {
   async acquireLease(actor: WorkflowActor | null, id: string) {
     this.requireLeaseEditor(actor);
     return this.access(actor, id, async (repos, _request, owner) => {
+      if (owner.type === "agent") throw errors.forbidden;
       const now = await repos.workflow.now();
       const existing = await repos.workflow.findLease(id);
       // Even the same actor in another tab must present a token to renew.
       if (existing && existing.expiresAt > now) throw errors.conflict;
       const lease = {
         deliveryRequestId: id,
-        editorType: "admin" as const,
+        editorType: owner.type,
         editorId: owner.id,
         leaseToken: crypto.randomUUID(),
         acquiredAt: now,
@@ -114,7 +115,6 @@ export class WorkflowService {
     });
   }
   async save(actor: WorkflowActor | null, id: string, input: SaveVersionInput, requestId: string) {
-    this.requireEditor(actor);
     return this.access(actor, id, (repos, request, owner) =>
       this.saveInTransaction(repos, request, owner, input, requestId),
     );
@@ -145,7 +145,7 @@ export class WorkflowService {
       }
     }
     const now = await repos.workflow.now();
-    if (actor.type === "admin") {
+    if (actor.type !== "agent") {
       if (!("lease_token" in input)) throw errors.invalidInput;
       await this.requireLease(repos, request.id, actor, input.lease_token, now);
     }
@@ -190,7 +190,7 @@ export class WorkflowService {
     input: { lease_token: string; expected_current_version_id: string },
     requestId: string,
   ) {
-    this.requireEditor(actor);
+    this.requireLeaseEditor(actor);
     return this.access(actor, id, async (repos, request, owner) => {
       const old = await this.version(repos, id, versionId);
       return this.saveInTransaction(
@@ -319,7 +319,7 @@ export class WorkflowService {
     input: ChangeCommand,
     requestId: string,
   ) {
-    if (input.action === "replace_candidate") this.requireEditor(actor);
+    if (input.action === "replace_candidate") this.requireCandidateEditor(actor);
     return this.access(actor, id, async (repos, request, owner) => {
       const change = await repos.workflow.findChange(id, changeId);
       if (!change) throw errors.notFound;

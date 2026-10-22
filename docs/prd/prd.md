@@ -111,7 +111,7 @@ MVP 组织角色：
 
 已知的权限差异：Collaborator 不得删除组织、移除成员或重命名组织。
 
-Owner 和 Collaborator 都可以创建所在 Organization 的 Delivery Request，并持续追加或调整需求描述；他们不能直接创建、删除或修改正式任务图中的 Task Node、Dependency Edge、负责人、状态、评论和工时。客户需要变更交付计划时，只能通过需求修订或线下沟通与开发者协商，由内部写入口实施变更。
+Owner 和 Collaborator 都可以创建所在 Organization 的 Delivery Request，并持续追加或调整需求描述。他们可以取得短期排他租约后编辑共享工作区的 Task Node 和 Dependency Edge，但不能绕过 User/Admin 双确认直接修改正式任务图，也不能修改负责人、状态、评论和工时。
 
 > 待拍板：除上述规则外，Owner 与 Collaborator 的完整权限矩阵仍未定义，尤其是成员加入、需求提交和服务用量查看。
 
@@ -221,8 +221,7 @@ Summary Node 不参与实际执行，不应拥有状态、优先级、负责人�
 - 删除整个 Delivery Request 时，删除或归档其完整任务图；
 - 所有未被其他普通节点依赖的末端节点最终指向 Summary Node。
 
-Hub User 对正式任务图和执行态只读，不能直接执行上述结构变更或发表评论。Hub User 可以通过新增
-Delivery Request 修订或线下沟通提出变更意图，但最终修改必须由内部写入口完成并留下操作记录。
+Hub User 对正式任务图和执行态只读，不能发表执行评论。Hub User 可以通过排他租约编辑 Current 工作区并保存不可变 Version；只有 User 与 Admin 确认同一 Candidate 后，该 Version 才成为正式任务图。
 
 DAG 完整性属于业务层契约。任务图应用服务必须在同一事务内校验无环、唯一 Summary Node、末端节点汇聚和软删除一致性，再持久化图结构。数据库只负责外键、同一 Delivery Request 内连边、禁止自环、重复边和局部唯一性等结构约束，不使用递归触发器实现 DAG 业务规则。
 

@@ -355,6 +355,37 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
   });
+  it("lets a Hub user lease the workspace, save a version and restore history", async () => {
+    const initialVersionId = request.currentVersionId;
+    const lease = await workflow.acquireLease(user, request.id);
+    expect(lease).toMatchObject({ editorType: "user", editorId: user.id });
+
+    const saved = await workflow.save(
+      user,
+      request.id,
+      {
+        payload: payload(),
+        lease_token: lease.leaseToken,
+        expected_current_version_id: initialVersionId,
+        is_autosaved: false,
+      },
+      "test",
+    );
+    expect(saved).toMatchObject({ createdByType: "user", createdById: user.id });
+
+    const restored = await workflow.restore(
+      user,
+      request.id,
+      initialVersionId,
+      { lease_token: lease.leaseToken, expected_current_version_id: saved.id },
+      "test",
+    );
+    expect(restored).toMatchObject({
+      createdByType: "user",
+      createdById: user.id,
+      versionPayload: { graph: { nodes: [], edges: [] } },
+    });
+  });
   it("rejects old tokens after expiration and takeover and never discloses the token in workspace", async () => {
     const old = await workflow.acquireLease(admin, request.id);
     await sql.query(
