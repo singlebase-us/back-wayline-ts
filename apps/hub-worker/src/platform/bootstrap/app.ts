@@ -13,9 +13,10 @@ import type { AvatarStorage } from "../../module/developer-profile/domain/avatar
 import { OssAvatarStorage } from "../../module/developer-profile/infra/oss-avatar-storage";
 import { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
 import { createAdminDeliveryRequestRouter } from "../../module/delivery-request/controller/admin-delivery-request-router";
-import { createAgentDeliveryRequestRouter } from "../../module/delivery-request/controller/agent-delivery-request-router";
 import { createDeliveryRequestRouter } from "../../module/delivery-request/controller/delivery-request-router";
+import { createOfflineWorkflowRouter } from "../../module/delivery-request/controller/offline-workflow-router";
 import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
+import { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import { createAdminOrganizationRouter } from "../../module/organization/controller/admin-organization-router";
 import { createOrganizationRouter } from "../../module/organization/controller/organization-router";
@@ -59,6 +60,7 @@ export interface HubServices {
   organizations: OrganizationService;
   developerProfiles: DeveloperProfileService;
   deliveryRequests: DeliveryRequestService;
+  deliveryRequestContext: DeliveryRequestContextQuery;
   taskGraphs: TaskGraphService;
   taskExecutions: TaskExecutionService;
   workflow: WorkflowService;
@@ -91,6 +93,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
             dependencies.avatarStorage,
           ),
           deliveryRequests: new DeliveryRequestService(dependencies.transaction),
+          deliveryRequestContext: new DeliveryRequestContextQuery(dependencies.transaction),
           workflow: new WorkflowService(dependencies.transaction),
           taskGraphs: new TaskGraphService(dependencies.transaction),
           taskExecutions: new TaskExecutionService(dependencies.transaction),
@@ -103,7 +106,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createAdminDeveloperProfileRouter(services.developerProfiles));
   app.route("/", createDeliveryRequestRouter(services.deliveryRequests));
   app.route("/", createAdminDeliveryRequestRouter(services.deliveryRequests));
-  app.route("/", createAgentDeliveryRequestRouter(services.deliveryRequests));
+  app.route("/", createOfflineWorkflowRouter(services.deliveryRequestContext, services.workflow));
   app.route("/", createAgentWorkflowRouter(services.workflow, dependencies.agentApiKey));
   app.route("/", createWorkflowRouter(services.workflow, ActorType.HubUser));
   app.route("/", createWorkflowRouter(services.workflow, ActorType.AdminUser));

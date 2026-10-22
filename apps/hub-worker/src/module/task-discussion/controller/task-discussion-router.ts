@@ -10,6 +10,7 @@ import {
 import { taskDiscussionErrors } from "../domain/error";
 import type { TaskDiscussionService } from "../service/task-discussion-service";
 import { presentComment } from "./task-discussion-http";
+import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 
 const commentPageSuccess = pageSchema("TaskNodeCommentPageSuccess", taskNodeCommentSchema);
 const commonErrors = {
@@ -34,7 +35,10 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
       summary: "列出任务节点评论",
       tags: ["任务评论"],
       security: [{ BearerAuth: [] }],
-      request: { params: taskNodeCommentPathSchema, query: listCommentsQuerySchema },
+      request: {
+        params: taskNodeCommentPathSchema,
+        query: listCommentsQuerySchema.extend(organizationBoundaryQuerySchema.shape),
+      },
       responses: { 200: jsonResponse("评论列表", commentPageSuccess), ...commonErrors },
     }),
     async (c) => {
@@ -44,6 +48,7 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
         params.id,
         params.nodeRef,
         c.req.valid("query"),
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(
         pageBody(
@@ -56,4 +61,8 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
   );
 
   return router;
+}
+
+function boundary(organizationId: string | undefined) {
+  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

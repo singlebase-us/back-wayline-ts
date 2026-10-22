@@ -1,5 +1,6 @@
 import type {
   AdminDeliveryRequestListItemView,
+  DeliveryRequestListItemView,
   DeliveryRequestView,
   TaskGroupView,
 } from "../app/dto";
@@ -38,7 +39,24 @@ export function presentAdminDeliveryRequestListItem(
   result: DeliveryRequestReadModel,
 ): AdminDeliveryRequestListItemView {
   return {
-    ...presentDeliveryRequest(result.request),
+    ...presentDeliveryRequestListItem(result),
     organization_name: result.organizationName,
+  };
+}
+
+export function presentDeliveryRequestListItem(
+  result: DeliveryRequestReadModel,
+): DeliveryRequestListItemView {
+  return {
+    ...presentDeliveryRequest(result.request),
+    open_change: result.openChange
+      ? {
+          id: result.openChange.id,
+          status: result.openChange.status,
+          user_confirmed: result.openChange.userConfirmed,
+          admin_confirmed: result.openChange.adminConfirmed,
+          updated_at: result.openChange.updatedAt.toISOString(),
+        }
+      : null,
   };
 }

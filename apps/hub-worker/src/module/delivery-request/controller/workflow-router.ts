@@ -39,7 +39,7 @@ export const versionSchema = z
     created_at: timestamp,
   })
   .meta({ id: "DeliveryRequestVersion" });
-const changeSchema = z
+export const changeSchema = z
   .object({
     id: z.uuid(),
     delivery_request_id: z.uuid(),
@@ -93,6 +93,9 @@ const diffSchema = z
 const path = z.object({ id: z.uuid() });
 const versionPath = path.extend({ versionId: z.uuid() });
 const changePath = path.extend({ changeId: z.uuid() });
+const organizationQuery = z.object({ organization_id: z.uuid().optional() });
+const pageQuery = pageQuerySchema.extend(organizationQuery.shape);
+const diffQuery = z.object({ before: z.uuid(), after: z.uuid() }).extend(organizationQuery.shape);
 const errors = {
   400: jsonResponse("Invalid input", errorResponseSchema),
   401: jsonResponse("Unauthenticated", errorResponseSchema),
@@ -269,17 +272,19 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "get",
       path: prefix + "/versions",
       summary: summaryPrefix + "列出交付版本",
-      request: { params: path, query: pageQuerySchema },
+      request: { params: path, query: pageQuery },
       responses: {
         200: jsonResponse("版本历史", pageSchema(label + "Versions", versionSchema)),
         ...errors,
       },
     }),
     async (c) => {
+      const query = c.req.valid("query");
       const page = await service.listVersions(
         actorFromRequest(c.req.raw, type),
         c.req.valid("param").id,
-        c.req.valid("query"),
+        { limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) },
+        boundary(query.organization_id),
       );
       return c.json(pageBody(page.items.map(presentVersion), page.nextCursor), 200);
     },
@@ -290,7 +295,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "get",
       path: prefix + "/versions/{versionId}",
       summary: summaryPrefix + "获取交付版本详情",
-      request: { params: versionPath },
+      request: { params: versionPath, query: organizationQuery },
       responses: {
         200: jsonResponse("版本详情", successSchema(label + "Version", versionSchema)),
         ...errors,
@@ -304,6 +309,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
               actorFromRequest(c.req.raw, type),
               c.req.valid("param").id,
               c.req.valid("param").versionId,
+              boundary(c.req.valid("query").organization_id),
             ),
           ),
         ),
@@ -344,7 +350,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "get",
       path: prefix + "/version-diff",
       summary: summaryPrefix + "比较交付版本差异",
-      request: { params: path, query: z.object({ before: z.uuid(), after: z.uuid() }) },
+      request: { params: path, query: diffQuery },
       responses: {
         200: jsonResponse("版本差异", successSchema(label + "Diff", diffSchema)),
         ...errors,
@@ -358,6 +364,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
             c.req.valid("param").id,
             c.req.valid("query").before,
             c.req.valid("query").after,
+            boundary(c.req.valid("query").organization_id),
           ),
         ),
         200,
@@ -369,7 +376,11 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "post",
       path: prefix + "/changes",
       summary: summaryPrefix + "发起交付版本审批",
-      request: { params: path, body: jsonBody(createChangeSchema, "发起审批") },
+      request: {
+        params: path,
+        query: organizationQuery,
+        body: jsonBody(createChangeSchema, "发起审批"),
+      },
       responses: {
         201: jsonResponse("审批请求", successSchema(label + "CreateChange", changeSchema)),
         ...errors,
@@ -384,6 +395,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
               c.req.valid("param").id,
               c.req.valid("json"),
               c.get("requestId"),
+              boundary(c.req.valid("query").organization_id),
             ),
           ),
         ),
@@ -396,17 +408,19 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "get",
       path: prefix + "/changes",
       summary: summaryPrefix + "列出交付版本审批",
-      request: { params: path, query: pageQuerySchema },
+      request: { params: path, query: pageQuery },
       responses: {
         200: jsonResponse("审批历史", pageSchema(label + "Changes", changeSchema)),
         ...errors,
       },
     }),
     async (c) => {
+      const query = c.req.valid("query");
       const page = await service.listChanges(
         actorFromRequest(c.req.raw, type),
         c.req.valid("param").id,
-        c.req.valid("query"),
+        { limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) },
+        boundary(query.organization_id),
       );
       return c.json(pageBody(page.items.map(presentChange), page.nextCursor), 200);
     },
@@ -417,7 +431,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       method: "get",
       path: prefix + "/changes/{changeId}",
       summary: summaryPrefix + "获取交付版本审批详情",
-      request: { params: changePath },
+      request: { params: changePath, query: organizationQuery },
       responses: {
         200: jsonResponse(
           "审批详情",
@@ -434,6 +448,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         actorFromRequest(c.req.raw, type),
         c.req.valid("param").id,
         c.req.valid("param").changeId,
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody({ change: presentChange(result.change), diff: result.diff }), 200);
     },
@@ -446,6 +461,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       summary: summaryPrefix + "执行交付版本审批命令",
       request: {
         params: changePath,
+        query: organizationQuery,
         body: jsonBody(
           type === ActorType.AdminUser ? changeCommandSchema : userChangeCommandSchema,
           "审批命令（仅管理员可更换候选）",
@@ -466,6 +482,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
               c.req.valid("param").changeId,
               c.req.valid("json"),
               c.get("requestId"),
+              boundary(c.req.valid("query").organization_id),
             ),
           ),
         ),
@@ -473,6 +490,10 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ),
   );
   return router;
+}
+
+function boundary(organizationId: string | undefined) {
+  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }
 export function presentVersion(v: DeliveryRequestVersion) {
   return {

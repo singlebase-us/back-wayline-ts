@@ -1,7 +1,6 @@
 import type { PageCursor } from "@wayline/common/pagination";
 import type { DeliveryRequest } from "../domain/delivery-request";
 import type { DeliveryRequestVersion, DeliveryRequestChange, EditLease } from "../domain/workflow";
-import type { DeliveryRequestVersionSubmission } from "../domain/workflow";
 import type { WorkflowStore } from "../domain/workflow-store";
 import type { CacheStore, WorkflowVersionCache } from "../../shared/app/cache";
 
@@ -58,14 +57,6 @@ export class CachedWorkflowStore implements WorkflowStore {
 
   findAnalysisVersion(analysisId: string): Promise<DeliveryRequestVersion | null> {
     return this.delegate.findAnalysisVersion(analysisId);
-  }
-
-  findVersionSubmission(clientSessionId: string, requestId: string, idempotencyKey: string) {
-    return this.delegate.findVersionSubmission(clientSessionId, requestId, idempotencyKey);
-  }
-
-  insertVersionSubmission(submission: DeliveryRequestVersionSubmission) {
-    return this.delegate.insertVersionSubmission(submission);
   }
 
   listVersions(requestId: string, query: { limit: number; cursor?: PageCursor }) {

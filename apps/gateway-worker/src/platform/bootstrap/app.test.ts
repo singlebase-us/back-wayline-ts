@@ -147,7 +147,7 @@ describe("gateway worker", () => {
       GATEWAY_HUB_SERVICE: downstream,
     };
     const response = await app.request(
-      "http://gateway/hub/api/v1/agent/tasks",
+      "http://gateway/hub/api/v1/organizations",
       { headers: { Authorization: "Bearer cli-access-token" } },
       env,
     );
@@ -159,7 +159,7 @@ describe("gateway worker", () => {
     });
   });
 
-  it("confines CLI credentials to Agent API and current-session routes", async () => {
+  it("confines CLI credentials to allowlisted User APIs and current-session routes", async () => {
     const user = new MockFetcher(() => new Response("user"));
     const verifier: TokenVerifier = {
       verify: async () => ({
@@ -184,6 +184,15 @@ describe("gateway worker", () => {
     });
     expect(user.requests).toHaveLength(0);
 
+    const hub = new MockFetcher(() => new Response("hub"));
+    const blockedWrite = await app.request(
+      `http://gateway/hub/api/v1/organizations/${userId}`,
+      { method: "PATCH", headers: { Authorization: "Bearer cli-access-token" } },
+      { ...testEnv(user), GATEWAY_HUB_SERVICE: hub },
+    );
+    expect(blockedWrite.status).toBe(403);
+    expect(hub.requests).toHaveLength(0);
+
     const session = await app.request(
       "http://gateway/user/api/v1/user/cli/session",
       { headers: { Authorization: "Bearer cli-access-token" } },
@@ -193,7 +202,60 @@ describe("gateway worker", () => {
     expect(user.requests).toHaveLength(1);
   });
 
-  it("requires CLI credentials for Agent API", async () => {
+  it("allows CLI workflow tools but blocks online editor and organization writes", async () => {
+    const hub = new MockFetcher(() => new Response("hub"));
+    const verifier: TokenVerifier = {
+      verify: async () => ({
+        id: userId,
+        actorType: ActorType.HubUser,
+        cli: {
+          clientId: "wayline-cli",
+          sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+        },
+      }),
+    };
+    const app = createGatewayApp({ verifier });
+    const env = {
+      ...testEnv(new MockFetcher(() => new Response("user"))),
+      GATEWAY_HUB_SERVICE: hub,
+    };
+    const headers = { Authorization: "Bearer cli-access-token" };
+    const allowed: Array<[string, string]> = [
+      ["GET", "/hub/api/v1/organizations"],
+      ["POST", `/hub/api/v1/organizations/${userId}/task-groups`],
+      ["PATCH", `/hub/api/v1/task-groups/${userId}?organization_id=${userId}`],
+      ["GET", `/hub/api/v1/delivery-requests/${userId}/context?organization_id=${userId}`],
+      [
+        "POST",
+        `/hub/api/v1/delivery-requests/${userId}/version-submissions?organization_id=${userId}`,
+      ],
+      [
+        "POST",
+        `/hub/api/v1/delivery-requests/${userId}/changes/${userId}/commands?organization_id=${userId}`,
+      ],
+      ["GET", `/hub/api/v1/developer-profiles/${userId}`],
+    ];
+    for (const [method, path] of allowed) {
+      expect((await app.request(`http://gateway${path}`, { method, headers }, env)).status).toBe(
+        200,
+      );
+    }
+
+    const blocked: Array<[string, string]> = [
+      ["POST", "/hub/api/v1/organizations"],
+      ["POST", `/hub/api/v1/delivery-requests/${userId}/edit-lease`],
+      ["GET", `/hub/api/v1/delivery-requests/${userId}/context`],
+      ["GET", "/hub/api/v1/admin/delivery-requests"],
+    ];
+    for (const [method, path] of blocked) {
+      expect((await app.request(`http://gateway${path}`, { method, headers }, env)).status).toBe(
+        403,
+      );
+    }
+    expect(hub.requests).toHaveLength(allowed.length);
+  });
+
+  it("lets browser credentials use the same User APIs without the CLI allowlist", async () => {
     const hub = new MockFetcher(() => new Response("hub"));
     const app = createGatewayApp({
       verifier: { verify: async () => ({ id: userId, actorType: ActorType.HubUser }) },
@@ -204,15 +266,12 @@ describe("gateway worker", () => {
     };
 
     const response = await app.request(
-      "http://gateway/hub/api/v1/agent/tasks",
-      { headers: { Authorization: "Bearer web-access-token" } },
+      `http://gateway/hub/api/v1/organizations/${userId}`,
+      { method: "PATCH", headers: { Authorization: "Bearer web-access-token" } },
       env,
     );
-    expect(response.status).toBe(403);
-    expect(await response.json<{ error: { code: string } }>()).toMatchObject({
-      error: { code: "gateway_agent_route_forbidden" },
-    });
-    expect(hub.requests).toHaveLength(0);
+    expect(response.status).toBe(200);
+    expect(hub.requests).toHaveLength(1);
   });
 
   it("forwards an invalid token as an anonymous request", async () => {

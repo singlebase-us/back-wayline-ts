@@ -1,6 +1,14 @@
 import type { PageCursor } from "@wayline/common/pagination";
 import type { DeliveryRequest, TaskGroup } from "./delivery-request";
 
+export interface OpenChangeSummary {
+  id: string;
+  status: "waiting_review" | "changes_requested";
+  userConfirmed: boolean;
+  adminConfirmed: boolean;
+  updatedAt: Date;
+}
+
 export interface DeliveryRequestListQuery {
   limit: number;
   cursor?: PageCursor;
@@ -14,6 +22,7 @@ export interface DeliveryRequestListQuery {
 export interface DeliveryRequestReadModel {
   request: DeliveryRequest;
   organizationName: string;
+  openChange: OpenChangeSummary | null;
 }
 
 export interface DeliveryRequestRepository {

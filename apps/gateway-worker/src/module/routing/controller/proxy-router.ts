@@ -22,11 +22,8 @@ export function createProxyRouter(
     const route = resolver.resolve(sourceUrl.pathname);
     if (!route) return gatewayError(c, gatewayErrors.routeNotFound);
     const principal = c.get("principal");
-    if (principal?.cli && !cliRouteAllowed(sourceUrl.pathname)) {
+    if (principal?.cli && !cliRouteAllowed(c.req.method, sourceUrl)) {
       return gatewayError(c, gatewayErrors.cliRouteForbidden);
-    }
-    if (!principal?.cli && isAgentApi(sourceUrl.pathname)) {
-      return gatewayError(c, gatewayErrors.agentRouteForbidden);
     }
 
     const upstreamUrl = new URL(route.upstreamPath, `https://${route.target}.internal`);
@@ -93,12 +90,40 @@ function trustedHeaders(
   return headers;
 }
 
-function cliRouteAllowed(path: string): boolean {
-  return isAgentApi(path) || path === "/user/api/v1/user/cli/session";
-}
-
-function isAgentApi(path: string): boolean {
-  return path === "/hub/api/v1/agent" || path.startsWith("/hub/api/v1/agent/");
+function cliRouteAllowed(method: string, url: URL): boolean {
+  const path = url.pathname;
+  if (path === "/user/api/v1/user/cli/session") return method === "GET" || method === "DELETE";
+  const rules: Array<[string, RegExp, organizationBounded?: boolean]> = [
+    ["GET", /^\/hub\/api\/v1\/organizations(?:\/[^/]+)?$/u],
+    ["GET", /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests)$/u],
+    ["POST", /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests)$/u],
+    ["PATCH", /^\/hub\/api\/v1\/task-groups\/[^/]+$/u, true],
+    ["DELETE", /^\/hub\/api\/v1\/task-groups\/[^/]+$/u, true],
+    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+$/u, true],
+    ["PATCH", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/content$/u, true],
+    ["PUT", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-group$/u, true],
+    [
+      "GET",
+      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:context|versions|version-diff|changes|task-graph|task-execution)$/u,
+      true,
+    ],
+    ["POST", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:version-submissions|changes)$/u, true],
+    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/versions\/[^/]+$/u, true],
+    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/changes\/[^/]+$/u, true],
+    ["POST", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/changes\/[^/]+\/commands$/u, true],
+    [
+      "GET",
+      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-graph\/nodes\/[^/]+\/comments$/u,
+      true,
+    ],
+    ["GET", /^\/hub\/api\/v1\/developer-profiles(?:\/[^/]+)?$/u],
+  ];
+  return rules.some(
+    ([allowedMethod, pattern, organizationBounded]) =>
+      method === allowedMethod &&
+      pattern.test(path) &&
+      (!organizationBounded || Boolean(url.searchParams.get("organization_id"))),
+  );
 }
 
 function gatewayError(

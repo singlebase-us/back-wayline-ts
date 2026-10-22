@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DeveloperProfile } from "../../module/developer-profile/domain/developer-profile";
 import type { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
 import type { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
+import type { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
 import type { Organization } from "../../module/organization/domain/organization";
 import { organizationErrors } from "../../module/organization/domain/error";
 import type { OrganizationService } from "../../module/organization/service/organization-service";
@@ -195,6 +196,7 @@ function fixture(readiness: { check(): Promise<void> } = { check: async () => un
     organizations: mockPort<OrganizationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
     deliveryRequests: mockPort<DeliveryRequestService>(),
+    deliveryRequestContext: mockPort<DeliveryRequestContextQuery>(),
     workflow: mockPort<WorkflowService>(),
     taskGraphs: mockPort<TaskGraphService>(),
     taskExecutions: mockPort<TaskExecutionService>(),

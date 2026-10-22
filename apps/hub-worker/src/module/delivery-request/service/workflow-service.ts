@@ -1,7 +1,13 @@
 import { paginateByCursor } from "@wayline/common/pagination";
+import type { OrganizationBoundary } from "../../shared/app/context";
 import type { WorkflowRepositories, WorkflowTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
-import type { SaveVersionInput, CreateChangeInput, ChangeCommand } from "../app/workflow-dto";
+import type {
+  SaveVersionInput,
+  CreateChangeInput,
+  ChangeCommand,
+  OfflineVersionSubmission,
+} from "../app/workflow-dto";
 import {
   canonicalPayload,
   payloadHash,
@@ -22,7 +28,7 @@ export class WorkflowService {
 
   private requireCandidateEditor(actor: WorkflowActor | null) {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
-    if (actor.type === "user") throw errors.forbidden;
+    if (actor.type === "agent") throw errors.forbidden;
   }
 
   private requireLeaseEditor(actor: WorkflowActor | null) {
@@ -38,13 +44,23 @@ export class WorkflowService {
       request: DeliveryRequest,
       actor: WorkflowActor,
     ) => Promise<T>,
+    boundary: OrganizationBoundary = {},
   ): Promise<T> {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
-    if (!isUuid(id)) throw errors.invalidInput;
+    if (
+      !isUuid(id) ||
+      (boundary.expectedOrganizationId && !isUuid(boundary.expectedOrganizationId))
+    )
+      throw errors.invalidInput;
     return this.transaction.run(async (repos) => {
       // Every aggregate command takes this lock first; change and lease rows cannot race or deadlock each other.
       const request = await repos.deliveryRequests.lockDeliveryRequest(id);
-      if (!request || !(await repos.organizationAccess.exists(request.organizationId)))
+      if (
+        !request ||
+        (boundary.expectedOrganizationId &&
+          request.organizationId !== boundary.expectedOrganizationId) ||
+        !(await repos.organizationAccess.exists(request.organizationId))
+      )
         throw errors.notFound;
       if (
         actor.type === "user" &&
@@ -207,110 +223,151 @@ export class WorkflowService {
       );
     });
   }
-  async getVersion(actor: WorkflowActor | null, id: string, versionId: string) {
-    return this.access(actor, id, (repos) => this.version(repos, id, versionId));
+  async getVersion(
+    actor: WorkflowActor | null,
+    id: string,
+    versionId: string,
+    boundary: OrganizationBoundary = {},
+  ) {
+    return this.access(actor, id, (repos) => this.version(repos, id, versionId), boundary);
   }
   async listVersions(
     actor: WorkflowActor | null,
     id: string,
     input: { limit: number; cursor?: string | undefined },
+    boundary: OrganizationBoundary = {},
   ) {
-    return this.access(actor, id, (repos) =>
-      paginateByCursor({
-        request: input,
-        invalidInput: errors.invalidInput,
-        load: (query) => repos.workflow.listVersions(id, query),
-        cursorOf: (item: DeliveryRequestVersion) => ({ createdAt: item.createdAt, id: item.id }),
-      }),
+    return this.access(
+      actor,
+      id,
+      (repos) =>
+        paginateByCursor({
+          request: input,
+          invalidInput: errors.invalidInput,
+          load: (query) => repos.workflow.listVersions(id, query),
+          cursorOf: (item: DeliveryRequestVersion) => ({ createdAt: item.createdAt, id: item.id }),
+        }),
+      boundary,
     );
   }
-  async diff(actor: WorkflowActor | null, id: string, beforeId: string, afterId: string) {
-    return this.access(actor, id, async (repos) =>
-      diffVersions(
-        (await this.version(repos, id, beforeId)).versionPayload,
-        (await this.version(repos, id, afterId)).versionPayload,
-      ),
+  async diff(
+    actor: WorkflowActor | null,
+    id: string,
+    beforeId: string,
+    afterId: string,
+    boundary: OrganizationBoundary = {},
+  ) {
+    return this.access(
+      actor,
+      id,
+      async (repos) =>
+        diffVersions(
+          (await this.version(repos, id, beforeId)).versionPayload,
+          (await this.version(repos, id, afterId)).versionPayload,
+        ),
+      boundary,
     );
   }
   async listChanges(
     actor: WorkflowActor | null,
     id: string,
     input: { limit: number; cursor?: string | undefined },
+    boundary: OrganizationBoundary = {},
   ) {
-    return this.access(actor, id, (repos) =>
-      paginateByCursor({
-        request: input,
-        invalidInput: errors.invalidInput,
-        load: (query) => repos.workflow.listChanges(id, query),
-        cursorOf: (item: DeliveryRequestChange) => ({ createdAt: item.createdAt, id: item.id }),
-      }),
+    return this.access(
+      actor,
+      id,
+      (repos) =>
+        paginateByCursor({
+          request: input,
+          invalidInput: errors.invalidInput,
+          load: (query) => repos.workflow.listChanges(id, query),
+          cursorOf: (item: DeliveryRequestChange) => ({ createdAt: item.createdAt, id: item.id }),
+        }),
+      boundary,
     );
   }
-  async getChange(actor: WorkflowActor | null, id: string, changeId: string) {
-    return this.access(actor, id, async (repos) => {
-      const change = await repos.workflow.findChange(id, changeId);
-      if (!change) throw errors.notFound;
-      return {
-        change,
-        diff: diffVersions(
-          (await this.version(repos, id, change.baselineVersionId)).versionPayload,
-          (await this.version(repos, id, change.candidateVersionId)).versionPayload,
-        ),
-      };
-    });
+  async getChange(
+    actor: WorkflowActor | null,
+    id: string,
+    changeId: string,
+    boundary: OrganizationBoundary = {},
+  ) {
+    return this.access(
+      actor,
+      id,
+      async (repos) => {
+        const change = await repos.workflow.findChange(id, changeId);
+        if (!change) throw errors.notFound;
+        return {
+          change,
+          diff: diffVersions(
+            (await this.version(repos, id, change.baselineVersionId)).versionPayload,
+            (await this.version(repos, id, change.candidateVersionId)).versionPayload,
+          ),
+        };
+      },
+      boundary,
+    );
   }
   async createChange(
     actor: WorkflowActor | null,
     id: string,
     input: CreateChangeInput,
     requestId: string,
+    boundary: OrganizationBoundary = {},
   ) {
-    return this.access(actor, id, async (repos, request, owner) => {
-      if (
-        request.publishedVersionId !== input.expected_published_version_id ||
-        (await repos.workflow.findOpenChange(id))
-      )
-        throw errors.conflict;
-      const version = await this.version(repos, id, input.candidate_version_id);
-      validatePublishable(version.versionPayload);
-      if (version.id === request.publishedVersionId) throw errors.conflict;
-      const now = await repos.workflow.now();
-      const change: DeliveryRequestChange = {
-        id: crypto.randomUUID(),
-        deliveryRequestId: id,
-        baselineVersionId: request.publishedVersionId,
-        candidateVersionId: version.id,
-        status: "waiting_review",
-        userConfirmedVersionId: null,
-        userConfirmedAt: null,
-        adminConfirmedVersionId: null,
-        adminConfirmedBy: null,
-        adminConfirmedAt: null,
-        feedback: null,
-        lockVersion: 0,
-        createdByType: owner.type,
-        createdById: owner.id,
-        updatedByType: owner.type,
-        updatedById: owner.id,
-        appliedAt: null,
-        withdrawnAt: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      // Submission is deliberately not an implicit approval; both parties explicitly confirm.
-      await repos.workflow.insertChange(change);
-      await this.audit(
-        repos,
-        owner,
-        request,
-        "delivery_request.change_created",
-        "delivery_request_change",
-        change.id,
-        requestId,
-        now,
-      );
-      return change;
-    });
+    return this.access(
+      actor,
+      id,
+      async (repos, request, owner) => {
+        if (
+          request.publishedVersionId !== input.expected_published_version_id ||
+          (await repos.workflow.findOpenChange(id))
+        )
+          throw errors.conflict;
+        const version = await this.version(repos, id, input.candidate_version_id);
+        validatePublishable(version.versionPayload);
+        if (version.id === request.publishedVersionId) throw errors.conflict;
+        const now = await repos.workflow.now();
+        const change: DeliveryRequestChange = {
+          id: crypto.randomUUID(),
+          deliveryRequestId: id,
+          baselineVersionId: request.publishedVersionId,
+          candidateVersionId: version.id,
+          status: "waiting_review",
+          userConfirmedVersionId: null,
+          userConfirmedAt: null,
+          adminConfirmedVersionId: null,
+          adminConfirmedBy: null,
+          adminConfirmedAt: null,
+          feedback: null,
+          lockVersion: 0,
+          createdByType: owner.type,
+          createdById: owner.id,
+          updatedByType: owner.type,
+          updatedById: owner.id,
+          appliedAt: null,
+          withdrawnAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        // Submission is deliberately not an implicit approval; both parties explicitly confirm.
+        await repos.workflow.insertChange(change);
+        await this.audit(
+          repos,
+          owner,
+          request,
+          "delivery_request.change_created",
+          "delivery_request_change",
+          change.id,
+          requestId,
+          now,
+        );
+        return change;
+      },
+      boundary,
+    );
   }
   async command(
     actor: WorkflowActor | null,
@@ -318,91 +375,148 @@ export class WorkflowService {
     changeId: string,
     input: ChangeCommand,
     requestId: string,
+    boundary: OrganizationBoundary = {},
   ) {
     if (input.action === "replace_candidate") this.requireCandidateEditor(actor);
-    return this.access(actor, id, async (repos, request, owner) => {
-      const change = await repos.workflow.findChange(id, changeId);
-      if (!change) throw errors.notFound;
-      if (input.action === "confirm" && owner.type === "agent") throw errors.forbidden;
-      if (input.action === "confirm" && change.status === "applied") {
-        if (change.candidateVersionId !== input.candidate_version_id) throw errors.conflict;
-        return change;
-      }
-      if (
-        change.lockVersion !== input.expected_lock_version ||
-        !["waiting_review", "changes_requested"].includes(change.status)
-      )
-        throw errors.conflict;
-      const now = await repos.workflow.now();
-      if (input.action === "withdraw") {
-        if (change.createdByType !== owner.type || change.createdById !== owner.id)
-          throw errors.forbidden;
-        change.status = "withdrawn";
-        change.withdrawnAt = now;
-      } else if (input.action === "replace_candidate") {
-        const version = await this.version(repos, id, input.candidate_version_id);
-        validatePublishable(version.versionPayload);
-        if (version.id === request.publishedVersionId || version.id === change.candidateVersionId)
-          throw errors.conflict;
-        change.candidateVersionId = version.id;
-        clearConfirmations(change);
-        change.feedback = null;
-        change.status = "waiting_review";
-      } else if (input.action === "request_changes") {
-        if (owner.type === "agent") throw errors.forbidden;
-        clearConfirmations(change);
-        change.feedback = input.feedback;
-        change.status = "changes_requested";
-      } else {
+    return this.access(
+      actor,
+      id,
+      async (repos, request, owner) => {
+        const change = await repos.workflow.findChange(id, changeId);
+        if (!change) throw errors.notFound;
+        if (input.action === "confirm" && owner.type === "agent") throw errors.forbidden;
+        if (input.action === "confirm" && change.status === "applied") {
+          if (change.candidateVersionId !== input.candidate_version_id) throw errors.conflict;
+          return change;
+        }
         if (
-          change.status !== "waiting_review" ||
-          change.candidateVersionId !== input.candidate_version_id
+          change.lockVersion !== input.expected_lock_version ||
+          !["waiting_review", "changes_requested"].includes(change.status)
         )
           throw errors.conflict;
-        if (owner.type === "user") {
-          change.userConfirmedVersionId = change.candidateVersionId;
-          change.userConfirmedAt = now;
-        } else {
-          change.adminConfirmedVersionId = change.candidateVersionId;
-          change.adminConfirmedBy = owner.id;
-          change.adminConfirmedAt = now;
-        }
-        if (
-          change.userConfirmedVersionId === change.candidateVersionId &&
-          change.adminConfirmedVersionId === change.candidateVersionId
-        ) {
-          if (request.publishedVersionId !== change.baselineVersionId) throw errors.conflict;
-          const version = await this.version(repos, id, change.candidateVersionId);
+        const now = await repos.workflow.now();
+        if (input.action === "withdraw") {
+          if (change.createdByType !== owner.type || change.createdById !== owner.id)
+            throw errors.forbidden;
+          change.status = "withdrawn";
+          change.withdrawnAt = now;
+        } else if (input.action === "replace_candidate") {
+          const version = await this.version(repos, id, input.candidate_version_id);
           validatePublishable(version.versionPayload);
-          await repos.workflow.updateRequest({
-            ...request,
-            publishedVersionId: version.id,
-            status: request.status === "planning" ? "developing" : request.status,
-            lockVersion: request.lockVersion + 1,
-            updatedAt: now,
-          });
-          change.status = "applied";
-          change.appliedAt = now;
+          if (version.id === request.publishedVersionId || version.id === change.candidateVersionId)
+            throw errors.conflict;
+          change.candidateVersionId = version.id;
+          clearConfirmations(change);
+          change.feedback = null;
+          change.status = "waiting_review";
+        } else if (input.action === "request_changes") {
+          if (owner.type === "agent") throw errors.forbidden;
+          clearConfirmations(change);
+          change.feedback = input.feedback;
+          change.status = "changes_requested";
+        } else {
+          if (
+            change.status !== "waiting_review" ||
+            change.candidateVersionId !== input.candidate_version_id
+          )
+            throw errors.conflict;
+          if (owner.type === "user") {
+            change.userConfirmedVersionId = change.candidateVersionId;
+            change.userConfirmedAt = now;
+          } else {
+            change.adminConfirmedVersionId = change.candidateVersionId;
+            change.adminConfirmedBy = owner.id;
+            change.adminConfirmedAt = now;
+          }
+          if (
+            change.userConfirmedVersionId === change.candidateVersionId &&
+            change.adminConfirmedVersionId === change.candidateVersionId
+          ) {
+            if (request.publishedVersionId !== change.baselineVersionId) throw errors.conflict;
+            const version = await this.version(repos, id, change.candidateVersionId);
+            validatePublishable(version.versionPayload);
+            await repos.workflow.updateRequest({
+              ...request,
+              publishedVersionId: version.id,
+              status: request.status === "planning" ? "developing" : request.status,
+              lockVersion: request.lockVersion + 1,
+              updatedAt: now,
+            });
+            change.status = "applied";
+            change.appliedAt = now;
+          }
         }
-      }
-      change.lockVersion++;
-      change.updatedByType = owner.type;
-      change.updatedById = owner.id;
-      change.updatedAt = now;
-      await repos.workflow.updateChange(change);
-      await this.audit(
-        repos,
-        owner,
-        request,
-        `delivery_request.change_${input.action}`,
-        "delivery_request_change",
-        change.id,
-        requestId,
-        now,
-        { candidate_version_id: change.candidateVersionId, status: change.status },
-      );
-      return change;
-    });
+        change.lockVersion++;
+        change.updatedByType = owner.type;
+        change.updatedById = owner.id;
+        change.updatedAt = now;
+        await repos.workflow.updateChange(change);
+        await this.audit(
+          repos,
+          owner,
+          request,
+          `delivery_request.change_${input.action}`,
+          "delivery_request_change",
+          change.id,
+          requestId,
+          now,
+          { candidate_version_id: change.candidateVersionId, status: change.status },
+        );
+        return change;
+      },
+      boundary,
+    );
+  }
+  async submitVersion(
+    actor: WorkflowActor | null,
+    id: string,
+    input: OfflineVersionSubmission,
+    requestId: string,
+    boundary: OrganizationBoundary = {},
+  ): Promise<DeliveryRequestVersion> {
+    if (actor?.type === "agent") throw errors.forbidden;
+    return this.access(
+      actor,
+      id,
+      async (repos, request, owner) => {
+        if (request.currentVersionId !== input.expected_current_version_id) throw errors.conflict;
+        const payload = canonicalPayload(input.source.payload);
+        const now = await repos.workflow.now();
+        const version: DeliveryRequestVersion = {
+          id: crypto.randomUUID(),
+          deliveryRequestId: id,
+          versionPayload: payload,
+          contentHash: await payloadHash(payload),
+          name: input.name ?? null,
+          description: input.description ?? null,
+          isAutosaved: false,
+          sourceAgentAnalysisId: null,
+          createdByType: owner.type,
+          createdById: owner.id,
+          createdAt: now,
+        };
+        await repos.workflow.insertVersion(version);
+        await repos.taskExecutions.registerNodes(id, payload.graph.nodes, now);
+        await repos.workflow.updateRequest({
+          ...request,
+          currentVersionId: version.id,
+          lockVersion: request.lockVersion + 1,
+          updatedAt: now,
+        });
+        await this.audit(
+          repos,
+          owner,
+          request,
+          "delivery_request.version_submitted",
+          "delivery_request_version",
+          version.id,
+          requestId,
+          now,
+        );
+        return version;
+      },
+      boundary,
+    );
   }
   private async version(repos: WorkflowRepositories, id: string, versionId: string) {
     if (!isUuid(versionId)) throw errors.invalidInput;

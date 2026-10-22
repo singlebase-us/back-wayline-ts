@@ -18,11 +18,6 @@ export const gatewayErrors = {
     403,
     "CLI credentials cannot access this route",
   ),
-  agentRouteForbidden: new GatewayRoutingError(
-    "gateway_agent_route_forbidden",
-    403,
-    "Agent API requires CLI credentials",
-  ),
   routeNotFound: new GatewayRoutingError("gateway_route_not_found", 404, "route not found"),
   upstreamUnavailable: new GatewayRoutingError(
     "gateway_upstream_unavailable",

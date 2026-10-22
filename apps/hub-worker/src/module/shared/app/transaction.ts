@@ -52,6 +52,9 @@ export interface TaskDiscussionRepositories extends AuditedRepositories {
 
 export type WorkflowRepositories = DeliveryRequestRepositories & TaskGraphRepositories;
 export type WorkflowTransaction = Transaction<WorkflowRepositories>;
+export type DeliveryRequestContextTransaction = Transaction<
+  OrganizationRepositories & DeliveryRequestRepositories
+>;
 
 export type HubRepositories = OrganizationRepositories &
   DeveloperProfileRepositories &

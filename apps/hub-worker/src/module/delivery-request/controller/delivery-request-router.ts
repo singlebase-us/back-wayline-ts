@@ -13,9 +13,11 @@ import {
   createDeliveryRequestRequestSchema,
   createTaskGroupRequestSchema,
   deliveryRequestPathSchema,
+  deliveryRequestListItemSchema,
   deliveryRequestSchema,
   listDeliveryRequestsQuerySchema,
   moveDeliveryRequestRequestSchema,
+  organizationBoundaryQuerySchema,
   organizationTaskPathSchema,
   taskGroupPathSchema,
   taskGroupSchema,
@@ -24,7 +26,11 @@ import {
 } from "../app/dto";
 import { deliveryRequestErrors as taskErrors } from "../domain/error";
 import type { DeliveryRequestService } from "../service/delivery-request-service";
-import { presentDeliveryRequest, presentTaskGroup } from "./delivery-request-http";
+import {
+  presentDeliveryRequest,
+  presentDeliveryRequestListItem,
+  presentTaskGroup,
+} from "./delivery-request-http";
 
 const groupSuccess = successSchema("TaskGroupSuccess", taskGroupSchema);
 const groupListSuccess = successSchema("TaskGroupListSuccess", z.array(taskGroupSchema));
@@ -33,7 +39,7 @@ const deletedGroupSuccess = successSchema(
   z.object({ id: z.uuid() }).meta({ id: "DeletedTaskGroupView" }),
 );
 const deliverySuccess = successSchema("DeliveryRequestSuccess", deliveryRequestSchema);
-const deliveryPageSuccess = pageSchema("DeliveryRequestPageSuccess", deliveryRequestSchema);
+const deliveryPageSuccess = pageSchema("DeliveryRequestPageSuccess", deliveryRequestListItemSchema);
 const commonErrors = {
   400: jsonResponse("请求不合法", errorResponseSchema),
   401: jsonResponse("未认证", errorResponseSchema),
@@ -101,6 +107,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       security: [{ BearerAuth: [] }],
       request: {
         params: taskGroupPathSchema,
+        query: organizationBoundaryQuerySchema,
         body: jsonBody(updateTaskGroupRequestSchema, "任务分组变更"),
       },
       responses: { 200: jsonResponse("修改成功", groupSuccess), ...commonErrors },
@@ -111,6 +118,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(presentTaskGroup(group)), 200);
     },
@@ -123,7 +131,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       summary: "删除任务分组并迁移需求",
       tags: ["任务系统"],
       security: [{ BearerAuth: [] }],
-      request: { params: taskGroupPathSchema },
+      request: { params: taskGroupPathSchema, query: organizationBoundaryQuerySchema },
       responses: { 200: jsonResponse("删除成功", deletedGroupSuccess), ...commonErrors },
     }),
     async (c) => {
@@ -131,6 +139,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
         c.get("requestId"),
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(result), 200);
     },
@@ -176,13 +185,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         c.req.valid("query"),
         c.req.valid("param").id,
       );
-      return c.json(
-        pageBody(
-          page.items.map((item) => presentDeliveryRequest(item.request)),
-          page.nextCursor,
-        ),
-        200,
-      );
+      return c.json(pageBody(page.items.map(presentDeliveryRequestListItem), page.nextCursor), 200);
     },
   );
 
@@ -193,13 +196,14 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       summary: "获取交付需求当前快照",
       tags: ["交付需求"],
       security: [{ BearerAuth: [] }],
-      request: { params: deliveryRequestPathSchema },
+      request: { params: deliveryRequestPathSchema, query: organizationBoundaryQuerySchema },
       responses: { 200: jsonResponse("交付需求", deliverySuccess), ...commonErrors },
     }),
     async (c) => {
       const request = await service.getDeliveryRequest(
         actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(presentDeliveryRequest(request)), 200);
     },
@@ -214,6 +218,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       security: [{ BearerAuth: [] }],
       request: {
         params: deliveryRequestPathSchema,
+        query: organizationBoundaryQuerySchema,
         body: jsonBody(updateDeliveryRequestContentSchema, "需求标题与描述"),
       },
       responses: { 200: jsonResponse("需求内容更新成功", deliverySuccess), ...commonErrors },
@@ -224,6 +229,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(presentDeliveryRequest(request)), 200);
     },
@@ -238,6 +244,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       security: [{ BearerAuth: [] }],
       request: {
         params: deliveryRequestPathSchema,
+        query: organizationBoundaryQuerySchema,
         body: jsonBody(moveDeliveryRequestRequestSchema, "目标分组"),
       },
       responses: { 200: jsonResponse("移动成功", deliverySuccess), ...commonErrors },
@@ -248,10 +255,15 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
+        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(presentDeliveryRequest(request)), 200);
     },
   );
 
   return router;
+}
+
+function boundary(organizationId: string | undefined) {
+  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

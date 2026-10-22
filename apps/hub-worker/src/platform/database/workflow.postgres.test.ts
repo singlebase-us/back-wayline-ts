@@ -132,6 +132,65 @@ async function createDeveloperProfile(): Promise<string> {
   return developerProfileId;
 }
 describe("n8n-like workflow PostgreSQL transactions", () => {
+  it("projects only the current open Change into Delivery Request list items", async () => {
+    const list = async () =>
+      (await requests.listDeliveryRequests(user, { limit: 20 }, organizationId)).items[0]!;
+
+    expect((await list()).openChange).toBeNull();
+
+    const { version } = await candidate();
+    let change = await review(version.id);
+    expect((await list()).openChange).toMatchObject({
+      id: change.id,
+      status: "waiting_review",
+      userConfirmed: false,
+      adminConfirmed: false,
+    });
+
+    change = await workflow.command(
+      user,
+      request.id,
+      change.id,
+      {
+        action: "confirm",
+        candidate_version_id: version.id,
+        expected_lock_version: change.lockVersion,
+      },
+      "test",
+    );
+    expect((await list()).openChange).toMatchObject({
+      status: "waiting_review",
+      userConfirmed: true,
+      adminConfirmed: false,
+    });
+
+    change = await workflow.command(
+      admin,
+      request.id,
+      change.id,
+      {
+        action: "request_changes",
+        feedback: "Please revise",
+        expected_lock_version: change.lockVersion,
+      },
+      "test",
+    );
+    expect((await list()).openChange).toMatchObject({
+      status: "changes_requested",
+      userConfirmed: false,
+      adminConfirmed: false,
+    });
+
+    await workflow.command(
+      user,
+      request.id,
+      change.id,
+      { action: "withdraw", expected_lock_version: change.lockVersion },
+      "test",
+    );
+    expect((await list()).openChange).toBeNull();
+  });
+
   it("lets an organization member update display content without creating a graph version", async () => {
     const { version } = await candidate();
     const before = await requests.getDeliveryRequest(user, request.id);
@@ -167,6 +226,63 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     expect(
       await workflow.diff(user, request.id, request.publishedVersionId, version.id),
     ).not.toHaveProperty("request");
+  });
+
+  it("submits an offline version without a lease and rejects a stale retry", async () => {
+    const submitted = await workflow.submitVersion(
+      user,
+      request.id,
+      {
+        expected_current_version_id: request.currentVersionId,
+        source: { type: "payload", payload: payload("Offline estimate") },
+        name: "Offline estimate",
+      },
+      "test",
+      { expectedOrganizationId: organizationId },
+    );
+
+    expect(submitted).toMatchObject({
+      deliveryRequestId: request.id,
+      name: "Offline estimate",
+      isAutosaved: false,
+      sourceAgentAnalysisId: null,
+      createdByType: "user",
+      createdById: user.id,
+    });
+    expect((await requests.getDeliveryRequest(user, request.id)).currentVersionId).toBe(
+      submitted.id,
+    );
+
+    await expect(
+      workflow.submitVersion(
+        user,
+        request.id,
+        {
+          expected_current_version_id: request.currentVersionId,
+          source: { type: "payload", payload: payload("Offline estimate") },
+        },
+        "retry",
+        { expectedOrganizationId: organizationId },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      workflow.submitVersion(
+        user,
+        request.id,
+        {
+          expected_current_version_id: submitted.id,
+          source: { type: "payload", payload: payload("Wrong organization") },
+        },
+        "test",
+        { expectedOrganizationId: crypto.randomUUID() },
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const count = await sql.query(
+      "SELECT count(*)::int AS count FROM hub.delivery_request_versions WHERE delivery_request_id = $1",
+      [request.id],
+    );
+    expect(count.rows[0]).toEqual({ count: 2 });
   });
 
   it("allows administrators to switch between every delivery status", async () => {

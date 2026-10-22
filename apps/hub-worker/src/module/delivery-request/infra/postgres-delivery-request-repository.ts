@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { organizations } from "../../organization/domain/organization";
 import {
@@ -7,6 +7,7 @@ import {
   type DeliveryRequest,
   type TaskGroup,
 } from "../domain/delivery-request";
+import { deliveryRequestChanges } from "../domain/workflow";
 import type {
   DeliveryRequestListQuery,
   DeliveryRequestReadModel,
@@ -192,13 +193,32 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
         );
       }
       const rows = await database
-        .select({ request: deliveryRequests, organizationName: organizations.name })
+        .select({
+          request: deliveryRequests,
+          organizationName: organizations.name,
+          openChangeId: deliveryRequestChanges.id,
+          openChangeStatus: deliveryRequestChanges.status,
+          openChangeUserConfirmedVersionId: deliveryRequestChanges.userConfirmedVersionId,
+          openChangeAdminConfirmedVersionId: deliveryRequestChanges.adminConfirmedVersionId,
+          openChangeUpdatedAt: deliveryRequestChanges.updatedAt,
+        })
         .from(deliveryRequests)
         .innerJoin(organizations, eq(deliveryRequests.organizationId, organizations.id))
+        .leftJoin(
+          deliveryRequestChanges,
+          and(
+            eq(deliveryRequestChanges.deliveryRequestId, deliveryRequests.id),
+            inArray(deliveryRequestChanges.status, ["waiting_review", "changes_requested"]),
+          ),
+        )
         .where(and(...conditions, eq(organizations.isDeleted, false)))
         .orderBy(desc(deliveryRequests.createdAt), desc(deliveryRequests.id))
         .limit(query.limit);
-      return rows;
+      return rows.map((row) => ({
+        request: row.request,
+        organizationName: row.organizationName,
+        openChange: mapOpenChange(row),
+      }));
     });
   }
 
@@ -246,4 +266,27 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
       return rows[0] ?? null;
     });
   }
+}
+
+function mapOpenChange(row: {
+  openChangeId: string | null;
+  openChangeStatus: "waiting_review" | "changes_requested" | "applied" | "withdrawn" | null;
+  openChangeUserConfirmedVersionId: string | null;
+  openChangeAdminConfirmedVersionId: string | null;
+  openChangeUpdatedAt: Date | null;
+}): DeliveryRequestReadModel["openChange"] {
+  if (row.openChangeId === null) return null;
+  if (
+    (row.openChangeStatus !== "waiting_review" && row.openChangeStatus !== "changes_requested") ||
+    row.openChangeUpdatedAt === null
+  ) {
+    throw new Error("open Delivery Request change projection is invalid");
+  }
+  return {
+    id: row.openChangeId,
+    status: row.openChangeStatus,
+    userConfirmed: row.openChangeUserConfirmedVersionId !== null,
+    adminConfirmed: row.openChangeAdminConfirmedVersionId !== null,
+    updatedAt: row.openChangeUpdatedAt,
+  };
 }

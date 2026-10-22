@@ -9,7 +9,7 @@ export const organizationDeliveryRequestPathSchema = z.object({
   organizationId: z.uuid(),
   deliveryRequestId: z.uuid(),
 });
-
+export const organizationBoundaryQuerySchema = z.object({ organization_id: z.uuid().optional() });
 export const taskGroupSchema = z
   .object({
     id: z.uuid(),
@@ -55,7 +55,21 @@ export const deliveryRequestSchema = z
   })
   .meta({ id: "DeliveryRequestView" });
 
-export const adminDeliveryRequestListItemSchema = deliveryRequestSchema
+export const openChangeSummarySchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum(["waiting_review", "changes_requested"]),
+    user_confirmed: z.boolean(),
+    admin_confirmed: z.boolean(),
+    updated_at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: "OpenChangeSummaryView" });
+
+export const deliveryRequestListItemSchema = deliveryRequestSchema
+  .extend({ open_change: openChangeSummarySchema.nullable() })
+  .meta({ id: "DeliveryRequestListItemView" });
+
+export const adminDeliveryRequestListItemSchema = deliveryRequestListItemSchema
   .extend({ organization_name: z.string() })
   .meta({ id: "AdminDeliveryRequestListItemView" });
 
@@ -108,4 +122,5 @@ export type UpdateDeliveryRequestContentRequest = z.output<
 >;
 export type TaskGroupView = z.output<typeof taskGroupSchema>;
 export type DeliveryRequestView = z.output<typeof deliveryRequestSchema>;
+export type DeliveryRequestListItemView = z.output<typeof deliveryRequestListItemSchema>;
 export type AdminDeliveryRequestListItemView = z.output<typeof adminDeliveryRequestListItemSchema>;

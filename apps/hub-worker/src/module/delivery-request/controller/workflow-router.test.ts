@@ -10,6 +10,7 @@ import type { TaskExecutionService } from "../../task-execution/service/task-exe
 import type { TaskDiscussionService } from "../../task-discussion/service/task-discussion-service";
 import type { OrganizationService } from "../../organization/service/organization-service";
 import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
+import type { DeliveryRequestContextQuery } from "../service/delivery-request-context-query";
 import { createHubOpenApiDocument } from "../../../openapi";
 const id = "10000000-0000-4000-8000-000000000001";
 const versionId = "20000000-0000-4000-8000-000000000001";
@@ -18,6 +19,7 @@ function fixture() {
   const services: HubServices = {
     workflow: mockPort<WorkflowService>(),
     deliveryRequests: mockPort<DeliveryRequestService>(),
+    deliveryRequestContext: mockPort<DeliveryRequestContextQuery>(),
     taskGraphs: mockPort<TaskGraphService>(),
     taskExecutions: mockPort<TaskExecutionService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
@@ -57,7 +59,7 @@ describe("workflow HTTP contracts", () => {
       taskGroupId: versionId,
       title: "Renamed",
       description: "Updated display text",
-      status: "planning",
+      status: "planning" as const,
       currentVersionId: versionId,
       publishedVersionId: versionId,
       lockVersion: 1,
@@ -130,52 +132,86 @@ describe("workflow HTTP contracts", () => {
         expected_lock_version: 0,
       },
       expect.any(String),
+      {},
     );
   });
 
-  it("requires CLI context and an explicit Organization for Agent content updates", async () => {
+  it("serves offline context and version submission through User APIs", async () => {
     const { app, services } = fixture();
-    const sessionId = "40000000-0000-4000-8000-000000000001";
-    vi.mocked(services.deliveryRequests.updateContent).mockResolvedValue({
+    const at = new Date("2026-10-23T08:00:00.000Z");
+    const request = {
       id,
       organizationId,
       taskGroupId: versionId,
-      title: "Agent renamed",
-      description: "Updated through the Agent API",
-      status: "planning",
+      title: "Estimate checkout",
+      description: "Analyze the repository and propose a task graph",
+      status: "planning" as const,
       currentVersionId: versionId,
       publishedVersionId: versionId,
-      lockVersion: 1,
+      lockVersion: 0,
       userId: id,
       isDeleted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    const path = `/api/v1/agent/organizations/${organizationId}/delivery-requests/${id}`;
-    const input = {
-      title: "Agent renamed",
-      description: "Updated through the Agent API",
-      expected_lock_version: 0,
+      createdAt: at,
+      updatedAt: at,
     };
+    const version = {
+      id: versionId,
+      deliveryRequestId: id,
+      versionPayload: payload,
+      contentHash: "00".repeat(32),
+      name: null,
+      description: null,
+      isAutosaved: false,
+      sourceAgentAnalysisId: null,
+      createdByType: "user" as const,
+      createdById: id,
+      createdAt: at,
+    };
+    vi.mocked(services.deliveryRequestContext.get).mockResolvedValue({
+      organization: {
+        id: organizationId,
+        ownerHubUserId: id,
+        name: "Wayline",
+        status: "active",
+        isDeleted: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+      currentUserRole: "owner",
+      request,
+      current: version,
+      published: null,
+      openChange: null,
+    });
+    vi.mocked(services.workflow.submitVersion).mockResolvedValue(version);
 
-    const missingCliContext = await app.request(path, body(input, { "X-User-ID": id }, "PATCH"));
-    expect(missingCliContext.status).toBe(401);
-    expect(services.deliveryRequests.updateContent).not.toHaveBeenCalled();
-
-    const response = await app.request(
-      path,
-      body(
-        input,
-        {
-          "X-User-ID": id,
-          "X-Auth-Client-ID": "wayline-cli",
-          "X-Auth-Session-ID": sessionId,
-        },
-        "PATCH",
-      ),
+    const context = await app.request(
+      `/api/v1/delivery-requests/${id}/context?organization_id=${organizationId}`,
+      { headers: { "X-User-ID": id } },
     );
-    expect(response.status).toBe(200);
-    expect(services.deliveryRequests.updateContent).toHaveBeenCalledWith(
+    expect(context.status).toBe(200);
+    expect(await context.json()).toMatchObject({
+      data: {
+        organization: { id: organizationId, current_user_role: "owner" },
+        delivery_request: { id, current_version_id: versionId },
+        current_version: { id: versionId },
+        published_version: null,
+        open_change: null,
+      },
+    });
+    expect(services.deliveryRequestContext.get).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      organizationId,
+      id,
+    );
+
+    const input = { expected_current_version_id: versionId, source: { type: "payload", payload } };
+    const submission = await app.request(
+      `/api/v1/delivery-requests/${id}/version-submissions?organization_id=${organizationId}`,
+      body(input),
+    );
+    expect(submission.status).toBe(201);
+    expect(services.workflow.submitVersion).toHaveBeenCalledWith(
       { type: ActorType.HubUser, id },
       id,
       input,
@@ -184,10 +220,9 @@ describe("workflow HTTP contracts", () => {
     );
 
     const paths = createHubOpenApiDocument().paths!;
-    expect(
-      paths["/api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}"]
-        ?.patch,
-    ).toBeDefined();
+    expect(paths["/api/v1/delivery-requests/{id}/context"]?.get).toBeDefined();
+    expect(paths["/api/v1/delivery-requests/{id}/version-submissions"]?.post).toBeDefined();
+    expect(Object.keys(paths).some((path) => path.startsWith("/api/v1/agent/"))).toBe(false);
   });
 
   it("exposes lease, save and restore routes to Hub users", async () => {
@@ -272,19 +307,39 @@ describe("workflow HTTP contracts", () => {
       { expected_current_version_id: versionId, lease_token: id },
       expect.any(String),
     );
-    expect(
-      (
-        await app.request(
-          `/api/v1/delivery-requests/${id}/changes/${versionId}/commands`,
-          body({
-            action: "replace_candidate",
-            candidate_version_id: versionId,
-            expected_lock_version: 0,
-          }),
-        )
-      ).status,
-    ).toBe(400);
-    expect(services.workflow.command).not.toHaveBeenCalled();
+    const change = {
+      id: versionId,
+      deliveryRequestId: id,
+      baselineVersionId: id,
+      candidateVersionId: versionId,
+      status: "waiting_review" as const,
+      userConfirmedVersionId: null,
+      userConfirmedAt: null,
+      adminConfirmedVersionId: null,
+      adminConfirmedBy: null,
+      adminConfirmedAt: null,
+      feedback: null,
+      lockVersion: 1,
+      createdByType: "user" as const,
+      createdById: id,
+      updatedByType: "user" as const,
+      updatedById: id,
+      appliedAt: null,
+      withdrawnAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    vi.mocked(services.workflow.command).mockResolvedValue(change);
+    const replacement = await app.request(
+      `/api/v1/delivery-requests/${id}/changes/${versionId}/commands`,
+      body({
+        action: "replace_candidate",
+        candidate_version_id: versionId,
+        expected_lock_version: 0,
+      }),
+    );
+    expect(replacement.status).toBe(200);
+    expect(services.workflow.command).toHaveBeenCalled();
     const paths = createHubOpenApiDocument().paths!;
     expect(paths["/api/v1/delivery-requests/{id}/versions"]?.post).toBeDefined();
     expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]?.post).toBeDefined();
@@ -294,10 +349,9 @@ describe("workflow HTTP contracts", () => {
       paths["/api/v1/delivery-requests/{id}/versions/{versionId}/restore"]?.post,
     ).toBeDefined();
   });
-  it("keeps Agent lease and restore access and user candidate replacement forbidden", async () => {
+  it("keeps legacy Agent identities away from online editing and review commands", async () => {
     const run = vi.fn();
     const service = new WorkflowService({ run });
-    const user = { type: ActorType.HubUser, id };
     const input = {
       payload,
       lease_token: id,
@@ -306,7 +360,7 @@ describe("workflow HTTP contracts", () => {
     };
     await expect(
       service.command(
-        user,
+        { type: "agent", id },
         id,
         id,
         {
@@ -322,6 +376,13 @@ describe("workflow HTTP contracts", () => {
       () => service.renewLease({ type: "agent", id }, id, id),
       () => service.releaseLease({ type: "agent", id }, id, id),
       () => service.restore({ type: "agent", id }, id, versionId, input, "test"),
+      () =>
+        service.submitVersion(
+          { type: "agent", id },
+          id,
+          { expected_current_version_id: versionId, source: { type: "payload", payload } },
+          "test",
+        ),
     ])
       await expect(operation()).rejects.toMatchObject({ status: 403 });
     expect(run).not.toHaveBeenCalled();
