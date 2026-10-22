@@ -25,6 +25,11 @@ export class WorkflowService {
     if (actor.type === "user") throw errors.forbidden;
   }
 
+  private requireLeaseEditor(actor: WorkflowActor | null) {
+    if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
+    if (actor.type !== "admin") throw errors.forbidden;
+  }
+
   private async access<T>(
     actor: WorkflowActor | null,
     id: string,
@@ -67,7 +72,7 @@ export class WorkflowService {
     });
   }
   async acquireLease(actor: WorkflowActor | null, id: string) {
-    this.requireEditor(actor);
+    this.requireLeaseEditor(actor);
     return this.access(actor, id, async (repos, _request, owner) => {
       const now = await repos.workflow.now();
       const existing = await repos.workflow.findLease(id);
@@ -75,7 +80,7 @@ export class WorkflowService {
       if (existing && existing.expiresAt > now) throw errors.conflict;
       const lease = {
         deliveryRequestId: id,
-        editorType: owner.type,
+        editorType: "admin" as const,
         editorId: owner.id,
         leaseToken: crypto.randomUUID(),
         acquiredAt: now,
@@ -87,7 +92,7 @@ export class WorkflowService {
     });
   }
   async renewLease(actor: WorkflowActor | null, id: string, token: string) {
-    this.requireEditor(actor);
+    this.requireLeaseEditor(actor);
     return this.access(actor, id, async (repos, _request, owner) => {
       const now = await repos.workflow.now();
       const lease = await this.requireLease(repos, id, owner, token, now);
@@ -101,7 +106,7 @@ export class WorkflowService {
     });
   }
   async releaseLease(actor: WorkflowActor | null, id: string, token: string) {
-    this.requireEditor(actor);
+    this.requireLeaseEditor(actor);
     return this.access(actor, id, async (repos, _request, owner) => {
       await this.requireLease(repos, id, owner, token, await repos.workflow.now());
       await repos.workflow.deleteLease(id);
@@ -123,9 +128,12 @@ export class WorkflowService {
   ): Promise<DeliveryRequestVersion> {
     const payload = canonicalPayload(input.payload);
     const hash = await payloadHash(payload);
-    if (input.source_agent_analysis_id) {
+    const sourceAgentAnalysisId =
+      "source_agent_analysis_id" in input ? input.source_agent_analysis_id : undefined;
+    if (actor.type === "agent" && !sourceAgentAnalysisId) throw errors.invalidInput;
+    if (sourceAgentAnalysisId) {
       if (actor.type !== "agent") throw errors.forbidden;
-      const previous = await repos.workflow.findAnalysisVersion(input.source_agent_analysis_id);
+      const previous = await repos.workflow.findAnalysisVersion(sourceAgentAnalysisId);
       if (previous) {
         if (
           previous.deliveryRequestId !== request.id ||
@@ -137,7 +145,10 @@ export class WorkflowService {
       }
     }
     const now = await repos.workflow.now();
-    await this.requireLease(repos, request.id, actor, input.lease_token, now);
+    if (actor.type === "admin") {
+      if (!("lease_token" in input)) throw errors.invalidInput;
+      await this.requireLease(repos, request.id, actor, input.lease_token, now);
+    }
     if (request.currentVersionId !== input.expected_current_version_id) throw errors.conflict;
     const version: DeliveryRequestVersion = {
       id: crypto.randomUUID(),
@@ -147,7 +158,7 @@ export class WorkflowService {
       name: input.name ?? null,
       description: input.description ?? null,
       isAutosaved: input.is_autosaved,
-      sourceAgentAnalysisId: input.source_agent_analysis_id ?? null,
+      sourceAgentAnalysisId: sourceAgentAnalysisId ?? null,
       createdByType: actor.type,
       createdById: actor.id,
       createdAt: now,

@@ -122,7 +122,7 @@ describe("workflow HTTP contracts", () => {
     expect(paths["/api/v1/delivery-requests/{id}/versions"]?.post).toBeUndefined();
     expect(paths["/api/v1/delivery-requests/{id}/edit-lease"]).toBeUndefined();
   });
-  it("rejects user editing at the service boundary before accessing storage", async () => {
+  it("rejects unauthorized editing and Agent lease access at the service boundary", async () => {
     const run = vi.fn();
     const service = new WorkflowService({ run });
     const user = { type: ActorType.HubUser, id };
@@ -150,6 +150,12 @@ describe("workflow HTTP contracts", () => {
           },
           "test",
         ),
+    ])
+      await expect(operation()).rejects.toMatchObject({ status: 403 });
+    for (const operation of [
+      () => service.acquireLease({ type: "agent", id }, id),
+      () => service.renewLease({ type: "agent", id }, id, id),
+      () => service.releaseLease({ type: "agent", id }, id, id),
     ])
       await expect(operation()).rejects.toMatchObject({ status: 403 });
     expect(run).not.toHaveBeenCalled();
@@ -275,7 +281,6 @@ describe("workflow HTTP contracts", () => {
     const input = {
       payload,
       expected_current_version_id: versionId,
-      lease_token: id,
       source_agent_analysis_id: id,
     };
     const endpoint = `/internal/v1/delivery-requests/${id}/versions`;
@@ -283,6 +288,14 @@ describe("workflow HTTP contracts", () => {
     expect(
       (await app.request(endpoint, body(input, { "X-Internal-API-Key": "wrong" }))).status,
     ).toBe(401);
+    expect(
+      (
+        await app.request(
+          endpoint,
+          body({ ...input, lease_token: id }, { "X-Internal-API-Key": "test-secret" }),
+        )
+      ).status,
+    ).toBe(400);
     vi.mocked(services.workflow.save).mockResolvedValue({
       id: versionId,
       deliveryRequestId: id,
@@ -307,8 +320,19 @@ describe("workflow HTTP contracts", () => {
     expect(services.workflow.save).toHaveBeenLastCalledWith(
       { type: "agent", id: "00000000-0000-4000-8000-000000000001" },
       id,
-      expect.anything(),
+      { ...input, is_autosaved: false },
       expect.any(String),
+    );
+    expect(
+      (
+        await app.request(`/internal/v1/delivery-requests/${id}/edit-lease`, {
+          method: "POST",
+          headers: { "X-Internal-API-Key": "test-secret" },
+        })
+      ).status,
+    ).toBe(404);
+    expect(createHubOpenApiDocument().paths).not.toHaveProperty(
+      "/internal/v1/delivery-requests/{id}/edit-lease",
     );
   });
   it("rejects unauthenticated workflow reads before entering a transaction", async () => {

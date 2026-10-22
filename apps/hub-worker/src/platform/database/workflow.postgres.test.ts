@@ -756,11 +756,9 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       workflow.workspace({ type: "user", id: crypto.randomUUID() }, request.id),
     ).rejects.toMatchObject({ status: 404 });
   });
-  it("deduplicates Agent retries without rewinding current and prohibits Agent approval", async () => {
-    const lease = await workflow.acquireLease(agent, request.id);
+  it("saves Agent versions optimistically, deduplicates retries and prohibits approval", async () => {
     const input = {
       payload: payload(),
-      lease_token: lease.leaseToken,
       expected_current_version_id: request.currentVersionId,
       is_autosaved: false,
       source_agent_analysis_id: crypto.randomUUID(),
@@ -777,6 +775,18 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       },
       "test",
     );
+    await expect(
+      workflow.save(
+        agent,
+        request.id,
+        {
+          ...input,
+          source_agent_analysis_id: crypto.randomUUID(),
+          payload: payload("Stale"),
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     expect((await workflow.save(agent, request.id, input, "test")).id).toBe(version.id);
     expect((await requests.getDeliveryRequest(user, request.id)).currentVersionId).toBe(later.id);
     const change = await review(version.id);

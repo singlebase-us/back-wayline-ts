@@ -5,10 +5,11 @@ import {
   successBody,
   successSchema,
 } from "@wayline/platform/http/contract";
-import { agentSaveVersionSchema, leaseTokenSchema } from "../app/workflow-dto";
+import { errorResponseSchema } from "../../shared/controller/http";
+import { agentSaveVersionSchema } from "../app/workflow-dto";
 import { deliveryRequestErrors as errors } from "../domain/error";
 import type { WorkflowService } from "../service/workflow-service";
-import { presentVersion, presentLease, versionSchema } from "./workflow-router";
+import { presentVersion, versionSchema } from "./workflow-router";
 
 // This identity belongs to the authenticated AI service, never to a user-supplied header.
 const agent = { type: "agent" as const, id: "00000000-0000-4000-8000-000000000001" };
@@ -27,19 +28,12 @@ export function createAgentWorkflowRouter(service: WorkflowService, apiKey: stri
   const prefix = "/internal/v1/delivery-requests/{id}";
   const params = z.object({ id: z.uuid() });
   const common = { tags: ["Agent 内部工作流"], security: [{ InternalApiKey: [] }] };
-  // Internal callers receive the same wire contract as human callers.
-  const result = successSchema(
-    "AgentLeaseResult",
-    z.object({
-      delivery_request_id: z.uuid(),
-      editor_type: z.string(),
-      editor_id: z.uuid(),
-      lease_token: z.uuid(),
-      acquired_at: z.string(),
-      updated_at: z.string(),
-      expires_at: z.string(),
-    }),
-  );
+  const errorResponses = {
+    400: jsonResponse("请求不合法", errorResponseSchema),
+    401: jsonResponse("内部 API 密钥无效", errorResponseSchema),
+    404: jsonResponse("交付需求不存在", errorResponseSchema),
+    409: jsonResponse("Current Version 已变化或 Analysis 重复提交不同内容", errorResponseSchema),
+  } as const;
   router.openapi(
     createRoute({
       ...common,
@@ -49,6 +43,7 @@ export function createAgentWorkflowRouter(service: WorkflowService, apiKey: stri
       request: { params },
       responses: {
         200: jsonResponse("当前工作区版本", successSchema("AgentWorkspace", versionSchema)),
+        ...errorResponses,
       },
     }),
     async (c) =>
@@ -63,72 +58,12 @@ export function createAgentWorkflowRouter(service: WorkflowService, apiKey: stri
     createRoute({
       ...common,
       method: "post",
-      path: prefix + "/edit-lease",
-      request: { params },
-      responses: { 200: jsonResponse("租约", result) },
-    }),
-    async (c) =>
-      c.json(
-        successBody(presentLease(await service.acquireLease(agent, c.req.valid("param").id))),
-        200,
-      ),
-  );
-  router.openapi(
-    createRoute({
-      ...common,
-      method: "put",
-      path: prefix + "/edit-lease",
-      request: { params, body: jsonBody(leaseTokenSchema, "续租") },
-      responses: { 200: jsonResponse("租约", result) },
-    }),
-    async (c) =>
-      c.json(
-        successBody(
-          presentLease(
-            await service.renewLease(
-              agent,
-              c.req.valid("param").id,
-              c.req.valid("json").lease_token,
-            ),
-          ),
-        ),
-        200,
-      ),
-  );
-  router.openapi(
-    createRoute({
-      ...common,
-      method: "delete",
-      path: prefix + "/edit-lease",
-      request: { params, body: jsonBody(leaseTokenSchema, "释放") },
-      responses: {
-        200: jsonResponse(
-          "已释放",
-          successSchema("AgentLeaseReleased", z.object({ id: z.uuid() })),
-        ),
-      },
-    }),
-    async (c) =>
-      c.json(
-        successBody(
-          await service.releaseLease(
-            agent,
-            c.req.valid("param").id,
-            c.req.valid("json").lease_token,
-          ),
-        ),
-        200,
-      ),
-  );
-  router.openapi(
-    createRoute({
-      ...common,
-      method: "post",
       path: prefix + "/versions",
       summary: "Agent 保存交付候选版本",
       request: { params, body: jsonBody(agentSaveVersionSchema, "Agent 候选版本") },
       responses: {
         201: jsonResponse("不可变版本", successSchema("AgentVersionSaved", versionSchema)),
+        ...errorResponses,
       },
     }),
     async (c) =>

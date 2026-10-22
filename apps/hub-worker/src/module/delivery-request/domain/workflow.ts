@@ -37,7 +37,7 @@ export const deliveryRequestVersions = hub.table("delivery_request_versions", {
 });
 export const deliveryRequestEditLeases = hub.table("delivery_request_edit_leases", {
   deliveryRequestId: uuid("delivery_request_id").primaryKey(),
-  editorType: varchar("editor_type", { length: 16 }).$type<WorkflowActor["type"]>().notNull(),
+  editorType: varchar("editor_type", { length: 16 }).$type<"admin">().notNull(),
   editorId: uuid("editor_id").notNull(),
   leaseToken: uuid("lease_token").notNull(),
   expiresAt: date("expires_at").notNull(),

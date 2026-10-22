@@ -4,7 +4,7 @@
 >
 > AI 数据基础设施：[Agent 与 AI 数据基础设施](../sdd/sdd-agent.md)
 
-用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。工作区采用单编辑租约，每次保存产生不可变完整 Version；正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
+用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。管理员交互编辑采用单编辑租约，Agent 离线生成后通过乐观并发一次性提交；每次保存产生不可变完整 Version，正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
 
 ## 1. 核心流程
 
@@ -23,14 +23,15 @@
 ### Hub User
 
 - 通过对话或编辑器澄清需求；
-- 在取得编辑租约后编辑共享工作区；
+- 通过 Agent 间接生成新的工作区版本；
 - 查看候选 Version 与正式 Version 的 Diff；
 - 确认候选 Version 或要求修改。
 
 ### Agent
 
 - 根据对话生成候选 `task-graph-version/v1`；
-- 通过 Hub 接口保存不可变 Version；
+- 基于读取到的 Current 离线生成，通过 `expected_current_version_id` 向 Hub 一次性提交不可变 Version；
+- Current 已变化时放弃过期结果并基于最新版本重新生成；
 - 不代表 User 或 Admin 确认；
 - 不建立独立分支。
 

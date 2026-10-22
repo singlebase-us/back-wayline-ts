@@ -87,7 +87,7 @@ Hub 的 Agent 内部工作区接口已实现，使用独立的 `HUB_AGENT_API_KE
 
 旧 `agent-analysis-results` CRUD 代码和接口已移除，AI migration `000004` 删除该旧表；Prompt 版本管理继续保留。该迁移的 down 仅恢复旧表结构，不恢复历史数据。
 
-Agent 要把候选 Version 设置为共享工作区的 Current Version 时，仍需遵守 Hub Edit Lease 和 `expected_current_version_id`。如果人类编辑期间 Current 已变化，Agent 必须重新读取并重新规划，不能覆盖最新工作区。
+Agent 离线生成候选 Version，不取得 Hub Edit Lease。一次性提交时必须携带生成所基于的 `expected_current_version_id`；如果人类编辑期间 Current 已变化，Hub 返回 409，Agent 必须重新读取并重新规划，不能覆盖最新工作区。
 
 ## 6. 数据保留
 

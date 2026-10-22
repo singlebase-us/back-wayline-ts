@@ -1,18 +1,26 @@
 import { z } from "zod";
 import { versionPayloadSchema } from "../domain/version-payload";
+
+const versionInputShape = {
+  expected_current_version_id: z.uuid(),
+  payload: versionPayloadSchema,
+  name: z.string().max(255).optional(),
+  description: z.string().max(20000).optional(),
+  is_autosaved: z.boolean().default(false),
+};
+
 export const saveVersionSchema = z
   .object({
-    expected_current_version_id: z.uuid(),
+    ...versionInputShape,
     lease_token: z.uuid(),
-    payload: versionPayloadSchema,
-    name: z.string().max(255).optional(),
-    description: z.string().max(20000).optional(),
-    is_autosaved: z.boolean().default(false),
   })
   .strict();
-export const agentSaveVersionSchema = saveVersionSchema.extend({
-  source_agent_analysis_id: z.uuid(),
-});
+export const agentSaveVersionSchema = z
+  .object({
+    ...versionInputShape,
+    source_agent_analysis_id: z.uuid(),
+  })
+  .strict();
 export const restoreVersionSchema = saveVersionSchema.pick({
   expected_current_version_id: true,
   lease_token: true,
@@ -50,9 +58,8 @@ export const changeCommandSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-export type SaveVersionInput = z.output<typeof saveVersionSchema> & {
-  source_agent_analysis_id?: string;
-};
+export type SaveVersionInput =
+  z.output<typeof saveVersionSchema> | z.output<typeof agentSaveVersionSchema>;
 export const userChangeCommandSchema = z.discriminatedUnion("action", [
   changeCommandSchema.options[0],
   changeCommandSchema.options[1],

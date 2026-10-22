@@ -66,7 +66,7 @@ const changeSchema = z
 const leaseSchema = z
   .object({
     delivery_request_id: z.uuid(),
-    editor_type: z.string(),
+    editor_type: z.literal("admin"),
     editor_id: z.uuid(),
     lease_token: z.uuid(),
     expires_at: timestamp,
