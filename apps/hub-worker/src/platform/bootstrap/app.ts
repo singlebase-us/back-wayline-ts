@@ -30,6 +30,10 @@ import { createAdminTaskDiscussionRouter } from "../../module/task-discussion/co
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
+import type { OrganizationAccessCache } from "../../module/shared/app/cache";
+import { OrganizationAccessCacheAdapter } from "../../module/organization/infra/cached-organization-access";
+import { WorkflowVersionCacheAdapter } from "../../module/delivery-request/infra/cached-workflow-store";
+import { KvCacheStore } from "../cache/kv-cache-store";
 import { PostgresClient } from "../database/postgres-client";
 import { PostgresHubTransaction } from "../database/postgres-hub-transaction";
 
@@ -38,6 +42,9 @@ export interface HubBindings {
   HUB_OSS_SERVICE: OssTransport;
   HUB_OSS_API_KEY: string;
   HUB_AGENT_API_KEY?: string;
+  HUB_CACHE?: KVNamespace;
+  HUB_ORG_ACCESS_CACHE_TTL_SECONDS?: string;
+  HUB_GRAPH_VERSION_CACHE_TTL_SECONDS?: string;
 }
 
 interface HubInfrastructureDependencies {
@@ -45,6 +52,7 @@ interface HubInfrastructureDependencies {
   agentApiKey?: string | undefined;
   transaction: HubTransaction;
   avatarStorage: AvatarStorage;
+  organizationAccessCache?: OrganizationAccessCache | undefined;
 }
 
 export interface HubServices {
@@ -73,7 +81,11 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
     "services" in dependencies
       ? dependencies.services
       : {
-          organizations: new OrganizationService(dependencies.transaction),
+          organizations: new OrganizationService(
+            dependencies.transaction,
+            undefined,
+            dependencies.organizationAccessCache,
+          ),
           developerProfiles: new DeveloperProfileService(
             dependencies.transaction,
             dependencies.avatarStorage,
@@ -111,22 +123,47 @@ export async function fetchHubWorker(
   env: HubBindings,
   executionContext: ExecutionContext,
 ): Promise<Response> {
-  const key = [env.HUB_DATABASE.connectionString, env.HUB_OSS_API_KEY, env.HUB_AGENT_API_KEY].join(
-    "\0",
-  );
+  const key = [
+    env.HUB_DATABASE.connectionString,
+    env.HUB_OSS_API_KEY,
+    env.HUB_AGENT_API_KEY,
+    env.HUB_ORG_ACCESS_CACHE_TTL_SECONDS,
+    env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS,
+  ].join("\0");
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.HUB_DATABASE.connectionString);
+    const organizationAccessCache = env.HUB_CACHE
+      ? new OrganizationAccessCacheAdapter(
+          new KvCacheStore(env.HUB_CACHE),
+          cacheTtlSeconds(env.HUB_ORG_ACCESS_CACHE_TTL_SECONDS, 60),
+        )
+      : undefined;
+    const workflowVersionCache = env.HUB_CACHE
+      ? new WorkflowVersionCacheAdapter(
+          new KvCacheStore(env.HUB_CACHE),
+          cacheTtlSeconds(env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS, 86_400),
+        )
+      : undefined;
     cached = {
       key,
       app: createHubApp({
         agentApiKey: env.HUB_AGENT_API_KEY,
         readiness: new PostgresReadinessProbe(database),
-        transaction: new PostgresHubTransaction(database),
+        transaction: new PostgresHubTransaction(database, {
+          organizationAccess: organizationAccessCache,
+          workflowVersions: workflowVersionCache,
+        }),
         avatarStorage: new OssAvatarStorage(
           new OssClient(env.HUB_OSS_SERVICE, env.HUB_OSS_API_KEY),
         ),
+        organizationAccessCache,
       }),
     };
   }
   return await cached.app.fetch(request, env, executionContext);
+}
+
+function cacheTtlSeconds(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 60 ? parsed : fallback;
 }

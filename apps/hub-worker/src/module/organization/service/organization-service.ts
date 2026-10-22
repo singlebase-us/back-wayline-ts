@@ -1,6 +1,7 @@
 import { type ActorContext, ActorType } from "@wayline/common/identity";
 import { paginateByCursor } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
+import type { OrganizationAccessCache } from "../../shared/app/cache";
 import type { OrganizationTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -22,6 +23,7 @@ export class OrganizationService {
   constructor(
     private readonly transaction: OrganizationTransaction,
     private readonly now: () => Date = () => new Date(),
+    private readonly accessCache?: OrganizationAccessCache,
   ) {}
 
   async create(
@@ -137,7 +139,7 @@ export class OrganizationService {
   ): Promise<DeletedOrganizationResult> {
     const admin = requireActor(actor, ActorType.AdminUser);
     if (!isUuid(id)) throw organizationErrors.invalidInput;
-    return await this.transaction.run(async ({ organizations, audits }) => {
+    const deleted = await this.transaction.run(async ({ organizations, audits }) => {
       const now = this.now();
       const result = await organizations.softDelete(id, now);
       if (!result) throw organizationErrors.notFound;
@@ -158,6 +160,8 @@ export class OrganizationService {
       }
       return { id };
     });
+    await this.accessCache?.invalidateOrganization(id);
+    return deleted;
   }
 }
 

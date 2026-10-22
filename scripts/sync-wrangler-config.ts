@@ -22,6 +22,7 @@ const environments = readEnvironments();
 
 if (services.length === 0) fail(`${templatePath}: at least one service is required`);
 const generatedConfigs = new Map<string, string>();
+const claimedResourceIds = new Map<string, string>();
 
 for (const [service, serviceTemplate] of services) {
   if (!/^[a-z][a-z0-9-]*$/.test(service)) {
@@ -61,6 +62,7 @@ function createEnvironment(service: string, environment: string, values: EnvValu
   const directives = {
     customDomain: `${prefix}CUSTOM_DOMAIN`,
     hyperdriveId: `${prefix}HYPERDRIVE_ID`,
+    kvNamespaceId: `${prefix}KV_NAMESPACE_ID`,
     requiredSecrets: `${prefix}REQUIRED_SECRETS`,
     serviceBindings: `${prefix}SERVICE_BINDINGS`,
     workersDev: `${prefix}WORKERS_DEV`,
@@ -140,7 +142,20 @@ function createEnvironment(service: string, environment: string, values: EnvValu
     if (!/^[a-f\d]{32}$/i.test(id)) {
       fail(`${environment}: ${directives.hyperdriveId} must be a 32-character Hyperdrive ID`);
     }
+    claimResourceId(service, "Hyperdrive", id, environment);
     result.hyperdrive = [{ binding: `${prefix}DATABASE`, id }];
+  }
+
+  if (directives.kvNamespaceId in values) {
+    const id = requiredValue(
+      values[directives.kvNamespaceId],
+      `${environment}: ${directives.kvNamespaceId}`,
+    );
+    if (!/^[a-f\d]{32}$/i.test(id)) {
+      fail(`${environment}: ${directives.kvNamespaceId} must be a 32-character KV namespace ID`);
+    }
+    claimResourceId(service, "KV namespace", id, environment);
+    result.kv_namespaces = [{ binding: `${prefix}CACHE`, id }];
   }
 
   if (directives.serviceBindings in values) {
@@ -220,6 +235,16 @@ function isSensitive(name: string): boolean {
 
 function isApiKey(name: string): boolean {
   return /(?:^|_)API_KEY(?:_|$)/.test(name);
+}
+
+function claimResourceId(service: string, kind: string, id: string, environment: string): void {
+  if (/^0{32}$/.test(id)) return;
+  const key = `${service}:${kind}:${id.toLowerCase()}`;
+  const previous = claimedResourceIds.get(key);
+  if (previous && previous !== environment) {
+    fail(`${kind} ${id} for service ${service} is shared between ${previous} and ${environment}`);
+  }
+  claimedResourceIds.set(key, environment);
 }
 
 function requiredValue(value: string | undefined, label: string): string {

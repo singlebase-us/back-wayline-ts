@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ActorType } from "@wayline/common/identity";
 import { mockPort, transactionWith } from "@wayline/testing";
 import type { AuditRepository } from "../audit/domain/repository";
+import type { OrganizationAccessCache } from "../shared/app/cache";
 import type { OrganizationRepositories } from "../shared/app/transaction";
 import { organizationErrors } from "./domain/error";
 import type { Organization, OrganizationMembership } from "./domain/organization";
@@ -163,16 +164,34 @@ describe("organization service", () => {
       service.list({ type: ActorType.HubUser, id: userId }, { limit: 20 }),
     ).resolves.toMatchObject({ items: [] });
   });
+
+  it("invalidates the organization access cache after a successful soft delete", async () => {
+    const accessCache = mockPort<OrganizationAccessCache>();
+    const { organizations, service } = fixture(accessCache);
+    organizations.softDelete = async () => ({
+      organization: { ...organization(), isDeleted: true },
+      changed: true,
+    });
+
+    await service.softDelete({ type: ActorType.AdminUser, id: adminId }, organizationId, "req-1");
+    expect(accessCache.invalidateOrganization).toHaveBeenCalledWith(organizationId);
+
+    organizations.softDelete = async () => null;
+    await expect(
+      service.softDelete({ type: ActorType.AdminUser, id: adminId }, organizationId, "req-2"),
+    ).rejects.toBe(organizationErrors.notFound);
+    expect(accessCache.invalidateOrganization).toHaveBeenCalledTimes(1);
+  });
 });
 
-function fixture() {
+function fixture(accessCache?: OrganizationAccessCache) {
   const organizations = mockPort<OrganizationRepository>();
   const audits = mockPort<AuditRepository>();
   const transaction = transactionWith<OrganizationRepositories>({ organizations, audits });
   return {
     organizations,
     audits,
-    service: new OrganizationService(transaction, () => fixedNow),
+    service: new OrganizationService(transaction, () => fixedNow, accessCache),
   };
 }
 

@@ -1,4 +1,5 @@
 import { PostgresWorkflowStore } from "../../module/delivery-request/infra/postgres-workflow-store";
+import { CachedWorkflowStore } from "../../module/delivery-request/infra/cached-workflow-store";
 import { PostgresAuditRepository } from "../../module/audit/infra/postgres-audit-repository";
 import { PostgresDeliveryRequestRepository } from "../../module/delivery-request/infra/postgres-delivery-request-repository";
 import { PostgresDeveloperProfileRepository } from "../../module/developer-profile/infra/postgres-developer-profile-repository";
@@ -7,22 +8,37 @@ import { PostgresOrganizationAccess } from "../../module/organization/infra/post
 import { PostgresOrganizationRepository } from "../../module/organization/infra/postgres-organization-repository";
 import { PostgresTaskExecutionStore } from "../../module/task-execution/infra/postgres-task-execution-store";
 import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
+import type { OrganizationAccessCache, WorkflowVersionCache } from "../../module/shared/app/cache";
 import type { HubRepositories, HubTransaction } from "../../module/shared/app/transaction";
 import type { PostgresClient, PostgresDatabase, PostgresDatabaseProvider } from "./postgres-client";
 
+export interface HubTransactionCaches {
+  organizationAccess?: OrganizationAccessCache | undefined;
+  workflowVersions?: WorkflowVersionCache | undefined;
+}
+
 export class PostgresHubTransaction implements HubTransaction {
-  constructor(private readonly client: PostgresClient) {}
+  constructor(
+    private readonly client: PostgresClient,
+    private readonly caches: HubTransactionCaches = {},
+  ) {}
 
   async run<T>(operation: (repositories: HubRepositories) => Promise<T>): Promise<T> {
     return await this.client.withTransaction(async (database) => {
       const provider = boundDatabase(database);
+      const organizationAccess = new PostgresOrganizationAccess(provider);
+      const workflow = new PostgresWorkflowStore(provider);
       return await operation({
         organizations: new PostgresOrganizationRepository(provider),
         developerProfiles: new PostgresDeveloperProfileRepository(provider),
-        organizationAccess: new PostgresOrganizationAccess(provider),
+        organizationAccess: this.caches.organizationAccess
+          ? this.caches.organizationAccess.decorate(organizationAccess)
+          : organizationAccess,
         developerEligibility: new PostgresDeveloperEligibility(provider),
         taskExecutions: new PostgresTaskExecutionStore(provider),
-        workflow: new PostgresWorkflowStore(provider),
+        workflow: this.caches.workflowVersions
+          ? new CachedWorkflowStore(workflow, this.caches.workflowVersions)
+          : workflow,
         deliveryRequests: new PostgresDeliveryRequestRepository(provider),
         taskDiscussions: new PostgresTaskDiscussionStore(provider),
         audits: new PostgresAuditRepository(provider),
