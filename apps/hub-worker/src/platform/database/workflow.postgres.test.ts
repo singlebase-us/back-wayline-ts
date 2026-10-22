@@ -124,6 +124,13 @@ async function publish(versionId: string) {
     "test",
   );
 }
+async function createDeveloperProfile(): Promise<string> {
+  const developerProfileId = crypto.randomUUID();
+  await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
+    developerProfileId,
+  ]);
+  return developerProfileId;
+}
 describe("n8n-like workflow PostgreSQL transactions", () => {
   it("updates display content without creating a graph version and preserves it on publication", async () => {
     const { version } = await candidate();
@@ -199,6 +206,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
   it("restores deleted nodes with their original IDs, execution state and comments", async () => {
     const { version, lease } = await candidate();
     await publish(version.id);
+    const developerProfileId = await createDeveloperProfile();
     await executions.update(
       admin,
       request.id,
@@ -207,10 +215,10 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       "test",
     );
     await new TaskDiscussionService(transaction).createComment(
-      user,
+      admin,
       request.id,
       "n_TASK001",
-      { content: "Retained" },
+      { developer_profile_id: developerProfileId, content: "Retained" },
       "test",
     );
     const original = (
@@ -307,6 +315,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       { action: "confirm", candidate_version_id: next.id, expected_lock_version: 0 },
       "test",
     );
+    const developerProfileId = await createDeveloperProfile();
     await Promise.all([
       workflow.command(
         admin,
@@ -316,10 +325,10 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
         "test",
       ),
       new TaskDiscussionService(transaction).createComment(
-        user,
+        admin,
         request.id,
         "n_TASK001",
-        { content: "Concurrent comment" },
+        { developer_profile_id: developerProfileId, content: "Concurrent comment" },
         "test",
       ),
     ]);
@@ -434,10 +443,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
   });
   it("tracks proposed-node execution independently and preserves it when the structure is published", async () => {
     const { version } = await candidate();
-    const developerId = crypto.randomUUID();
-    await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
-      developerId,
-    ]);
+    const developerId = await createDeveloperProfile();
     expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(0);
     expect(
       (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
@@ -623,10 +629,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
   it("preserves execution fields, assignments and comments through publishing and restoration", async () => {
     const { version, lease } = await candidate();
     await publish(version.id);
-    const developerId = crypto.randomUUID();
-    await sql.query("INSERT INTO hub.developer_profiles(id,name) VALUES ($1,'Developer')", [
-      developerId,
-    ]);
+    const developerId = await createDeveloperProfile();
     await executions.update(
       admin,
       request.id,
@@ -641,10 +644,10 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       "test",
     );
     await new TaskDiscussionService(transaction).createComment(
-      user,
+      admin,
       request.id,
       "n_TASK001",
-      { content: "Keep this" },
+      { developer_profile_id: developerId, content: "Keep this" },
       "test",
     );
     const originalNode = (

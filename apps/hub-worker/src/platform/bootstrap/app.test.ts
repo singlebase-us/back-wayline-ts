@@ -141,6 +141,53 @@ describe("hub worker", () => {
       { ids: [profileId] },
     );
   });
+
+  it("allows only admins to create comments attributed to developer profiles", async () => {
+    const { app, services } = fixture();
+    const deliveryRequestId = "55555555-5555-4555-8555-555555555555";
+    vi.mocked(services.taskDiscussions.createComment).mockResolvedValue({
+      nodeRef: "n_TASK001",
+      comment: {
+        id: "66666666-6666-4666-8666-666666666666",
+        taskNodeId: "77777777-7777-4777-8777-777777777777",
+        developerProfileId: profileId,
+        content: "Implemented by Alex",
+        isDeleted: false,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+
+    const userCreate = await app.request(
+      `http://hub/api/v1/delivery-requests/${deliveryRequestId}/task-graph/nodes/n_TASK001/comments`,
+      jsonRequest(
+        "POST",
+        { "X-User-ID": ownerId },
+        { developer_profile_id: profileId, content: "Implemented by Alex" },
+      ),
+    );
+    expect(userCreate.status).toBe(404);
+
+    const adminCreate = await app.request(
+      `http://hub/api/v1/admin/delivery-requests/${deliveryRequestId}/task-graph/nodes/n_TASK001/comments`,
+      jsonRequest(
+        "POST",
+        { "X-Admin-ID": adminId },
+        { developer_profile_id: profileId, content: "Implemented by Alex" },
+      ),
+    );
+    expect(adminCreate.status).toBe(201);
+    expect(await adminCreate.json()).toMatchObject({
+      data: { developer_profile_id: profileId, content: "Implemented by Alex" },
+    });
+    expect(services.taskDiscussions.createComment).toHaveBeenCalledWith(
+      { type: ActorType.AdminUser, id: adminId },
+      deliveryRequestId,
+      "n_TASK001",
+      { developer_profile_id: profileId, content: "Implemented by Alex" },
+      expect.any(String),
+    );
+  });
 });
 
 function fixture(readiness: { check(): Promise<void> } = { check: async () => undefined }) {

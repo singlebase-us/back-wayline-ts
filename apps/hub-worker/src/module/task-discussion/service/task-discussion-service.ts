@@ -21,19 +21,22 @@ export class TaskDiscussionService {
     input: CreateTaskNodeCommentRequest,
     requestId: string,
   ): Promise<{ comment: TaskNodeComment; nodeRef: string }> {
-    const user = requireUser(actor);
+    const admin = requireActor(actor, ActorType.AdminUser);
     requireUuid(deliveryRequestId);
-    return await this.transaction.run(async ({ organizationAccess, taskDiscussions, audits }) => {
+    requireUuid(input.developer_profile_id);
+    return await this.transaction.run(async ({ developerEligibility, taskDiscussions, audits }) => {
       const visibleNode = await taskDiscussions.findNode(deliveryRequestId, nodeRef);
       if (!visibleNode) throw taskDiscussionErrors.notFound;
-      await requireMembership(organizationAccess, visibleNode.organizationId, user.id);
+      if (!(await developerEligibility.allAssignable([input.developer_profile_id]))) {
+        throw taskDiscussionErrors.invalidInput;
+      }
       const node = await taskDiscussions.lockNode(deliveryRequestId, nodeRef);
       if (!node) throw taskDiscussionErrors.notFound;
       const now = this.now();
       const comment: TaskNodeComment = {
         id: crypto.randomUUID(),
         taskNodeId: node.taskNodeId,
-        userId: user.id,
+        developerProfileId: input.developer_profile_id,
         content: input.content,
         isDeleted: false,
         createdAt: now,
@@ -42,11 +45,15 @@ export class TaskDiscussionService {
       await taskDiscussions.createComment(comment);
       await audits.append(
         auditEvent(
-          user,
+          admin,
           comment.id,
           node.organizationId,
           requestId,
-          { delivery_request_id: deliveryRequestId, node_ref: nodeRef },
+          {
+            delivery_request_id: deliveryRequestId,
+            node_ref: nodeRef,
+            developer_profile_id: input.developer_profile_id,
+          },
           now,
         ),
       );
@@ -60,12 +67,14 @@ export class TaskDiscussionService {
     nodeRef: string,
     input: ListCommentsRequest,
   ): Promise<Page<TaskNodeComment> & { nodeRef: string }> {
-    const user = requireUser(actor);
+    const authenticated = requireActor(actor);
     requireUuid(deliveryRequestId);
     return await this.transaction.run(async ({ organizationAccess, taskDiscussions }) => {
       const node = await taskDiscussions.findNode(deliveryRequestId, nodeRef);
       if (!node) throw taskDiscussionErrors.notFound;
-      await requireMembership(organizationAccess, node.organizationId, user.id);
+      if (authenticated.type === ActorType.HubUser) {
+        await requireMembership(organizationAccess, node.organizationId, authenticated.id);
+      }
       const page = await paginateByCursor({
         request: input,
         invalidInput: taskDiscussionErrors.invalidInput,
@@ -87,9 +96,10 @@ async function requireMembership(
   }
 }
 
-function requireUser(actor: ActorContext | null): ActorContext {
+function requireActor(actor: ActorContext | null, expectedType?: ActorType): ActorContext {
   if (!actor || !isUuid(actor.id)) throw taskDiscussionErrors.authenticationRequired;
-  if (actor.type !== ActorType.HubUser) throw taskDiscussionErrors.forbidden;
+  if (expectedType !== undefined && actor.type !== expectedType)
+    throw taskDiscussionErrors.forbidden;
   return actor;
 }
 

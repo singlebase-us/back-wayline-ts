@@ -25,6 +25,7 @@ import { TaskGraphService } from "../../module/task-graph/service/task-graph-ser
 import { createAdminTaskExecutionRouter } from "../../module/task-execution/controller/admin-task-execution-router";
 import { createTaskExecutionRouter } from "../../module/task-execution/controller/task-execution-router";
 import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
+import { createAdminTaskDiscussionRouter } from "../../module/task-discussion/controller/admin-task-discussion-router";
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
@@ -97,6 +98,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createTaskExecutionRouter(services.taskExecutions));
   app.route("/", createAdminTaskExecutionRouter(services.taskExecutions));
   app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
+  app.route("/", createAdminTaskDiscussionRouter(services.taskDiscussions));
   return app;
 }
 

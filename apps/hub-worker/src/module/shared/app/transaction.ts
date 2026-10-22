@@ -46,6 +46,7 @@ export interface TaskExecutionRepositories extends AuditedRepositories {
 
 export interface TaskDiscussionRepositories extends AuditedRepositories {
   organizationAccess: OrganizationAccessPolicy;
+  developerEligibility: DeveloperEligibility;
   taskDiscussions: TaskDiscussionStore;
 }
 

@@ -5,7 +5,7 @@ export function presentComment(comment: TaskNodeComment, nodeRef: string): TaskN
   return {
     id: comment.id,
     node_ref: nodeRef,
-    user_id: comment.userId,
+    developer_profile_id: comment.developerProfileId,
     content: comment.content,
     created_at: comment.createdAt.toISOString(),
     updated_at: comment.updatedAt.toISOString(),

@@ -7,7 +7,7 @@ const nodeRefSchema = z.string().regex(nodeRefPattern);
 export const taskNodeCommentPathSchema = z.object({ id: z.uuid(), nodeRef: nodeRefSchema });
 
 export const createTaskNodeCommentRequestSchema = z
-  .object({ content: z.string().trim().min(1).max(10_000) })
+  .object({ developer_profile_id: z.uuid(), content: z.string().trim().min(1).max(10_000) })
   .strict()
   .meta({ id: "CreateTaskNodeCommentRequest" });
 
@@ -15,7 +15,7 @@ export const taskNodeCommentSchema = z
   .object({
     id: z.uuid(),
     node_ref: nodeRefSchema,
-    user_id: z.uuid(),
+    developer_profile_id: z.uuid(),
     content: z.string(),
     created_at: z.iso.datetime({ offset: true }),
     updated_at: z.iso.datetime({ offset: true }),
