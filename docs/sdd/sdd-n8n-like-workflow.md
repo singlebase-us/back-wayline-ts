@@ -1,8 +1,8 @@
 # N8N-like Delivery Request 版本与审批工作流
 
-> 状态：Hub 工作流已实现；本地 Agent 的 Hub API 尚待实现
+> 状态：在线工作流已实现；本地 User/Admin CLI 的 Hub API 尚待实现
 >
-> 版本：1.5
+> 版本：1.6
 >
 > 最后更新：2026-10-22
 >
@@ -12,13 +12,14 @@
 >
 > **Agent 运行边界：**AI Worker 已废弃且当前不使用。第一版 Agent 在客户本地运行，通过
 > Skill + CLI 和用户委托凭证访问 Hub；鉴权设计见 [Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
+> 具体路由、Service 与 DTO 复用规则见 [Hub CLI API](./sdd-cli-api.md)。
 
 ## 1. 设计结论
 
 Task Graph 使用类似 n8n 的单工作区版本模型；Delivery Request 标题和描述作为当前展示文本独立维护：
 
 - 每个 Delivery Request 只有一个共享编辑工作区；
-- 同一时间只有一个 Admin 可以取得编辑租约；Agent 基于读取到的 Current 离线生成并乐观提交，User 不直接编辑，通过 Agent 间接修改内容，但保留审批权限；
+- 同一时间只有一个在线编辑器可以取得编辑租约；所有 CLI 基于读取到的 Current 离线生成并乐观提交，不参与租约；
 - 每次保存任务图产生一个不可变的完整 Version；
 - `current_version_id` 指向最新编辑版本；
 - `published_version_id` 指向当前正式版本；
@@ -152,7 +153,8 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 
 ### 4.2 `hub.delivery_request_edit_leases`
 
-管理员交互编辑共享工作区时使用的短期排他租约。
+Hub User 或管理员通过浏览器等在线编辑器持续编辑共享工作区时，使用短期排他租约。CLI 不属于在线
+编辑器，User CLI 和 Admin CLI 都不使用该表。
 
 | 字段                     | 说明                       |
 | ------------------------ | -------------------------- |
@@ -162,7 +164,8 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 | `expires_at`             | 租约过期时间               |
 | `acquired_at/updated_at` | 获取和续租时间             |
 
-租约由应用层原子获取和续租。过期租约可以被其他管理员接管；旧编辑器之后的保存因令牌或 `expected_current_version_id` 不匹配而失败。Agent 不获取租约。
+租约由应用层原子获取和续租。过期租约可以被其他 Hub User 或管理员接管；旧在线编辑器之后的保存因
+令牌或 `expected_current_version_id` 不匹配而失败。任何 CLI 都不获取租约。
 
 ### 4.3 `hub.delivery_request_changes`
 
@@ -222,7 +225,7 @@ Developer Profile 创建。评论作者与认证操作者是两个概念：
 
 ## 5. 编辑与自动保存
 
-管理员交互编辑流程：
+Hub User/Admin 在线交互编辑流程：
 
 ```text
 获取或续租 Edit Lease
@@ -239,9 +242,13 @@ Developer Profile 创建。评论作者与认证操作者是两个概念：
 
 自动保存允许记录尚未完成的中间工作状态，例如暂时缺少 Summary Node 或暂时没有连接完所有边。保存时只校验 Payload 可解析、Schema Version、资源边界和引用格式；必填字段、引用完整性和最终 DAG 在 Version 被固定为 Change Candidate 时校验，并在发布事务中再次校验。无实际内容变化时，应用可以跳过创建 Version。
 
-同一管理员的多个浏览器标签页也必须携带 `expected_current_version_id`，避免晚到请求覆盖新内容。
+同一在线编辑者的多个浏览器标签页也必须携带 `expected_current_version_id`，避免晚到请求覆盖新内容。
 
-Agent 不进入上述租约流程。它读取 Current 后离线生成，并以读取到的 Version ID 作为 `expected_current_version_id` 一次性提交。提交事务发现 Current 已变化时返回 409，Agent 放弃过期结果并基于最新 Current 重新生成。
+User CLI 和 Admin CLI 都不进入上述租约流程。CLI 读取 Current 后离线生成，并以读取到的 Version ID
+作为 `expected_current_version_id` 一次性提交。服务端先锁定 Delivery Request，再比较 Current；如果
+A 基于 v1 生成期间 B 已将 Current 推进到 v2，A 的提交返回 `409 current_version_conflict`，不创建
+Version、不移动 Current，也不把 A 的旧 Payload 自动变基为 v2 的后继。A 必须重新读取 v2，再由
+Agent 判断重新生成、显式合并或放弃。
 
 ## 6. 审批状态机
 
@@ -351,9 +358,10 @@ Hub User 与 Developer Profile 的映射：如果升级库中已有旧评论，�
 
 ## 12. 必测场景
 
-- 同一个 Delivery Request 只有一个有效的管理员编辑租约；
+- 同一个 Delivery Request 只有一个有效的 Hub User/Admin 编辑租约；
 - 租约过期接管后，旧编辑器不能保存；
-- 过期 `expected_current_version_id` 不能覆盖新 Version；
+- User/Admin CLI 都不获取 Edit Lease；
+- 过期 `expected_current_version_id` 必须在创建 Version 前返回 409，不能覆盖、变基或追加到新 Current；
 - Version 创建后不能修改；
 - 同一 Delivery Request 最多一个开放 Change；
 - 审批期间继续保存不会改变 Candidate；
@@ -373,7 +381,7 @@ Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；T
 
 工作区保存和审批发布锁定 Delivery Request；执行更新通过 `task_node_execution_states.lock_version` 并发控制，不取得图编辑租约，也不锁定整个请求。正式图读取先取得 Published 指针，再读取不可变 Version，因此不需要 `FOR UPDATE`。
 
-管理员租约固定为 60 秒，使用数据库时钟。租约未过期时，第二个标签页即使属于同一管理员也不能重新获取；只能凭现有 token 续租。工作区查询仅返回持有者和过期时间，不返回 token。
+交互编辑租约固定为 60 秒，使用数据库时钟。租约未过期时，第二个标签页即使属于同一编辑者也不能重新获取；只能凭现有 token 续租。工作区查询仅返回持有者和过期时间，不返回 token。
 
 User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin/delivery-requests/{id}`：
 
@@ -389,15 +397,17 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 | GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                            |
 | POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
 
-Admin 保存和恢复需要 `lease_token` 与 `expected_current_version_id`。目标 Agent API 使用受限 CLI
-Session、`Idempotency-Key` 与 `expected_current_version_id`，不接受 `lease_token`。当前代码仍保留
-基于 `source_agent_analysis_id` 的旧内部接口，但产品不得使用。发起审批需要
+浏览器等在线编辑入口的 Hub User 和 Admin 保存、恢复都需要 `lease_token` 与
+`expected_current_version_id`。所有 CLI Version 提交入口只接受身份上下文、`Idempotency-Key` 和
+`expected_current_version_id`，不接受 `lease_token`。Admin CLI 必须使用独立的离线提交应用用例，不能
+把现有在线保存接口的 `lease_token` 简单改成可选。当前代码仍保留基于
+`source_agent_analysis_id` 的旧内部接口，但产品不得使用。发起审批需要
 `candidate_version_id` 与 `expected_published_version_id`；审批命令需要 `expected_lock_version`，确认
 必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一
 Candidate 返回原 Change，不重复发布。
 
-上表描述浏览器 User 与 Admin API。浏览器 User 对应的 Version 保存、恢复和
-`replace_candidate` 接口仍不存在。独立 Agent API 可以代表 Hub User 使用
+上表描述浏览器 User 与 Admin API。浏览器 User 可以通过 Lease 保存和恢复 Version，但
+`replace_candidate` 命令仍不对 User 开放。独立 Agent API 可以代表 Hub User 使用
 `expected_current_version_id` 无 Lease 提交新 Version，并对开放 Change 执行 User 一侧的
 `replace_candidate`；它仍不能获取 Lease、使用特殊恢复接口或伪造 Admin 确认。
 
@@ -406,7 +416,8 @@ Candidate 返回原 Change，不重复发布。
 组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 批准或要求修改，以及撤回本人提交
 的审批。`request_changes.feedback` 是审批状态命令的原因，不是评论。Agent 使用受限 CLI Session 代表
 当前 Hub User 执行同一组 User 审批能力，并可离线生成、乐观提交 Version；Version 提交与发起审批是
-两个独立事务。管理员保留带租约的直接编辑权限。具体 Hub User、CLI Session 和调用渠道记录在审计
+两个独立事务。Hub User 和管理员的在线编辑器保留租约，但对应 CLI 一律不使用租约。具体 Hub User、
+CLI Session 和调用渠道记录在审计
 事件中。撤回仅限原始提交者。所有 Agent Delivery Request 路由显式携带 Organization ID；资源及
 版本必须属于该 Organization 和当前请求，非成员及跨组织/跨请求引用返回 404。
 
@@ -443,5 +454,8 @@ Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容
 - 当前 HTTP 测试覆盖 User/Admin 身份、旧内部 Agent 密钥、Agent 无租约契约、严格输入、旧路径下线和
   OpenAPI；新 Agent API 落地时必须新增 CLI Session、显式 Organization/Membership 隔离、Organization
   只读、幂等 Version 提交、User 审批、评论写入拒绝、双确认发布和路由隔离测试。
-- `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证管理员租约与保存并发、Agent 乐观提交、审批竞态、未发布节点执行态、节点级乐观锁、UUID 数组负责人、发布和恢复不改执行态、历史分页及失败事务回滚。
+- 新增 Admin CLI API 时必须覆盖无 Lease 提交、v1 读取后 Current 已推进到 v2 的 409，以及冲突时
+  不创建 Version、不移动 Current；CLI/Skill 契约测试还必须保证冲突后重新读取，而不是只替换
+  expected ID 后盲目重试旧 Payload。
+- `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证 Hub User/Admin 租约与保存并发、CLI 乐观提交、审批竞态、未发布节点执行态、节点级乐观锁、UUID 数组负责人、发布和恢复不改执行态、历史分页及失败事务回滚。
 - 数据库测试使用新的隔离测试库，通过 `HUB_TEST_DATABASE_URL=... pnpm exec vitest run --config vitest.postgres.config.ts apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 运行；测试拒绝复用已有 Hub Schema。

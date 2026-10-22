@@ -53,7 +53,8 @@
 - `graph.nodes` 保存稳定 ref、节点类型及结构字段；
 - `graph.edges` 保存 ref、source、target；
 - 执行状态、优先级、负责人、排期和 metadata 不属于 Version，严格 Schema 拒绝这些字段；
-- Admin 保存快照需要有效 Edit Lease 和 `expected_current_version_id`；Agent 不取得 Edit Lease，使用 `expected_current_version_id` 乐观提交；
+- 浏览器等在线编辑器保存快照需要有效 Edit Lease 和 `expected_current_version_id`；User/Admin CLI
+  都不取得 Edit Lease，只使用 `expected_current_version_id` 乐观提交；
 - 保存时为第一次出现的 ref 注册永久 Node Identity，因此未发布节点也可以维护执行态。
 
 Delivery Request 标题和需求描述通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立更新，不进入图 Version。

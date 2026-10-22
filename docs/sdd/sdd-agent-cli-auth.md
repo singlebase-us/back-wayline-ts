@@ -8,7 +8,9 @@
 >
 > Task Graph 协议：[Task Graph 协议契约](../contracts/task-graph/README.md)
 >
-> CLI 工具设计：[Wayline Agent/Admin CLI 工具设计](./sdd-cli-tools.md)
+> CLI 工具设计由 `wayline-cli/docs/sdd-cli-tools.md` 维护。
+>
+> Hub CLI API 设计：[Hub CLI API](./sdd-cli-api.md)
 
 > 实现状态：User Worker 的 Device Authorization、CLI Session、opaque Refresh Token 轮换，
 > Gateway 的 CLI JWT claim 校验和可信 Header 注入，以及独立 CLI 仓库中的 User/Admin 认证骨架、
@@ -290,7 +292,7 @@ CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，�
 Agent API 通过 Gateway 的 `/hub` 路由公开，Hub 内部前缀为 `/api/v1/agent`。它不接受
 `X-Internal-API-Key`。CLI 可以调用该命名空间中所有已公开操作，包括 Organization、Task Group、
 Delivery Request、Version、Change 和执行态只读。具体工具与路由以
-[CLI 工具设计](./sdd-cli-tools.md) 为准。
+`wayline-cli/docs/sdd-cli-tools.md` 为准。
 
 每次请求依次验证：
 

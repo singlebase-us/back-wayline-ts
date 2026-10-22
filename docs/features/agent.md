@@ -4,14 +4,19 @@
 >
 > Agent 接入与鉴权：[Agent CLI 接入与鉴权](../sdd/sdd-agent-cli-auth.md)
 >
-> CLI 工具设计：[Wayline Agent/Admin CLI 工具设计](../sdd/sdd-cli-tools.md)
+> Hub CLI API：[Hub CLI API 设计](../sdd/sdd-cli-api.md)
+>
+> CLI 工具设计由 `wayline-cli/docs/sdd-cli-tools.md` 维护。
 >
 > **协议前置：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Agent、Skill、CLI 与 Hub 之间所有 Task Graph 通信的权威基础。任何 Agent 接入都必须按 [Task Graph 协议契约](../contracts/task-graph/README.md) 读取和生成任务图，不得自定义平行格式。
 
 > **运行边界：**第一版只使用本地 Skill + CLI。`apps/ai-worker` 已废弃但暂时保留，当前不保存
 > Agent Analysis、Conversation 或 Model Run，也不执行服务端模型推理。
 
-用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。管理员交互编辑采用单编辑租约，Agent 离线生成后通过乐观并发一次性提交；每次保存产生不可变完整 Version，正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
+用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。Hub User 和管理员的
+在线交互编辑采用单编辑租约；User CLI 和 Admin CLI 都在本地离线生成，通过
+`expected_current_version_id` 乐观并发一次性提交，不取得租约。每次保存产生不可变完整 Version，
+正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
 
 ## 1. 核心流程
 
@@ -30,6 +35,7 @@
 ### Hub User
 
 - 通过对话或编辑器澄清需求；
+- 取得编辑租约后直接编辑、保存或恢复共享工作区 Version；
 - 通过 Agent 间接生成新的工作区版本；
 - 查看候选 Version 与正式 Version 的 Diff；
 - 确认候选 Version 或要求修改。
@@ -46,7 +52,7 @@
 
 ### Admin
 
-- 在取得编辑租约后编辑共享工作区；
+- 通过在线编辑器取得编辑租约后编辑共享工作区；Admin CLI 离线提交不取得租约；
 - 确认候选 Version 或要求修改；
 - 直接维护负责人、排期、任务执行状态和内部优先级。
 
