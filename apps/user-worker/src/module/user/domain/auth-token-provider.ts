@@ -12,8 +12,14 @@ export interface RefreshTokenPrincipal {
   expiresAt: Date;
 }
 
+export interface CliAccessGrant {
+  clientId: string;
+  sessionId: string;
+}
+
 export interface AuthTokenProvider {
   issueAccess(subject: string, actorType: ActorType): Promise<IssuedToken>;
+  issueCliAccess(subject: string, grant: CliAccessGrant): Promise<IssuedToken>;
   issueRefresh(subject: string, actorType: ActorType): Promise<IssuedToken>;
   verifyRefresh(token: string): Promise<RefreshTokenPrincipal | null>;
 }

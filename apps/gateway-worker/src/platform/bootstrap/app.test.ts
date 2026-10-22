@@ -83,6 +83,9 @@ describe("gateway worker", () => {
         adminId: request.headers.get("X-Admin-ID"),
         tenantId: request.headers.get("X-Tenant-ID"),
         internalApiKey: request.headers.get("X-Internal-API-Key"),
+        authClientId: request.headers.get("X-Auth-Client-ID"),
+        authSessionId: request.headers.get("X-Auth-Session-ID"),
+        legacyAuthScopes: request.headers.get("X-Auth-Scopes"),
         authorization: request.headers.get("Authorization"),
       }),
     );
@@ -99,6 +102,9 @@ describe("gateway worker", () => {
           "X-Admin-ID": "forged",
           "X-Tenant-ID": "forged",
           "X-Internal-API-Key": "forged",
+          "X-Auth-Client-ID": "forged",
+          "X-Auth-Session-ID": "forged",
+          "X-Auth-Scopes": "forged",
         },
       },
       testEnv(downstream),
@@ -110,8 +116,103 @@ describe("gateway worker", () => {
       adminId: null,
       tenantId: null,
       internalApiKey: null,
+      authClientId: null,
+      authSessionId: null,
+      legacyAuthScopes: null,
       authorization: null,
     });
+  });
+
+  it("injects verified CLI authorization context into trusted headers", async () => {
+    const downstream = new MockFetcher((request) =>
+      Response.json({
+        userId: request.headers.get("X-User-ID"),
+        clientId: request.headers.get("X-Auth-Client-ID"),
+        sessionId: request.headers.get("X-Auth-Session-ID"),
+      }),
+    );
+    const verifier: TokenVerifier = {
+      verify: async () => ({
+        id: userId,
+        actorType: ActorType.HubUser,
+        cli: {
+          clientId: "wayline-cli",
+          sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+        },
+      }),
+    };
+    const app = createGatewayApp({ verifier });
+    const env = {
+      ...testEnv(new MockFetcher(() => new Response("user"))),
+      GATEWAY_HUB_SERVICE: downstream,
+    };
+    const response = await app.request(
+      "http://gateway/hub/api/v1/agent/tasks",
+      { headers: { Authorization: "Bearer cli-access-token" } },
+      env,
+    );
+
+    expect(await response.json()).toEqual({
+      userId,
+      clientId: "wayline-cli",
+      sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    });
+  });
+
+  it("confines CLI credentials to Agent API and current-session routes", async () => {
+    const user = new MockFetcher(() => new Response("user"));
+    const verifier: TokenVerifier = {
+      verify: async () => ({
+        id: userId,
+        actorType: ActorType.HubUser,
+        cli: {
+          clientId: "wayline-cli",
+          sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+        },
+      }),
+    };
+    const app = createGatewayApp({ verifier });
+
+    const forbidden = await app.request(
+      "http://gateway/user/api/v1/user/me",
+      { headers: { Authorization: "Bearer cli-access-token" } },
+      testEnv(user),
+    );
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json<{ error: { code: string } }>()).toMatchObject({
+      error: { code: "gateway_cli_route_forbidden" },
+    });
+    expect(user.requests).toHaveLength(0);
+
+    const session = await app.request(
+      "http://gateway/user/api/v1/user/cli/session",
+      { headers: { Authorization: "Bearer cli-access-token" } },
+      testEnv(user),
+    );
+    expect(session.status).toBe(200);
+    expect(user.requests).toHaveLength(1);
+  });
+
+  it("requires CLI credentials for Agent API", async () => {
+    const hub = new MockFetcher(() => new Response("hub"));
+    const app = createGatewayApp({
+      verifier: { verify: async () => ({ id: userId, actorType: ActorType.HubUser }) },
+    });
+    const env = {
+      ...testEnv(new MockFetcher(() => new Response("user"))),
+      GATEWAY_HUB_SERVICE: hub,
+    };
+
+    const response = await app.request(
+      "http://gateway/hub/api/v1/agent/tasks",
+      { headers: { Authorization: "Bearer web-access-token" } },
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json<{ error: { code: string } }>()).toMatchObject({
+      error: { code: "gateway_agent_route_forbidden" },
+    });
+    expect(hub.requests).toHaveLength(0);
   });
 
   it("forwards an invalid token as an anonymous request", async () => {

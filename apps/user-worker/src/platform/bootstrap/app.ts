@@ -4,6 +4,13 @@ import { createHealthRouter, type ReadinessProbe } from "@wayline/platform/healt
 import { accessLog, requestId } from "@wayline/platform/http/middleware";
 import { errorResponse } from "@wayline/platform/http/response";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
+import { createCliAuthRouter } from "../../module/cli-auth/controller/cli-auth-router";
+import { PostgresCliAuthRepository } from "../../module/cli-auth/infra/postgres-cli-auth-repository";
+import { WebCryptoCliSecretProvider } from "../../module/cli-auth/infra/web-crypto-secret-provider";
+import {
+  CliAuthService,
+  type CliAuthUseCases,
+} from "../../module/cli-auth/service/cli-auth-service";
 import type { JwksProvider } from "../../module/user/app/dto";
 import { createAdminHubUserRouter } from "../../module/user/controller/admin-hub-user-router";
 import { createAdminUserRouter } from "../../module/user/controller/admin-user-router";
@@ -31,6 +38,13 @@ export interface UserBindings {
   USER_JWT_AUDIENCE: string;
   USER_JWT_REFRESH_AUDIENCE?: string;
   USER_JWT_ACCESS_TTL_SECONDS: string;
+  USER_CLI_ACCESS_TTL_SECONDS?: string;
+  USER_CLI_TOKEN_HMAC_SECRET: string;
+  USER_CLI_VERIFICATION_URI?: string;
+  USER_CLI_DEVICE_TTL_SECONDS?: string;
+  USER_CLI_POLL_INTERVAL_SECONDS?: string;
+  USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS?: string;
+  USER_CLI_SESSION_IDLE_TTL_SECONDS?: string;
   USER_JWT_HUB_REFRESH_TTL_SECONDS?: string;
   USER_JWT_ADMIN_REFRESH_TTL_SECONDS?: string;
   USER_BCRYPT_COST: string;
@@ -49,12 +63,14 @@ interface UserRepositoryDependencies {
   readiness: ReadinessProbe;
   avatarStorage: AvatarStorage;
   oauthProviders?: OAuthProviders;
+  cliAuth: CliAuthUseCases;
 }
 
 interface UserServiceDependencies {
   readiness: ReadinessProbe;
   service: UserService;
   jwks: JwksProvider;
+  cliAuth: CliAuthUseCases;
 }
 
 export type UserAppDependencies = UserRepositoryDependencies | UserServiceDependencies;
@@ -79,6 +95,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
           jwks: dependencies.tokens,
         };
   app.route("/", createUserRouter({ service, jwks }));
+  app.route("/", createCliAuthRouter(dependencies.cliAuth));
   app.route("/", createAdminUserRouter(service));
   app.route("/", createAdminHubUserRouter(service));
   return app;
@@ -94,6 +111,7 @@ export async function fetchUserWorker(
   const key = environmentKey(env);
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.USER_DATABASE.connectionString);
+    const userRepository = new PostgresUserRepository(database, env.USER_DATABASE_SCHEMA);
     const tokens = new RsaAuthTokenProvider({
       privateKeyPem: env.USER_JWT_PRIVATE_KEY_PEM,
       kid: env.USER_JWT_KEY_ID,
@@ -112,11 +130,15 @@ export async function fetchUserWorker(
         env.USER_JWT_ADMIN_REFRESH_TTL_SECONDS ?? "604800",
         "USER_JWT_ADMIN_REFRESH_TTL_SECONDS",
       ),
+      cliAccessTtlSeconds: positiveInteger(
+        env.USER_CLI_ACCESS_TTL_SECONDS ?? "600",
+        "USER_CLI_ACCESS_TTL_SECONDS",
+      ),
     });
     cached = {
       key,
       app: createUserApp({
-        repository: new PostgresUserRepository(database, env.USER_DATABASE_SCHEMA),
+        repository: userRepository,
         hasher: new BcryptPasswordHasher(positiveInteger(env.USER_BCRYPT_COST, "USER_BCRYPT_COST")),
         tokens,
         readiness: new PostgresReadinessProbe(database),
@@ -129,10 +151,44 @@ export async function fetchUserWorker(
           githubClientSecret: env.USER_GITHUB_CLIENT_SECRET,
           githubRedirectUri: env.USER_GITHUB_REDIRECT_URI,
         }),
+        cliAuth: createCliAuthService(database, userRepository, tokens, env),
       }),
     };
   }
   return await cached.app.fetch(request, env, executionContext);
+}
+
+function createCliAuthService(
+  database: PostgresClient,
+  users: UserRepository,
+  tokens: AuthTokenProvider,
+  env: UserBindings,
+): CliAuthService {
+  return new CliAuthService(
+    new PostgresCliAuthRepository(database, env.USER_DATABASE_SCHEMA),
+    users,
+    tokens,
+    new WebCryptoCliSecretProvider(env.USER_CLI_TOKEN_HMAC_SECRET),
+    {
+      verificationUri: httpUrl(env.USER_CLI_VERIFICATION_URI, "USER_CLI_VERIFICATION_URI"),
+      deviceAuthorizationTtlSeconds: positiveInteger(
+        env.USER_CLI_DEVICE_TTL_SECONDS ?? "600",
+        "USER_CLI_DEVICE_TTL_SECONDS",
+      ),
+      devicePollIntervalSeconds: positiveInteger(
+        env.USER_CLI_POLL_INTERVAL_SECONDS ?? "5",
+        "USER_CLI_POLL_INTERVAL_SECONDS",
+      ),
+      sessionAbsoluteTtlSeconds: positiveInteger(
+        env.USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS ?? "2592000",
+        "USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS",
+      ),
+      sessionIdleTtlSeconds: positiveInteger(
+        env.USER_CLI_SESSION_IDLE_TTL_SECONDS ?? "604800",
+        "USER_CLI_SESSION_IDLE_TTL_SECONDS",
+      ),
+    },
+  );
 }
 
 function environmentKey(env: UserBindings): string {
@@ -145,6 +201,13 @@ function environmentKey(env: UserBindings): string {
     env.USER_JWT_AUDIENCE,
     env.USER_JWT_REFRESH_AUDIENCE,
     env.USER_JWT_ACCESS_TTL_SECONDS,
+    env.USER_CLI_ACCESS_TTL_SECONDS,
+    env.USER_CLI_TOKEN_HMAC_SECRET,
+    env.USER_CLI_VERIFICATION_URI,
+    env.USER_CLI_DEVICE_TTL_SECONDS,
+    env.USER_CLI_POLL_INTERVAL_SECONDS,
+    env.USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS,
+    env.USER_CLI_SESSION_IDLE_TTL_SECONDS,
     env.USER_JWT_HUB_REFRESH_TTL_SECONDS,
     env.USER_JWT_ADMIN_REFRESH_TTL_SECONDS,
     env.USER_BCRYPT_COST,
@@ -162,4 +225,13 @@ export function positiveInteger(input: string, name: string): number {
     throw new Error(`${name} must be a positive integer`);
   }
   return value;
+}
+
+function httpUrl(input: string | undefined, name: string): string {
+  if (!input?.trim()) throw new Error(`${name} must be configured`);
+  const url = new URL(input);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`${name} must use http or https`);
+  }
+  return url.toString();
 }

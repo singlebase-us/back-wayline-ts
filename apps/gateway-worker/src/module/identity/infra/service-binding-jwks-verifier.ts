@@ -14,9 +14,14 @@ interface Claims {
   sub?: string;
   actor_type?: string;
   token_use?: string;
+  azp?: string;
+  sid?: string;
+  jti?: string;
+  iat?: number;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const cliClientId = "wayline-cli";
 
 export class ServiceBindingJwksVerifier implements TokenVerifier {
   private keySet?: JWTVerifyGetKey;
@@ -67,7 +72,8 @@ export class ServiceBindingJwksVerifier implements TokenVerifier {
     if (result.payload.token_use !== TokenUse.Access) {
       throw new Error("unsupported token_use");
     }
-    return { id: subject, actorType };
+    const cli = cliAuthorization(result.payload, actorType);
+    return { id: subject, actorType, ...(cli ? { cli } : {}) };
   }
 
   private async getKeySet(force: boolean): Promise<JWTVerifyGetKey> {
@@ -87,6 +93,23 @@ export class ServiceBindingJwksVerifier implements TokenVerifier {
     this.keySetExpiresAt = Date.now() + (this.options.cacheTtlMs ?? 5 * 60 * 1000);
     return this.keySet;
   }
+}
+
+function cliAuthorization(claims: Claims, actorType: ActorType): Principal["cli"] | undefined {
+  const values = [claims.azp, claims.sid];
+  if (values.every((value) => value === undefined)) return undefined;
+  if (
+    actorType !== ActorType.HubUser ||
+    claims.azp !== cliClientId ||
+    !claims.sid ||
+    !uuidPattern.test(claims.sid) ||
+    !claims.jti ||
+    !uuidPattern.test(claims.jti) ||
+    !Number.isSafeInteger(claims.iat)
+  ) {
+    throw new Error("invalid CLI authorization claims");
+  }
+  return { clientId: claims.azp, sessionId: claims.sid };
 }
 
 function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {

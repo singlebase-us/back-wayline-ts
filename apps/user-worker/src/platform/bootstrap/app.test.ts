@@ -2,6 +2,8 @@
 import { mockPort } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { JwksProvider } from "../../module/user/app/dto";
+import type { CliAuthUseCases } from "../../module/cli-auth/service/cli-auth-service";
+import { DeviceTokenError } from "../../module/cli-auth/domain/error";
 import { userErrors } from "../../module/user/domain/error";
 import type { User } from "../../module/user/domain/user";
 import type { UserService } from "../../module/user/service/user-service";
@@ -82,6 +84,125 @@ describe("user worker", () => {
       data: { access_token: "new-access-token", token_type: "Bearer", expires_in: 900 },
     });
     expect(service.refreshHubUserToken).toHaveBeenCalledWith({ refreshToken: "refresh-token" });
+  });
+
+  it("exposes the CLI device flow without leaking tokens through the user identity routes", async () => {
+    const { app, cliAuth } = fixture();
+    vi.mocked(cliAuth.createDeviceAuthorization).mockResolvedValue({
+      authorization: {
+        id: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+        deviceCodeHash: "stored-hmac",
+        userCodeHash: "stored-hmac",
+        clientId: "wayline-cli",
+        deviceName: "Alice laptop",
+        status: "pending",
+        hubUserId: null,
+        pollIntervalSeconds: 5,
+        lastPolledAt: null,
+        expiresAt: new Date(now.getTime() + 600_000),
+        approvedAt: null,
+        deniedAt: null,
+        consumedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      deviceCode: "device-code",
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://app.example.com/cli/activate",
+      verificationUriComplete: "https://app.example.com/cli/activate?user_code=ABCD-EFGH",
+      expiresIn: 600,
+      interval: 5,
+    });
+    vi.mocked(cliAuth.exchangeDeviceCode).mockRejectedValue(
+      new DeviceTokenError("authorization_pending"),
+    );
+
+    const created = await app.request("http://user/api/v1/user/cli/device-authorizations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: "wayline-cli",
+        device_name: "Alice laptop",
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({
+      data: {
+        device_code: "device-code",
+        user_code: "ABCD-EFGH",
+        expires_in: 600,
+        interval: 5,
+      },
+    });
+
+    const pending = await app.request("http://user/api/v1/user/cli/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        client_id: "wayline-cli",
+        device_code: "device-code",
+      }),
+    });
+    expect(pending.status).toBe(400);
+    expect(await pending.json()).toEqual({ error: "authorization_pending" });
+
+    const malformed = await app.request("http://user/api/v1/user/cli/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grant_type: "unsupported" }),
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: "invalid_request" });
+  });
+
+  it("requires both trusted user and CLI session context for session operations", async () => {
+    const { app, cliAuth } = fixture();
+    vi.mocked(cliAuth.getSession).mockResolvedValue({
+      id: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+      clientId: "wayline-cli",
+      displayName: "Alice laptop",
+      status: "active",
+      absoluteExpiresAt: new Date(now.getTime() + 2_592_000_000),
+      idleExpiresAt: new Date(now.getTime() + 604_800_000),
+      lastUsedAt: now,
+      createdAt: now,
+    });
+
+    expect((await app.request("http://user/api/v1/user/cli/session")).status).toBe(401);
+    const response = await app.request("http://user/api/v1/user/cli/session", {
+      headers: {
+        "X-User-ID": userId,
+        "X-Auth-Client-ID": "wayline-cli",
+        "X-Auth-Session-ID": "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(cliAuth.getSession).toHaveBeenCalledWith(
+      userId,
+      "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+      "wayline-cli",
+    );
+  });
+
+  it("does not let an existing CLI token approve another device authorization", async () => {
+    const { app, cliAuth } = fixture();
+    const response = await app.request(
+      "http://user/api/v1/user/cli/device-authorizations/decision",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-User-ID": userId,
+          "X-Auth-Client-ID": "wayline-cli",
+          "X-Auth-Session-ID": "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+        },
+        body: JSON.stringify({ user_code: "ABCD-EFGH", decision: "approve" }),
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(cliAuth.decideDeviceAuthorization).not.toHaveBeenCalled();
   });
 
   it("keeps admin management routes behind trusted Admin identity", async () => {
@@ -186,8 +307,9 @@ describe("user worker", () => {
 
 function fixture(readiness: { check(): Promise<void> } = { check: async () => undefined }) {
   const service = mockPort<UserService>();
+  const cliAuth = mockPort<CliAuthUseCases>();
   const jwks: JwksProvider = { jwks: async () => ({ keys: [{ kty: "RSA", kid: "test" }] }) };
-  return { service, app: createUserApp({ readiness, service, jwks }) };
+  return { service, cliAuth, app: createUserApp({ readiness, service, jwks, cliAuth }) };
 }
 
 function authentication() {

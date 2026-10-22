@@ -21,10 +21,17 @@ export function createProxyRouter(
     const sourceUrl = new URL(c.req.url);
     const route = resolver.resolve(sourceUrl.pathname);
     if (!route) return gatewayError(c, gatewayErrors.routeNotFound);
+    const principal = c.get("principal");
+    if (principal?.cli && !cliRouteAllowed(sourceUrl.pathname)) {
+      return gatewayError(c, gatewayErrors.cliRouteForbidden);
+    }
+    if (!principal?.cli && isAgentApi(sourceUrl.pathname)) {
+      return gatewayError(c, gatewayErrors.agentRouteForbidden);
+    }
 
     const upstreamUrl = new URL(route.upstreamPath, `https://${route.target}.internal`);
     upstreamUrl.search = sourceUrl.search;
-    const headers = trustedHeaders(c.req.raw.headers, c.get("principal"));
+    const headers = trustedHeaders(c.req.raw.headers, principal);
     const timeoutSignal = AbortSignal.timeout(
       positiveInteger(c.env.GATEWAY_UPSTREAM_TIMEOUT_MS, 30_000),
     );
@@ -70,13 +77,28 @@ function trustedHeaders(
   headers.delete(internalHeaders.adminId);
   headers.delete(internalHeaders.tenantId);
   headers.delete(internalHeaders.apiKey);
+  for (const name of [...headers.keys()]) {
+    if (name.toLowerCase().startsWith("x-auth-")) headers.delete(name);
+  }
   if (principal?.actorType === ActorType.HubUser) {
     headers.set(internalHeaders.userId, principal.id);
   }
   if (principal?.actorType === ActorType.AdminUser) {
     headers.set(internalHeaders.adminId, principal.id);
   }
+  if (principal?.actorType === ActorType.HubUser && principal.cli) {
+    headers.set(internalHeaders.authClientId, principal.cli.clientId);
+    headers.set(internalHeaders.authSessionId, principal.cli.sessionId);
+  }
   return headers;
+}
+
+function cliRouteAllowed(path: string): boolean {
+  return isAgentApi(path) || path === "/user/api/v1/user/cli/session";
+}
+
+function isAgentApi(path: string): boolean {
+  return path === "/hub/api/v1/agent" || path.startsWith("/hub/api/v1/agent/");
 }
 
 function gatewayError(

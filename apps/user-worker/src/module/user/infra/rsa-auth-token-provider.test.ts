@@ -24,6 +24,7 @@ async function createProviderFixture(): Promise<{
       accessTtlSeconds: 900,
       hubRefreshTtlSeconds: 2_592_000,
       adminRefreshTtlSeconds: 604_800,
+      cliAccessTtlSeconds: 600,
     }),
   };
 }
@@ -68,6 +69,28 @@ describe("RsaAuthTokenProvider", () => {
     });
     expect(hubToken.expiresIn).toBe(2_592_000);
     expect(adminToken.expiresIn).toBe(604_800);
+  });
+
+  it("issues a short-lived CLI access token with delegated authorization claims", async () => {
+    const provider = await createProvider();
+    const issued = await provider.issueCliAccess(subject, {
+      clientId: "wayline-cli",
+      sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    });
+    const result = await jwtVerify(issued.token, createLocalJWKSet(await provider.jwks()), {
+      issuer: "wayline",
+      audience: "wayline-api",
+      algorithms: ["RS256"],
+    });
+
+    expect(result.payload).toMatchObject({
+      sub: subject,
+      actor_type: ActorType.HubUser,
+      token_use: TokenUse.Access,
+      azp: "wayline-cli",
+      sid: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    });
+    expect(issued.expiresIn).toBe(600);
   });
 
   it("does not accept an access token as a refresh token", async () => {

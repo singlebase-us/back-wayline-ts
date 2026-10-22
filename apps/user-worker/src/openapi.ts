@@ -1,4 +1,5 @@
 import type { ReadinessProbe } from "@wayline/platform/health";
+import type { CliAuthUseCases } from "./module/cli-auth/service/cli-auth-service";
 import type { JwksProvider } from "./module/user/app/dto";
 import type { AvatarStorage } from "./module/user/domain/avatar-storage";
 import type { AuthTokenProvider } from "./module/user/domain/auth-token-provider";
@@ -34,9 +35,19 @@ const repository: UserRepository = {
 const hasher: PasswordHasher = { hash: unavailable, compare: unavailable };
 const tokens: AuthTokenProvider & JwksProvider = {
   issueAccess: unavailable,
+  issueCliAccess: unavailable,
   issueRefresh: unavailable,
   verifyRefresh: unavailable,
   jwks: unavailable,
+};
+const cliAuth: CliAuthUseCases = {
+  createDeviceAuthorization: unavailable,
+  inspectDeviceAuthorization: unavailable,
+  decideDeviceAuthorization: unavailable,
+  exchangeDeviceCode: unavailable,
+  refresh: unavailable,
+  getSession: unavailable,
+  revokeSession: unavailable,
 };
 const readiness: ReadinessProbe = { check: unavailable };
 const avatarStorage: AvatarStorage = {
@@ -45,7 +56,7 @@ const avatarStorage: AvatarStorage = {
 };
 
 export function createUserOpenApiDocument() {
-  const app = createUserApp({ repository, hasher, tokens, readiness, avatarStorage });
+  const app = createUserApp({ repository, hasher, tokens, readiness, avatarStorage, cliAuth });
   app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
     type: "http",
     scheme: "bearer",

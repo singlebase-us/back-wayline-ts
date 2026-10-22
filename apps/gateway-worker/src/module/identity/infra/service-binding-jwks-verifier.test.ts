@@ -67,4 +67,52 @@ describe("gateway JWKS verification", () => {
 
     await expect(verifier.verify(token)).rejects.toThrow();
   });
+
+  it("accepts complete CLI claims and rejects partial or unknown authorization claims", async () => {
+    const { privateKey, publicKey } = await generateKeyPair("RS256", {
+      modulusLength: 2048,
+      extractable: true,
+    });
+    const publicJwk = {
+      ...(await exportJWK(publicKey)),
+      kid: "integration-key",
+      alg: "RS256",
+      use: "sig",
+    };
+    const verifier = new ServiceBindingJwksVerifier(
+      new MockFetcher(() => Response.json({ keys: [publicJwk] })),
+      { issuer: "wayline", audience: "wayline-api" },
+    );
+    const claims = {
+      actor_type: ActorType.HubUser,
+      token_use: TokenUse.Access,
+      azp: "wayline-cli",
+      sid: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    };
+    const sign = async (overrides: Record<string, unknown>) =>
+      await new SignJWT({ ...claims, ...overrides })
+        .setProtectedHeader({ alg: "RS256", kid: "integration-key" })
+        .setSubject("9f723f10-b43b-4a79-9a22-97c1de38cf27")
+        .setIssuer("wayline")
+        .setAudience("wayline-api")
+        .setJti("18d72fbd-9c9a-4660-8848-cc42efaad510")
+        .setIssuedAt()
+        .setExpirationTime("1h")
+        .sign(privateKey);
+
+    await expect(verifier.verify(await sign({}))).resolves.toEqual({
+      id: "9f723f10-b43b-4a79-9a22-97c1de38cf27",
+      actorType: ActorType.HubUser,
+      cli: {
+        clientId: "wayline-cli",
+        sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+      },
+    });
+    await expect(verifier.verify(await sign({ sid: undefined }))).rejects.toThrow(
+      "invalid CLI authorization claims",
+    );
+    await expect(verifier.verify(await sign({ azp: "unknown-cli" }))).rejects.toThrow(
+      "invalid CLI authorization claims",
+    );
+  });
 });

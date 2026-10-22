@@ -11,6 +11,7 @@ import {
 import type { JsonWebKey, JwksProvider } from "../app/dto";
 import type {
   AuthTokenProvider,
+  CliAccessGrant,
   IssuedToken,
   RefreshTokenPrincipal,
 } from "../domain/auth-token-provider";
@@ -24,11 +25,14 @@ interface TokenProviderOptions {
   accessTtlSeconds: number;
   hubRefreshTtlSeconds: number;
   adminRefreshTtlSeconds: number;
+  cliAccessTtlSeconds: number;
 }
 
 interface TokenClaims {
   actor_type?: string;
   token_use?: string;
+  azp?: string;
+  sid?: string;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -53,6 +57,20 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
       TokenUse.Access,
       this.options.accessAudience,
       this.options.accessTtlSeconds,
+    );
+  }
+
+  async issueCliAccess(subject: string, grant: CliAccessGrant): Promise<IssuedToken> {
+    return await this.issue(
+      subject,
+      ActorType.HubUser,
+      TokenUse.Access,
+      this.options.accessAudience,
+      this.options.cliAccessTtlSeconds,
+      {
+        azp: grant.clientId,
+        sid: grant.sessionId,
+      },
     );
   }
 
@@ -110,9 +128,10 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
     tokenUse: TokenUse,
     audience: string,
     expiresIn: number,
+    claims: Pick<TokenClaims, "azp" | "sid"> = {},
   ): Promise<IssuedToken> {
     const now = Math.floor(Date.now() / 1000);
-    const token = await new SignJWT({ actor_type: actorType, token_use: tokenUse })
+    const token = await new SignJWT({ actor_type: actorType, token_use: tokenUse, ...claims })
       .setProtectedHeader({ alg: "RS256", kid: this.options.kid })
       .setSubject(subject)
       .setIssuer(this.options.issuer)

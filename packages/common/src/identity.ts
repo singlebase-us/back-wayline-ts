@@ -15,6 +15,11 @@ export interface ActorContext {
   id: string;
 }
 
+export interface CliAuthorizationContext {
+  clientId: string;
+  sessionId: string;
+}
+
 export enum TrustedActorFailure {
   Missing = "missing",
   ConflictingHeaders = "conflicting_headers",
@@ -50,6 +55,14 @@ export function resolveTrustedActor(
   if (!uuidPattern.test(actor.id)) return failure(TrustedActorFailure.InvalidId);
 
   return { success: true, actor };
+}
+
+export function resolveTrustedCliAuthorization(headers: Headers): CliAuthorizationContext | null {
+  const clientId = headerValue(headers, internalHeaders.authClientId);
+  const sessionId = headerValue(headers, internalHeaders.authSessionId);
+  if (!clientId && !sessionId) return null;
+  if (!clientId || !sessionId || !uuidPattern.test(sessionId)) return null;
+  return { clientId, sessionId };
 }
 
 function headerValue(headers: Headers, name: string): string | null {

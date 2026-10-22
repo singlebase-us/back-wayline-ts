@@ -4,4 +4,6 @@ export const internalHeaders = {
   tenantId: "X-Tenant-ID",
   requestId: "X-Request-ID",
   apiKey: "X-Internal-API-Key",
+  authClientId: "X-Auth-Client-ID",
+  authSessionId: "X-Auth-Session-ID",
 } as const;

@@ -1,6 +1,7 @@
 import {
   boolean,
   inet,
+  integer,
   jsonb,
   pgSchema,
   text,
@@ -38,6 +39,26 @@ export function createUserTables(schemaName = "user") {
 
   const hubUser = userTable("hub_user");
 
+  const cliDeviceAuthorization = schema.table("cli_device_authorization", {
+    id: uuid("id").primaryKey(),
+    deviceCodeHash: varchar("device_code_hash", { length: 64 }).notNull(),
+    userCodeHash: varchar("user_code_hash", { length: 64 }).notNull(),
+    clientId: varchar("client_id", { length: 64 }).notNull(),
+    deviceName: varchar("device_name", { length: 128 }).notNull(),
+    status: varchar("status", { length: 32 })
+      .$type<"pending" | "approved" | "denied" | "consumed" | "expired">()
+      .notNull(),
+    hubUserId: uuid("hub_user_id").references(() => hubUser.id, { onDelete: "restrict" }),
+    pollIntervalSeconds: integer("poll_interval_seconds").notNull(),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true, mode: "date" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true, mode: "date" }),
+    deniedAt: timestamp("denied_at", { withTimezone: true, mode: "date" }),
+    consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  });
+
   return {
     hubUser,
     adminUser: userTable("admin_user"),
@@ -65,6 +86,32 @@ export function createUserTables(schemaName = "user") {
         .notNull()
         .defaultNow(),
     }),
+    cliDeviceAuthorization,
+    cliSession: schema.table("cli_session", {
+      id: uuid("id").primaryKey(),
+      hubUserId: uuid("hub_user_id")
+        .notNull()
+        .references(() => hubUser.id, { onDelete: "restrict" }),
+      clientId: varchar("client_id", { length: 64 }).notNull(),
+      displayName: varchar("display_name", { length: 128 }).notNull(),
+      refreshTokenHash: varchar("refresh_token_hash", { length: 64 }).notNull(),
+      refreshGeneration: integer("refresh_generation").notNull().default(0),
+      status: varchar("status", { length: 32 }).$type<"active" | "revoked" | "expired">().notNull(),
+      absoluteExpiresAt: timestamp("absolute_expires_at", {
+        withTimezone: true,
+        mode: "date",
+      }).notNull(),
+      idleExpiresAt: timestamp("idle_expires_at", { withTimezone: true, mode: "date" }).notNull(),
+      lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }).notNull(),
+      revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+      revokeReason: varchar("revoke_reason", { length: 64 }),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    }),
   };
 }
 
@@ -72,6 +119,10 @@ export type User = ReturnType<typeof createUserTables>["hubUser"]["$inferSelect"
 export type RefreshTokenRevocation = ReturnType<
   typeof createUserTables
 >["refreshTokenRevocation"]["$inferSelect"];
+export type CliDeviceAuthorization = ReturnType<
+  typeof createUserTables
+>["cliDeviceAuthorization"]["$inferSelect"];
+export type CliSession = ReturnType<typeof createUserTables>["cliSession"]["$inferSelect"];
 
 function assertPostgresIdentifier(value: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(value)) {
