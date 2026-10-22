@@ -22,6 +22,7 @@ export function createAdminTaskGraphRouter(service: TaskGraphService) {
     createRoute({
       method: "get",
       path: "/api/v1/admin/delivery-requests/{id}/task-graph",
+      summary: "后台读取任务图",
       tags: ["后台任务图"],
       security: [{ BearerAuth: [] }],
       request: { params: graphPathSchema },

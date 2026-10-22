@@ -16,6 +16,7 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
     createRoute({
       method: "get",
       path: "/api/v1/delivery-requests/{id}/task-execution",
+      summary: "读取任务执行态",
       tags: ["任务执行"],
       security: [{ BearerAuth: [] }],
       request: { params: executionGraphPathSchema },

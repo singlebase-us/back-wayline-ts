@@ -332,4 +332,16 @@ describe("workflow HTTP contracts", () => {
       Object.keys(document.paths ?? {}).some((path) => /revisions|mutations|draft/.test(path)),
     ).toBe(false);
   });
+  it("documents every Hub OpenAPI operation with a summary", () => {
+    const document = createHubOpenApiDocument();
+    const methods = ["get", "put", "post", "delete", "patch"] as const;
+    const missingSummaries = Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
+      methods.flatMap((method) => {
+        const operation = item?.[method];
+        return operation && !operation.summary ? [`${method.toUpperCase()} ${path}`] : [];
+      }),
+    );
+
+    expect(missingSummaries).toEqual([]);
+  });
 });

@@ -45,6 +45,7 @@ export function createAgentWorkflowRouter(service: WorkflowService, apiKey: stri
       ...common,
       method: "get",
       path: prefix + "/workspace",
+      summary: "Agent 获取交付版本工作区",
       request: { params },
       responses: {
         200: jsonResponse("当前工作区版本", successSchema("AgentWorkspace", versionSchema)),
@@ -124,6 +125,7 @@ export function createAgentWorkflowRouter(service: WorkflowService, apiKey: stri
       ...common,
       method: "post",
       path: prefix + "/versions",
+      summary: "Agent 保存交付候选版本",
       request: { params, body: jsonBody(agentSaveVersionSchema, "Agent 候选版本") },
       responses: {
         201: jsonResponse("不可变版本", successSchema("AgentVersionSaved", versionSchema)),

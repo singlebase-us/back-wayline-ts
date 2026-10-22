@@ -111,6 +111,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
     type === ActorType.AdminUser
       ? "/api/v1/admin/delivery-requests/{id}"
       : "/api/v1/delivery-requests/{id}";
+  const summaryPrefix = type === ActorType.AdminUser ? "后台" : "";
   const label = type === ActorType.AdminUser ? "AdminWorkflow" : "UserWorkflow";
   const common = { tags: ["交付版本工作流"], security: [{ BearerAuth: [] }] };
   router.openapi(
@@ -118,6 +119,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/workspace",
+      summary: summaryPrefix + "获取交付版本工作区",
       request: { params: path },
       responses: {
         200: jsonResponse(
@@ -165,6 +167,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         ...common,
         method: "post",
         path: prefix + "/edit-lease",
+        summary: "后台获取工作区编辑租约",
         request: { params: path },
         responses: {
           200: jsonResponse("编辑租约", successSchema(label + "Lease", leaseSchema)),
@@ -191,6 +194,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         ...common,
         method: "put",
         path: prefix + "/edit-lease",
+        summary: "后台续期工作区编辑租约",
         request: { params: path, body: jsonBody(leaseTokenSchema, "续租令牌") },
         responses: {
           200: jsonResponse("续租", successSchema(label + "RenewLease", leaseSchema)),
@@ -218,6 +222,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         ...common,
         method: "delete",
         path: prefix + "/edit-lease",
+        summary: "后台释放工作区编辑租约",
         request: { params: path, body: jsonBody(leaseTokenSchema, "释放租约") },
         responses: {
           200: jsonResponse(
@@ -246,6 +251,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         ...common,
         method: "post",
         path: prefix + "/versions",
+        summary: "后台保存交付版本",
         request: { params: path, body: jsonBody(saveVersionSchema, "工作区完整快照") },
         responses: {
           201: jsonResponse("保存版本", successSchema(label + "SaveVersion", versionSchema)),
@@ -273,6 +279,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/versions",
+      summary: summaryPrefix + "列出交付版本",
       request: { params: path, query: pageQuerySchema },
       responses: {
         200: jsonResponse("版本历史", pageSchema(label + "Versions", versionSchema)),
@@ -293,6 +300,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/versions/{versionId}",
+      summary: summaryPrefix + "获取交付版本详情",
       request: { params: versionPath },
       responses: {
         200: jsonResponse("版本详情", successSchema(label + "Version", versionSchema)),
@@ -319,6 +327,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         ...common,
         method: "post",
         path: prefix + "/versions/{versionId}/restore",
+        summary: "后台恢复交付历史版本",
         request: { params: versionPath, body: jsonBody(restoreVersionSchema, "恢复历史版本") },
         responses: {
           201: jsonResponse("新恢复版本", successSchema(label + "Restore", versionSchema)),
@@ -347,6 +356,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/version-diff",
+      summary: summaryPrefix + "比较交付版本差异",
       request: { params: path, query: z.object({ before: z.uuid(), after: z.uuid() }) },
       responses: {
         200: jsonResponse("版本差异", successSchema(label + "Diff", diffSchema)),
@@ -371,6 +381,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "post",
       path: prefix + "/changes",
+      summary: summaryPrefix + "发起交付版本审批",
       request: { params: path, body: jsonBody(createChangeSchema, "发起审批") },
       responses: {
         201: jsonResponse("审批请求", successSchema(label + "CreateChange", changeSchema)),
@@ -397,6 +408,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/changes",
+      summary: summaryPrefix + "列出交付版本审批",
       request: { params: path, query: pageQuerySchema },
       responses: {
         200: jsonResponse("审批历史", pageSchema(label + "Changes", changeSchema)),
@@ -417,6 +429,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "get",
       path: prefix + "/changes/{changeId}",
+      summary: summaryPrefix + "获取交付版本审批详情",
       request: { params: changePath },
       responses: {
         200: jsonResponse(
@@ -443,6 +456,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       ...common,
       method: "post",
       path: prefix + "/changes/{changeId}/commands",
+      summary: summaryPrefix + "执行交付版本审批命令",
       request: {
         params: changePath,
         body: jsonBody(

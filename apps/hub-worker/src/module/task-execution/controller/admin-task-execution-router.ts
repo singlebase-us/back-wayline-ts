@@ -34,6 +34,7 @@ export function createAdminTaskExecutionRouter(service: TaskExecutionService) {
     createRoute({
       method: "get",
       path: "/api/v1/admin/delivery-requests/{id}/task-execution",
+      summary: "后台读取任务执行态",
       tags: ["后台任务执行"],
       security: [{ BearerAuth: [] }],
       request: { params: executionGraphPathSchema },
@@ -60,6 +61,7 @@ export function createAdminTaskExecutionRouter(service: TaskExecutionService) {
     createRoute({
       method: "patch",
       path: "/api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}",
+      summary: "后台更新任务节点执行态",
       tags: ["后台任务执行"],
       security: [{ BearerAuth: [] }],
       request: {
