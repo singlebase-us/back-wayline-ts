@@ -1,0 +1,461 @@
+# Agent CLI 接入与鉴权
+
+> 状态：当前设计
+>
+> 版本：0.1
+>
+> 最后更新：2026-10-22
+>
+> Task Graph 协议：[Task Graph 协议契约](../contracts/task-graph/README.md)
+
+> 实现状态：User Worker 的 Device Authorization、CLI Session、opaque Refresh Token 轮换，
+> 以及 Gateway 的 CLI JWT claim 校验和可信 Header 注入已经落地。Hub Agent API 与浏览器激活
+> 页面仍待实现。
+
+## 1. 设计结论
+
+第一版只支持 **Skill + CLI**。Agent 的 Conversation、推理、并发执行和代码库访问全部发生在
+客户本地的 Codex、Claude 或其他 Agent 宿主中；Wayline 不保存 Analysis，不调用模型，也不把
+Agent 建模为 Organization Member。
+
+CLI 是代表当前 Hub User 行动的 OAuth public client。它通过浏览器设备授权取得受限凭证，再经
+Gateway 调用 Hub 的 Agent API：
+
+```text
+Hub User
+  → 在浏览器中登录并明确授权 Wayline CLI
+  → CLI 获得受限的用户委托凭证
+  → Skill 调用 CLI
+  → Gateway 验证 Access JWT 并注入可信身份与授权上下文
+  → Hub 校验 CLI 上下文、Organization Membership 和资源归属
+```
+
+不使用以下方案：
+
+- 不向客户端分发 `HUB_AGENT_API_KEY` 或其他共享内部密钥；
+- 不要求用户在 Agent 对话中粘贴 API Key、密码或 Refresh Token；
+- 不为 Agent 创建 Hub User、Admin User或 Organization Membership；
+- 不使用 Personal Access Token 作为第一版登录方式；
+- 不把 Organization ID 或客户端声明的角色当作授权依据；
+- 不接入 MCP，也不为未来 MCP 提前扩展第一版权限模型。
+
+设备授权流程遵循 [OAuth 2.0 Device Authorization Grant（RFC 8628）](https://www.rfc-editor.org/rfc/rfc8628.html)
+的交互和错误语义；Token 生命周期遵循
+[OAuth 2.0 Security Best Current Practice（RFC 9700）](https://www.rfc-editor.org/rfc/rfc9700.html)。
+
+## 2. 信任边界
+
+| 组件        | 信任与职责                                                        |
+| ----------- | ----------------------------------------------------------------- |
+| Agent 宿主  | 不受 Wayline 信任；可以调用 CLI，但 CLI 接口不会向它返回凭证      |
+| Skill       | 操作说明，不持有身份，不是安全边界                                |
+| CLI         | OAuth public client；没有可保密的 client secret                   |
+| User Worker | 设备授权、CLI Session、Token 签发、刷新、轮换与撤销               |
+| Gateway     | 唯一公网入口；验证 Access JWT，删除伪造内部头并注入可信授权上下文 |
+| Hub Worker  | 按 CLI 上下文、实时 Membership、Organization 状态和资源归属授权   |
+
+本地机器或 Agent 宿主已经被攻击时，Wayline 无法阻止攻击者以当前用户权限调用 CLI。第一版的
+安全目标是防止凭证被输出到模型上下文、日志、Shell history 或项目文件，并限制凭证可以调用的
+Wayline 能力。
+
+## 3. 登录流程
+
+### 3.1 发起设备授权
+
+用户或 Skill 运行：
+
+```text
+wayline-cli auth login
+```
+
+CLI 调用匿名 User API：
+
+```http
+POST /user/api/v1/user/cli/device-authorizations
+Content-Type: application/json
+
+{
+  "client_id": "wayline-cli"
+}
+```
+
+`wayline-cli` 是公开且固定的 client ID，不是 Secret。User Worker 只允许服务端登记过的 client ID。
+
+响应：
+
+```json
+{
+  "device_code": "opaque-256-bit-secret",
+  "user_code": "WDJN-KQHP",
+  "verification_uri": "https://app.wayline.example/cli/activate",
+  "verification_uri_complete": "https://app.wayline.example/cli/activate?user_code=WDJN-KQHP",
+  "expires_in": 600,
+  "interval": 5
+}
+```
+
+CLI 尝试打开系统浏览器；无法打开时只显示 verification URI 和 user code。`device_code` 不输出，
+也不写入项目目录。
+
+### 3.2 浏览器确认
+
+浏览器继续使用现有 Hub User 登录方式。验证页面必须展示：
+
+- 请求授权的客户端是 Wayline CLI；
+- CLI 可执行的 Agent 操作；
+- 当前登录的 Hub User；
+- 设备名称和首次请求时间；
+- 明确的“允许”和“拒绝”操作。
+
+`verification_uri_complete` 只能预填 user code，不能自动批准。批准接口要求有效的普通 Hub User
+Access JWT，并进行 CSRF/Origin 防护和 user code 尝试次数限制。
+
+后端决策接口为：
+
+```http
+POST /user/api/v1/user/cli/device-authorizations/decision
+Authorization: Bearer <Hub User Access JWT>
+Content-Type: application/json
+
+{
+  "user_code": "WDJN-KQHP",
+  "decision": "approve"
+}
+```
+
+`decision` 也可以是 `deny`。浏览器激活页面负责承载 CSRF/Origin 防护；User Worker 只信任
+Gateway 注入的 Hub User 身份。inspect 与 decision 都拒绝带 `azp/sid` 的 CLI Access
+JWT，防止已有 CLI Session 代替用户批准另一台设备。
+
+激活页在展示确认信息前通过 `POST /user/api/v1/user/cli/device-authorizations/inspect` 提交
+`user_code`，获取固定 client ID、设备名、请求时间和过期时间。只有仍为 pending 且未
+过期的记录可以被查询，页面不得只凭 URL 参数直接调用决策接口。
+
+Organization 不写入 Token。授权完成后由用户运行 `wayline org use <organization-id>` 选择本地
+默认 Organization；Hub 在每个请求中重新校验 Membership，因此移除成员权限后无需等待 CLI
+Session 到期。
+
+### 3.3 Token 交换
+
+CLI 按响应中的 `interval` 轮询：
+
+```http
+POST /user/api/v1/user/cli/token
+Content-Type: application/json
+
+{
+  "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+  "client_id": "wayline-cli",
+  "device_code": "opaque-256-bit-secret"
+}
+```
+
+授权未完成、拒绝、过期和轮询过快分别返回 `authorization_pending`、`access_denied`、
+`expired_token` 和 `slow_down`。一次成功交换后立即消费 device code，重复交换不得再次签发凭证。
+
+## 4. Token 与 CLI Session
+
+### 4.1 Access JWT
+
+CLI Access JWT 使用现有 RS256/JWKS 信任链，建议有效期 10 分钟，至少包含：
+
+```json
+{
+  "sub": "hub-user-uuid",
+  "actor_type": "user",
+  "token_use": "access",
+  "azp": "wayline-cli",
+  "sid": "cli-session-uuid",
+  "iss": "wayline",
+  "aud": "wayline-api",
+  "jti": "uuid",
+  "iat": 0,
+  "exp": 0
+}
+```
+
+`actor_type` 仍然只有 `user` 和 `admin`；不得增加 `agent`。只有 `azp` 与 `sid` 都存在且合法时才
+识别为 CLI Access JWT。Gateway 将 CLI JWT 限制在 Agent API 和当前 CLI Session API；普通 Web
+Access JWT 不得访问 Agent API。
+
+### 4.2 Refresh Token
+
+CLI 不使用当前试点阶段的长期 Refresh JWT，而使用与 CLI Session 绑定的不透明随机 Refresh
+Token：
+
+- 至少 256 bit 随机熵；
+- 服务端只保存带独立 Secret 的 HMAC-SHA-256，不保存原文；
+- 每次刷新都在事务中轮换；
+- 旧 Token 再次出现视为重放，撤销整个 Session；
+- Session 建议绝对有效期 30 天、空闲有效期 7 天；
+- 刷新时重新查询 Hub User，拒绝 disabled、软删除或不存在的用户；
+- 撤销 Session 后，已签发 Access JWT 最多继续有效 10 分钟，这是 Gateway 离线验签的明确窗口。
+
+刷新请求使用同一 Token endpoint，`grant_type=refresh_token`。响应返回新的 Access JWT 和新的
+Refresh Token，旧 Refresh Token 立即失效。
+
+当前 Session 可通过 `GET /user/api/v1/user/cli/session` 查询，并通过同路径的 `DELETE` 撤销；
+两个接口都要求 CLI Access JWT 中完整且合法的 `azp` 与 `sid`。
+
+### 4.3 本地存储与刷新
+
+CLI 状态统一保存在当前操作系统用户目录的 `~/.wayline`：
+
+- `credentials/user-<api-hash>.json` 保存 Access Token、轮换式 Refresh Token 和本地过期时间；
+- `credentials/admin-<api-hash>.json` 保存 Admin Access/Refresh Token 和本地过期时间；
+- `locks/user-<api-hash>.lock` 串行化多个 User CLI 进程的 Refresh Token 轮换；
+- `preferences.json` 预留给默认 Organization 等非敏感偏好。
+
+目录权限为 `0700`，凭证和锁文件权限为 `0600`。凭证使用临时文件、`fsync` 和原子替换写入，
+不依赖 Keychain、Credential Manager、Secret Service 或 DBus。Token 不得写入项目目录、`.env`、
+Shell history、stdout、stderr、日志或遥测；Skill 和 Agent 只能调用 CLI，不能直接读取凭证文件。
+
+执行非登录操作时，Access Token 未过期且距离上次获取不足其生命周期 `1/3` 则直接使用；达到
+`1/3` 后，CLI 使用当前 Access Token 执行业务请求，同时在 goroutine 中刷新，并在进程退出前等待
+刷新结果落盘；Access Token 已过期或旧凭证没有缓存 Access Token 时同步刷新。后台刷新失败不推翻
+已经成功的前台操作。User Refresh Token 每次刷新都会轮换，因此刷新持有凭证级文件锁，并在取得锁
+后重新读取最新凭证；Admin Refresh Token 不轮换。`auth logout` 不启动后台刷新。
+
+`wayline-cli auth status` 只显示用户、Session 和到期状态；`wayline-cli auth logout` 撤销当前
+CLI Session 并删除本地凭证。Web 端后续提供 CLI Session 列表和单设备撤销。
+
+## 5. User Worker 数据模型
+
+### 5.1 Device Authorization
+
+`user.cli_device_authorizations`：
+
+- `id`；
+- `device_code_hash`、`user_code_hash`，都使用带独立 Secret 的 HMAC-SHA-256；
+- `client_id`；
+- `status: pending | approved | denied | consumed | expired`；
+- 批准的 `hub_user_id`；
+- 设备展示名称；
+- `expires_at`、`approved_at`、`consumed_at`、审计时间。
+
+device code 与低熵的 user code 都不保存原文，也不能只做无密钥哈希。过期记录可以异步清理，
+但所有读写都必须同时检查状态和 `expires_at`。创建、轮询和 user code 查询分别限频。
+
+### 5.2 CLI Session
+
+`user.cli_sessions`：
+
+- `id`；
+- `hub_user_id`；
+- `client_id`；
+- `display_name`；
+- 当前 `refresh_token_hash` 和 `refresh_generation`；
+- `status: active | revoked | expired`；
+- `absolute_expires_at`、`idle_expires_at`、`last_used_at`；
+- `revoked_at`、`revoke_reason`、审计时间。
+
+刷新时锁定 Session，比较当前 hash，轮换后再提交事务。不得在数据库、错误响应或审计数据中记录
+任何原始 Token。
+
+## 6. Gateway 可信上下文
+
+Gateway 验证 CLI Access JWT 后，除现有 `X-User-ID` 外，向下游注入：
+
+```text
+X-Auth-Client-ID: wayline-cli
+X-Auth-Session-ID: <sid>
+```
+
+Gateway 在处理每个公网请求时必须先删除调用者提供的这些头，再根据已验证 Claims 重建。CLI
+Access JWT 只能访问 `/hub/api/v1/agent` 和当前 CLI Session 接口；普通浏览器 Access JWT 不能访问
+Agent API。第一版不提供细粒度 Scope：所有通过 Agent API 暴露给 CLI 的操作都视为可用能力。
+
+CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，只能用于兼容性提示和审计展示，
+不能参与授权。
+
+## 7. Hub Agent API 授权
+
+Agent API 通过 Gateway 的 `/hub` 路由公开，Hub 内部前缀为 `/api/v1/agent`。它不接受
+`X-Internal-API-Key`。CLI 可以调用该命名空间中所有已公开操作，包括读取任务上下文，以及基于
+`expected_current_version_id` 提交候选 `task-graph-version/v1`。
+
+每次请求依次验证：
+
+1. Gateway 注入的 Actor 是 Hub User；
+2. 经过 Gateway 验证的 Token 包含 `azp=wayline-cli` 和格式合法的 CLI Session ID；Hub 不跨服务查询 Session，撤销窗口由 10 分钟 Access JWT TTL 限制；
+3. Hub User 是目标 Organization 的有效 Member；
+4. Organization 可用，资源确实属于该 Organization；
+5. 写入操作满足领域并发与 Graph 协议规则。
+
+Owner 和 Collaborator 都可以读取和提交候选 Version。Agent API 不允许：
+
+- 获取、续租或释放 Admin Edit Lease；
+- 直接修改 Delivery Request 展示内容或 Task Execution；
+- 代表 User/Admin 确认 Change；
+- 发布 Version；
+- 管理 Membership、凭证或 CLI Session。
+
+非成员和跨 Organization 资源统一返回 404，避免资源枚举。缺少或无效凭证返回 401；凭证类型
+不允许访问目标命名空间时由 Gateway 返回 403。
+
+## 8. Version 提交、幂等与审计
+
+Agent 在本地生成候选 Version，不取得 Edit Lease。提交请求必须包含：
+
+- `Idempotency-Key`：CLI 每次逻辑提交生成的 UUID；
+- `expected_current_version_id`；
+- `task-graph-version/v1` Payload。
+
+Hub 不再要求 `source_agent_analysis_id`。持久化应将现有来源字段替换为：
+
+- `source_client_session_id`；
+- `source_client_request_id`；
+- `created_via = agent_cli`。
+
+`(source_client_session_id, source_client_request_id)` 唯一。相同键与相同内容重试返回首次创建的
+Version，且不得把 Current 回退；相同键携带不同内容返回 409。Current 已变化也返回 409，由本地
+Agent 重新读取并决定是否重新生成。
+
+Version 和 Audit 的 Actor 始终是发起操作的 Hub User：
+
+```text
+created_by_type = user
+created_by_id   = <Hub User ID>
+created_via     = agent_cli
+client_session  = <CLI Session ID>
+```
+
+Agent 不是第三种身份，也不是 Organization Member。审计可以记录 CLI/Skill 版本作为非可信元数据，
+但不得记录 Token、代码内容或 Agent 的思考过程。
+
+## 9. 撤销和异常场景
+
+- 用户从 Web 或 CLI 注销：撤销对应 CLI Session，删除本地凭证；
+- 用户被 disabled 或删除：拒绝刷新；既有 Access JWT 最多继续 10 分钟；
+- Membership 被移除：Hub 下一次请求立即返回 404；
+- Refresh Token 重放：撤销整个 Session并要求重新登录；
+- Device Flow 超时或拒绝：CLI 删除内存中的 device code，不创建 Session；
+- 429：CLI 遵守 `Retry-After`，设备授权轮询不得自行提高频率；
+- 409 Current 冲突：不自动覆盖，不自动重复提交新的内容。
+
+## 10. 必测场景
+
+- device code 和 user code 具有足够随机性、仅保存 hash 且到期后不可使用；
+- `verification_uri_complete` 不能跳过用户确认；
+- 未批准、拒绝、过期、已消费和轮询过快均返回稳定错误；
+- device code 只能成功交换一次；
+- CLI Session 只能由批准它的 Hub User 管理；
+- Refresh Token 原子轮换，旧 Token 重放会撤销 Session；
+- Gateway 拒绝非 RS256、错误 issuer/audience、Refresh Token 和不完整的 CLI claims；
+- Gateway 删除外部伪造的所有可信身份与 Session Header；
+- CLI Access JWT 不能访问普通 Web API，普通 Web Access JWT 不能访问 Agent API；
+- Agent API 每次检查 Membership，跨 Organization 引用返回 404；
+- Agent API 不暴露审批、发布、Lease 或成员管理能力；
+- 相同 Idempotency-Key + 相同内容返回原 Version；不同内容返回 409；
+- 过期 `expected_current_version_id` 不能推进 Current；
+- 日志、错误、OpenAPI 示例和测试快照不包含任何原始 Token。
+
+## 11. 实施顺序
+
+1. User Worker 增加 Device Authorization、CLI Session 和旋转 Refresh Token；
+2. Gateway 扩展 JWT Claims 和可信授权上下文；
+3. Hub 增加 `/api/v1/agent` 路由与 CLI 上下文/Membership 校验；
+4. 用 CLI Session + Idempotency-Key 替换 `source_agent_analysis_id`；
+5. CLI 实现 `~/.wayline` 私有文件存储、登录、缓存刷新、注销和 Organization 选择；
+6. Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；
+7. 新链路完成回归后，下线旧 `/internal/v1/...` 与 `HUB_AGENT_API_KEY`。
+
+旧内部接口和字段在新链路实现前可以保留兼容，但当前产品不得依赖它们。
+
+## 12. Agent 认证时序图
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Hub User
+    participant CLI as Wayline CLI / Skill
+    participant Browser as Browser
+    participant Gateway as Gateway Worker
+    participant UserWorker as User Worker
+    participant DB as User PostgreSQL
+    participant Hub as Hub Worker
+
+    rect rgb(242, 247, 255)
+        Note over CLI,DB: 设备授权创建
+        CLI->>Gateway: POST /user/api/v1/user/cli/device-authorizations<br/>client_id + device_name
+        Gateway->>Gateway: 删除外部伪造的可信身份 Header
+        Gateway->>UserWorker: 匿名转发请求
+        UserWorker->>UserWorker: 校验注册 client_id<br/>生成 device_code、user_code 和 HMAC
+        UserWorker->>DB: 保存 code HMAC、状态与过期时间
+        DB-->>UserWorker: created
+        UserWorker-->>CLI: device_code + user_code<br/>verification_uri(_complete) + interval
+        CLI->>Browser: 打开 verification_uri_complete
+        Note over CLI,Browser: CLI 可以在后台轮询；用户仍可继续与本地 Agent 对话
+    end
+
+    par CLI 非阻塞轮询
+        loop 直到批准、拒绝或过期
+            CLI->>Gateway: POST /user/api/v1/user/cli/token<br/>device_code grant
+            Gateway->>UserWorker: 匿名转发请求
+            UserWorker->>DB: 按 ID + HMAC 查询并锁定授权记录
+            alt 尚未批准
+                DB-->>UserWorker: pending / polled too fast
+                UserWorker-->>CLI: authorization_pending / slow_down
+            else 已拒绝或过期
+                DB-->>UserWorker: denied / expired
+                UserWorker-->>CLI: access_denied / expired_token
+            else 已批准
+                UserWorker->>DB: 同一事务消费 device code<br/>创建 CLI Session 与 refresh token HMAC
+                UserWorker->>UserWorker: 签发短期 CLI Access JWT<br/>sub + actor_type=user + azp + sid
+                UserWorker-->>CLI: Access JWT + opaque rotating Refresh Token
+            end
+        end
+    and 用户在浏览器明确确认
+        Browser->>Gateway: 使用普通 Web Access JWT 打开激活页
+        Gateway->>Gateway: 验签并只注入 X-User-ID
+        Gateway->>UserWorker: POST .../inspect + user_code
+        UserWorker->>UserWorker: 拒绝带 CLI azp/sid 的 Access JWT
+        UserWorker->>DB: 查询 pending 且未过期的 user code HMAC
+        DB-->>UserWorker: client、设备名、请求/过期时间
+        UserWorker-->>Browser: 展示授权详情
+        User->>Browser: 选择允许或拒绝
+        Browser->>Gateway: POST .../decision<br/>user_code + approve/deny
+        Gateway->>UserWorker: X-User-ID（无 CLI 授权上下文）
+        UserWorker->>DB: 原子写入 approved/denied 与 Hub User
+        DB-->>UserWorker: decided
+        UserWorker-->>Browser: 决策成功
+    end
+
+    rect rgb(244, 252, 244)
+        Note over CLI,Hub: 使用 CLI Access JWT 调用 Agent API
+        CLI->>Gateway: Authorization: Bearer CLI Access JWT
+        Gateway->>Gateway: 校验 RS256、iss、aud、exp、jti、iat<br/>以及 actor_type、azp、sid
+        Gateway->>Gateway: 删除外部 X-Auth-*<br/>重建 X-User-ID 与可信 CLI Header
+        Gateway->>Hub: Agent API 请求 + 可信身份/授权上下文
+        Hub->>Hub: 校验 CLI 上下文、实时 Organization Membership 与资源归属
+        Hub-->>Gateway: Agent API 结果
+        Gateway-->>CLI: 返回结果
+    end
+
+    rect rgb(255, 249, 239)
+        Note over CLI,DB: Refresh Token 轮换
+        CLI->>Gateway: POST /user/api/v1/user/cli/token<br/>refresh_token grant
+        Gateway->>UserWorker: 匿名转发；Refresh Token 只在请求体中
+        UserWorker->>UserWorker: 解析 session ID 并计算 token HMAC
+        UserWorker->>DB: 锁定 Session，检查用户/状态/绝对与空闲过期时间
+        alt HMAC 匹配且 Session 有效
+            UserWorker->>DB: 原子替换 refresh HMAC<br/>generation + 1，延长 idle expiry
+            UserWorker->>UserWorker: 签发新的短期 Access JWT
+            UserWorker-->>CLI: 新 Access JWT + 新 Refresh Token
+        else 旧 Token 重放
+            UserWorker->>DB: 撤销整个 CLI Session
+            UserWorker-->>CLI: invalid_grant，要求重新登录
+        else Session 或用户无效
+            UserWorker-->>CLI: invalid_grant
+        end
+    end
+
+    rect rgb(255, 244, 244)
+        Note over CLI,DB: 当前设备退出
+        CLI->>Gateway: DELETE /user/api/v1/user/cli/session<br/>CLI Access JWT
+        Gateway->>UserWorker: X-User-ID + X-Auth-Client-ID/Session-ID
+        UserWorker->>DB: 撤销属于当前 Hub User 的 Session
+        UserWorker-->>CLI: revoked=true
+        CLI->>CLI: 删除 ~/.wayline 中的当前 User 凭证
+    end
+```

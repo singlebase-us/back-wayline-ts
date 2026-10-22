@@ -345,6 +345,7 @@ apps/user-worker/
 ├── scripts/create-admin.ts
 └── src/
     ├── module/health/
+    ├── module/cli-auth/
     ├── module/user/
     │   ├── app/
     │   ├── controller/
@@ -374,6 +375,13 @@ apps/user-worker/
 | `USER_JWT_ISSUER`                                        | string           | JWT issuer                                 |
 | `USER_JWT_AUDIENCE`                                      | string           | JWT audience                               |
 | `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                             |
+| `USER_CLI_ACCESS_TTL_SECONDS`                            | positive integer | CLI Access JWT 有效期，默认 600 秒         |
+| `USER_CLI_TOKEN_HMAC_SECRET`                             | secret           | device/refresh/user code 的 HMAC 密钥      |
+| `USER_CLI_VERIFICATION_URI`                              | URL              | 浏览器设备授权页面                         |
+| `USER_CLI_DEVICE_TTL_SECONDS`                            | positive integer | device code 有效期，默认 600 秒            |
+| `USER_CLI_POLL_INTERVAL_SECONDS`                         | positive integer | device code 最小轮询间隔，默认 5 秒        |
+| `USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS`                  | positive integer | CLI Session 绝对有效期，默认 30 天         |
+| `USER_CLI_SESSION_IDLE_TTL_SECONDS`                      | positive integer | CLI Session 空闲有效期，默认 7 天          |
 | `USER_JWT_REFRESH_AUDIENCE`                              | string           | Refresh JWT audience                       |
 | `USER_JWT_HUB_REFRESH_TTL_SECONDS`                       | positive integer | Hub User Refresh JWT 有效期                |
 | `USER_JWT_ADMIN_REFRESH_TTL_SECONDS`                     | positive integer | Admin User Refresh JWT 有效期              |

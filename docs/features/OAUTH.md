@@ -66,3 +66,13 @@ GitHub Web application flow、`state` 与 PKCE 要求见
 [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)。
 
 没有配置某个提供商时，对应接口返回 `410011 OAuth provider unavailable`，不会影响邮箱密码登录。
+
+## Agent CLI 设备授权
+
+第一版 Agent 使用本地 Skill + CLI，不把密码、外部 OAuth Token、API Key 或 Refresh Token 交给
+Agent。`wayline-cli auth login` 通过浏览器设备授权取得当前 Hub User 的受限委托凭证；CLI 是 OAuth
+public client，不内置 client secret。Access JWT 继续沿用 Gateway 的 RS256/JWKS 信任链，CLI
+Refresh Token 使用独立的可撤销 Session 和原子轮换。
+
+完整协议、路由边界、可信 Header、组织授权、Token 存储和撤销规则见
+[Agent CLI 接入与鉴权](../sdd/sdd-agent-cli-auth.md)。

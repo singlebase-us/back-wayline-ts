@@ -9,7 +9,8 @@
 - `.env.dev`、`.env.prod`：本机部署凭证、Supabase migration URL 和所有分环境配置的唯一输入源，不提交；
 - `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
 - `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
-- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`USER_OSS_API_KEY`、`HUB_OSS_API_KEY`、
+- Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`USER_CLI_TOKEN_HMAC_SECRET`、
+  `USER_OSS_API_KEY`、`HUB_OSS_API_KEY`、
   `OSS_SUPABASE_SECRET_KEY` 与 `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
@@ -50,7 +51,8 @@ cp .env.example .env.prod
 
 复制后，将 `.env.prod` 的 `GATEWAY_WORKERS_DEV` 改为 `false`，并将 JWT issuer、audience、
 key ID、Supabase Project、Hyperdrive ID 和 Cloudflare token 全部替换为 PROD 专用值。
-使用 `openssl rand -hex 32` 为 DEV 和 PROD 分别生成 `OSS_INTERNAL_API_KEY`，两套环境不能复用。
+使用 `openssl rand -hex 32` 为 DEV 和 PROD 分别生成 `OSS_INTERNAL_API_KEY` 与
+`USER_CLI_TOKEN_HMAC_SECRET`，两套环境不能复用。
 
 编辑任一环境文件后，可以人工重新生成配置：
 
@@ -63,7 +65,8 @@ make cf-config
 
 - User/Hub Hyperdrive ID；
 - Gateway 是否开放 `workers.dev` 及可选 Custom Domain；
-- JWT issuer、Access/Refresh audience、key ID 和 Access/Hub Refresh/Admin Refresh TTL；
+- JWT issuer、Access/Refresh audience、key ID、Access/Hub Refresh/Admin Refresh TTL，以及 CLI
+  verification URI 与各项 TTL；
 - Gateway 超时、版本号、Service Binding 目标；
 - User Worker 的数据库 schema 与 bcrypt cost。
 
@@ -152,8 +155,9 @@ DEV 和 PROD 必须使用不同密钥：
 make cloud-key WAYLINE_CLOUD_ENV=dev
 ```
 
-私钥只上传到对应 User Worker 的 `USER_JWT_PRIVATE_KEY_PEM` Secret。Gateway 通过 User
-Worker 的 JWKS 接口获得公钥。私钥文件权限为 `0600`，位于
+私钥只上传到对应 User Worker 的 `USER_JWT_PRIVATE_KEY_PEM` Secret。CLI code/token 的 HMAC
+密钥通过同一套 secret 流程上传为 `USER_CLI_TOKEN_HMAC_SECRET`，不能复用 JWT 私钥或
+`OSS_INTERNAL_API_KEY`。Gateway 通过 User Worker 的 JWKS 接口获得公钥。私钥文件权限为 `0600`，位于
 `secrets/jwt_private_key.<environment>.pem`，不得提交。
 
 #### 首次部署 User Worker
@@ -180,7 +184,11 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), "wayline-secrets-"));
 const secretsFile = join(temporaryDirectory, "secrets.json");
 const environmentValues = parseEnv(readFileSync(`.env.${environment}`, "utf8"));
 const ossInternalApiKey = environmentValues.OSS_INTERNAL_API_KEY?.trim();
+const cliTokenHmacSecret = environmentValues.USER_CLI_TOKEN_HMAC_SECRET?.trim();
 if (!ossInternalApiKey) throw new Error(`.env.${environment}: OSS_INTERNAL_API_KEY is required`);
+if (!cliTokenHmacSecret) {
+  throw new Error(`.env.${environment}: USER_CLI_TOKEN_HMAC_SECRET is required`);
+}
 let status = 1;
 
 try {
@@ -191,6 +199,7 @@ try {
         `secrets/jwt_private_key.${environment}.pem`,
         "utf8",
       ),
+      USER_CLI_TOKEN_HMAC_SECRET: cliTokenHmacSecret,
       USER_OSS_API_KEY: ossInternalApiKey,
     }),
     { mode: 0o600 },

@@ -7,6 +7,11 @@
 > 最后更新：2026-10-22
 >
 > 适用迁移：`migrations/hub/000003_delivery_request.*.sql`
+>
+> **Task Graph 协议：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Hub、前端、Skill 和 CLI 的权威通信契约。消费规则、语义约束和升级策略见 [Task Graph 协议契约](../contracts/task-graph/README.md)。
+>
+> **Agent 运行边界：**AI Worker 已废弃且当前不使用。第一版 Agent 在客户本地运行，通过
+> Skill + CLI 和用户委托凭证访问 Hub；鉴权设计见 [Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
 
 ## 1. 设计结论
 
@@ -131,17 +136,17 @@ Version Payload 在计算 SHA-256 前必须规范化：对象键稳定、节点�
 
 不可变的任务图版本快照。
 
-| 字段                       | 说明                              |
-| -------------------------- | --------------------------------- |
-| `id`                       | Version ID                        |
-| `delivery_request_id`      | 所属 Delivery Request             |
-| `version_payload`          | `task-graph-version/v1` 完整快照  |
-| `content_hash`             | 规范化 Payload 的 SHA-256         |
-| `name` / `description`     | 人工命名和版本说明                |
-| `is_autosaved`             | 是否由自动保存产生                |
-| `source_agent_analysis_id` | 生成该版本的 AI Analysis 逻辑引用 |
-| `created_by_type/id`       | 版本创建者                        |
-| `created_at`               | 创建时间                          |
+| 字段                       | 说明                                       |
+| -------------------------- | ------------------------------------------ |
+| `id`                       | Version ID                                 |
+| `delivery_request_id`      | 所属 Delivery Request                      |
+| `version_payload`          | `task-graph-version/v1` 完整快照           |
+| `content_hash`             | 规范化 Payload 的 SHA-256                  |
+| `name` / `description`     | 人工命名和版本说明                         |
+| `is_autosaved`             | 是否由自动保存产生                         |
+| `source_agent_analysis_id` | 旧 AI Worker 来源字段；待 CLI 接入迁移替换 |
+| `created_by_type/id`       | 版本创建者                                 |
+| `created_at`               | 创建时间                                   |
 
 Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新的 Version，而不是移动 `current_version_id` 到旧记录。
 
@@ -293,16 +298,19 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 
 当前数据库迁移不实现自动清理，避免在核心数据模型中提前绑定保留周期。Version 的不可变性由应用层只追加 API 和 Store 保证；不提供更新、删除 Version 的接口，也不增加数据库不可变触发器。
 
-## 10. AI 协作
+## 10. 本地 Agent 协作
 
-Conversation、Message、Agent Analysis、Model Run 和实际模型上下文仍由 AI Worker 所有。
+Agent 宿主在客户本地拥有 Conversation、模型执行和代码库上下文。Wayline 不保存 Analysis、Model
+Run 或思考过程，只向 CLI 提供 Organization、Delivery Request 和工作区上下文，并接收最终候选
+`task-graph-version/v1`。
 
-Agent 成功结果可以是：
+CLI 使用当前 Hub User 明确授权的受限凭证。Agent 不是独立身份，也不是 Organization Member；
+Hub 将写入归因到发起操作的 Hub User，并记录 `agent_cli` 渠道和 CLI Session。Agent 不建立独立
+分支，也不取得 Edit Lease；写入共享工作区时使用 `expected_current_version_id` 做乐观并发校验，
+过期结果返回 409。
 
-- `message`：仅回复用户；
-- `delivery_request_version`：提供候选 `task-graph-version/v1`。
-
-AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保证一次 Analysis 最多对应一个 Version。Agent 不建立独立分支，也不取得 Edit Lease；写入共享工作区时使用 `expected_current_version_id` 做乐观并发校验，过期结果返回 409。
+提交幂等性由 CLI Session 和 `Idempotency-Key` 共同保证，不再依赖 Analysis ID。目标字段和迁移
+顺序见 [Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
 
 ## 11. 迁移
 
@@ -337,7 +345,7 @@ AI 通过 Hub 接口创建 Version。Hub 使用 `source_agent_analysis_id` 保�
 - 发布非法 DAG 不产生部分更新；
 - 发布旧于 Current 的 Candidate 后，Current 仍然保留；
 - 恢复历史记录会创建新 Version；
-- Agent 重试不会重复创建同一 Analysis 对应的 Version。
+- Agent 使用相同 CLI Session 和 Idempotency-Key 重试时不会重复创建 Version。
 - Agent 基于过期 Current 生成的结果不能推进 `current_version_id`。
 
 ## 13. 实现与接口
@@ -362,7 +370,12 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 | GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                            |
 | POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
 
-Admin 保存和恢复需要 `lease_token` 与 `expected_current_version_id`；Agent 保存需要 `source_agent_analysis_id` 与 `expected_current_version_id`，不接受 `lease_token`。发起审批需要 `candidate_version_id` 与 `expected_published_version_id`；审批命令需要 `expected_lock_version`，确认必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一 Candidate 返回原 Change，不重复发布。
+Admin 保存和恢复需要 `lease_token` 与 `expected_current_version_id`。目标 Agent API 使用受限 CLI
+Session、`Idempotency-Key` 与 `expected_current_version_id`，不接受 `lease_token`。当前代码仍保留
+基于 `source_agent_analysis_id` 的旧内部接口，但产品不得使用。发起审批需要
+`candidate_version_id` 与 `expected_published_version_id`；审批命令需要 `expected_lock_version`，确认
+必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一
+Candidate 返回原 Change，不重复发布。
 
 上表中，编辑租约、保存版本和恢复版本仅在 Admin 前缀注册，User 对应写接口不存在（404）。User 的审批命令不接受 `replace_candidate`；服务层也独立拒绝 User 获取/续租/释放租约、保存、恢复和更换候选，防止绕过 HTTP 权限。
 
@@ -376,13 +389,22 @@ User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execut
 
 新建请求的初始版本只包含空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
 
-## 14. Agent 接入与旧方案下线
+## 14. Agent CLI 接入与旧内部接口
 
-Agent 接口前缀为 `/internal/v1/delivery-requests/{id}`，只支持读取 Current（`GET /workspace`）和一次性提交（`POST /versions`），不提供租约接口。内部保存要求 `source_agent_analysis_id` 与 `expected_current_version_id`，且不接受 `lease_token`；Current 已变化时返回 409。相同 Analysis、相同内容的重试返回原 Version，且不移动 Current；重复 Analysis 携带不同内容会冲突。
+目标 Agent API 通过 Gateway 公开在 `/hub/api/v1/agent`，使用 User Worker 的浏览器设备授权和受限
+CLI Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID，并限制该凭证
+只能访问 Agent API 与当前 CLI Session 接口；Hub
+继续检查实时 Organization Membership。Agent API 只提供读取上下文和提交候选 Version，不提供
+Edit Lease、审批、发布、Membership 或 Task Execution 写入。
 
-内部接口要求 `X-Internal-API-Key`，密钥来自 `HUB_AGENT_API_KEY`。未配置时内部接口关闭；User/Admin 接口仍可使用。服务端固定 Agent 身份，不采信外部传入的角色。Agent 接口不提供确认审批。Cloudflare 需配置同名 secret；Docker 从同名环境变量读取，AI 调用方持有相同密钥。
+当前代码中的 `/internal/v1/delivery-requests/{id}`、`X-Internal-API-Key`、`HUB_AGENT_API_KEY`、固定
+Agent 身份和 `source_agent_analysis_id` 属于已废弃的 AI Worker 接入方案。它们在新 CLI 链路实现
+前暂时保留兼容，但当前产品不得调用。新链路完成回归后再以独立变更移除，不能把内部共享密钥
+分发给 CLI。
 
-旧 Revision、Graph Mutation、管理员 Draft 的 Domain、DTO、Repository、Service、Router 和测试已移除；旧接口返回 404。AI 的旧 `agent-analysis-results` 管理接口也已下线，`migrations/ai/000004_remove-legacy-analysis-results` 删除旧结果表，后续执行结果使用 `agent_analyses`。该迁移回滚仅恢复表结构，不恢复已删除的旧数据。
+旧 Revision、Graph Mutation、管理员 Draft 的 Domain、DTO、Repository、Service、Router 和测试
+已移除；旧接口返回 404。AI 的旧 `agent-analysis-results` 管理接口也已下线。AI Worker 及其既有
+Schema 暂时保留为废弃代码，不再作为 Agent 结果存储。
 
 Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容旧前端的 Revision/Mutation 请求；前端必须切换到本节接口。运行 `pnpm api:generate` 可生成最新接口文档。
 

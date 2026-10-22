@@ -9,7 +9,7 @@ Wayline 后端 TypeScript/Hono 微服务 monorepo。
 - `gateway-worker`：唯一公网入口、JWT 身份解析和 Service Binding 路由；
 - `user-worker`：Hub/Admin 用户、密码与 Google/GitHub OAuth 认证、RS256 JWT 和 JWKS；
 - `hub-worker`：Hub 组织领域边界；
-- `ai-worker`：AI 领域边界；
+- `ai-worker`：已废弃的 AI 服务边界；源码暂时保留，当前产品不使用，也不承载新功能；
 - `oss-worker`：Supabase Storage 防腐层、对象路径授权和签名 URL。
 
 ## 本地质量检查

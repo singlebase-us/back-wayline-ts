@@ -346,7 +346,8 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - 候选任务图审核、修改和发布；
 - 基于 Developer Profile 的负责人建议。
 
-第一版 MVP 不依赖本阶段的任何能力，现有 AI Worker 仅保留可运行的空服务边界。
+服务端 AI Worker 已废弃，源码暂时保留但当前产品不使用。Agent 分析由客户本地的 Skill + CLI
+完成，Hub 只提供面向 Agent 的受限 API，并保存最终业务产物。
 
 ### 10.4 后续阶段：交付自动化与商业闭环
 
@@ -376,7 +377,7 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - Gateway Worker：唯一入口、JWT 校验、可信身份头和到 User/Hub/AI 的路由；
 - User Worker：Hub User 注册/登录/个人信息、Admin User 登录、JWT/JWKS；
 - Hub Worker：Organization、Membership、Developer Profile 和 Audit Event 的领域实现，以及任务系统 SQL migration；
-- AI Worker：仅有可运行边界和健康检查，尚无业务模型；
+- AI Worker：已废弃；源码和可运行边界暂时保留，当前产品不使用；
 - User 与 Hub 各自拥有数据库 Schema，不使用跨服务外键。
 
 任务系统 SQL migration 已覆盖任务分组、Delivery Request 当前快照与修订历史、状态、Task Node、Dependency Edge 和 Task Node 评论。任务领域代码、Repository、Service、API、AI 分析、工时、订阅和 MCP 尚未实现。

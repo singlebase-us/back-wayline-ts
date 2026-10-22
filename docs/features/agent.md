@@ -2,7 +2,12 @@
 
 > 工作流详细设计：[N8N-like Delivery Request 版本与审批工作流](../sdd/sdd-n8n-like-workflow.md)
 >
-> AI 数据基础设施：[Agent 与 AI 数据基础设施](../sdd/sdd-agent.md)
+> Agent 接入与鉴权：[Agent CLI 接入与鉴权](../sdd/sdd-agent-cli-auth.md)
+>
+> **协议前置：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Agent、Skill、CLI 与 Hub 之间所有 Task Graph 通信的权威基础。任何 Agent 接入都必须按 [Task Graph 协议契约](../contracts/task-graph/README.md) 读取和生成任务图，不得自定义平行格式。
+
+> **运行边界：**第一版只使用本地 Skill + CLI。`apps/ai-worker` 已废弃但暂时保留，当前不保存
+> Agent Analysis、Conversation 或 Model Run，也不执行服务端模型推理。
 
 用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。管理员交互编辑采用单编辑租约，Agent 离线生成后通过乐观并发一次性提交；每次保存产生不可变完整 Version，正式数据只在 User 和 Admin 确认同一个候选 Version 后更新。
 
@@ -84,13 +89,11 @@ changes_requested
 
 更新 Candidate 必须清空双方旧确认。双方确认都指向当前 Candidate 后，系统在一个事务内把 `published_version_id` 切换到 Candidate；节点执行态不参与发布。
 
-## 6. 对话和 AI 执行历史
+## 6. 本地 Agent 与 Hub 边界
 
-每个 Delivery Request 绑定一个 AI Conversation Session。AI Schema 保存：
+Agent 宿主保存自己的 Conversation 并在本地分析代码库。Wayline 不复制对话、思考过程或模型运行，
+只通过 Hub Agent API 提供组织任务上下文，并接收最终生成的候选 Version。
 
-- 完整用户可见消息历史；
-- 每条消息触发的 Agent Analysis；
-- 实际 Model Run；
-- 每次模型调用实际使用的上下文来源和内容 hash。
-
-Hub Schema 保存 Version、Change、双确认、稳定 Node Identity、跨版本 Execution State 和审计。AI 和 Hub 之间不建立跨 Schema 外键。
+CLI 使用当前 Hub User 明确授权的受限凭证；Agent 不是独立身份，也不是 Organization Member。
+Hub 将 Version 和审计归因到该 Hub User，同时记录 `agent_cli` 调用渠道。Agent 不取得 Edit Lease，
+提交时继续使用 `expected_current_version_id` 做乐观并发校验。

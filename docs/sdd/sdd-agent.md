@@ -1,12 +1,19 @@
 # Agent 与 AI 数据基础设施
 
-> 状态：当前设计
+> 状态：已废弃（历史方案，不作为实现依据）
 >
 > 版本：0.3
 >
-> 最后更新：2026-10-21
+> 最后更新：2026-10-22
+>
+> **废弃说明：**Agent 的 Conversation、推理、并发执行与代码库分析已经移动到客户本地的
+> Agent 宿主，通过 Skill 编排并调用 Wayline CLI。Wayline 当前不保存 Analysis、Model Run 或
+> Conversation，也不使用 AI Worker 执行模型任务。`apps/ai-worker` 暂时保留但不得承载新功能。
+> 当前接入和鉴权设计见 [Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
 >
 > Delivery Request 工作流：[N8N-like Delivery Request 版本与审批工作流](./sdd-n8n-like-workflow.md)
+>
+> 以下正文仅保留为历史决策记录。
 
 ## 1. 数据所有权
 

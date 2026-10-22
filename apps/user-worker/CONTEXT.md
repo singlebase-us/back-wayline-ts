@@ -23,3 +23,11 @@ _Avoid_: Refresh JWT, Supabase token, session token
 **Refresh JWT**:
 A long-lived pilot-stage RS256 token accepted only by the User context to issue a new Access JWT. It carries `token_use=refresh` and a distinct audience; it is not a server-side Session, but an individual Admin User Refresh JWT can be revoked by its `jti` on logout.
 _Avoid_: Access JWT, rotating refresh token, session token
+
+**CLI Session**:
+A server-side authorization session created only after a Hub User approves a registered public CLI client. It belongs to the Hub User and never makes the Agent a third identity type or an Organization Member.
+_Avoid_: Agent User, Organization Agent, Refresh JWT
+
+**CLI Refresh Token**:
+A rotating opaque secret bound to one CLI Session. The database stores only its keyed HMAC; reuse of an older generation revokes the Session.
+_Avoid_: Refresh JWT, API key, access token
