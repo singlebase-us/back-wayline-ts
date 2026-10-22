@@ -19,6 +19,7 @@ import {
   organizationTaskPathSchema,
   taskGroupPathSchema,
   taskGroupSchema,
+  updateDeliveryRequestContentSchema,
   updateTaskGroupRequestSchema,
 } from "../app/dto";
 import { deliveryRequestErrors as taskErrors } from "../domain/error";
@@ -199,6 +200,30 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
       const request = await service.getDeliveryRequest(
         actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
+      );
+      return c.json(successBody(presentDeliveryRequest(request)), 200);
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/delivery-requests/{id}/content",
+      summary: "修改交付需求标题与描述",
+      tags: ["交付需求"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        params: deliveryRequestPathSchema,
+        body: jsonBody(updateDeliveryRequestContentSchema, "需求标题与描述"),
+      },
+      responses: { 200: jsonResponse("需求内容更新成功", deliverySuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const request = await service.updateContent(
+        actorFromRequest(c.req.raw, ActorType.HubUser),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+        c.get("requestId"),
       );
       return c.json(successBody(presentDeliveryRequest(request)), 200);
     },

@@ -411,7 +411,13 @@ Candidate 返回原 Change，不重复发布。
 `expected_current_version_id` 无 Lease 提交新 Version，并对开放 Change 执行 User 一侧的
 `replace_candidate`；它仍不能获取 Lease、使用特殊恢复接口或伪造 Admin 确认。
 
-管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述，请求携带 `expected_lock_version`。该操作不需要 Edit Lease，不创建 Version，不改变 Current、Published 或正在审批的 Candidate，也不会清除任何确认。发布或恢复任务图时始终保留 Delivery Request 当时最新的标题和描述。
+Hub User 和管理员分别通过 `PATCH /api/v1/delivery-requests/{id}/content` 与
+`PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述；User Agent 通过
+`PATCH /api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}` 执行同一用例。
+请求都携带 `expected_lock_version`。Agent 入口还验证可信 CLI Session、实时 Membership、显式
+Organization 边界与 Delivery Request 归属。该操作不需要 Edit Lease，不创建 Version，不改变
+Current、Published 或正在审批的 Candidate，也不会清除任何确认。发布或恢复任务图时始终保留
+Delivery Request 当时最新的标题和描述。
 
 组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 批准或要求修改，以及撤回本人提交
 的审批。`request_changes.feedback` 是审批状态命令的原因，不是评论。Agent 使用受限 CLI Session 代表

@@ -2,6 +2,7 @@ import { type ActorContext, ActorType } from "@wayline/common/identity";
 import { paginateByCursor, type Page } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
+import type { OrganizationBoundary } from "../../shared/app/context";
 import type { DeliveryRequestTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -349,13 +350,25 @@ export class DeliveryRequestService {
     id: string,
     input: UpdateDeliveryRequestContentRequest,
     requestId: string,
+    boundary: OrganizationBoundary = {},
   ): Promise<DeliveryRequest> {
-    const admin = requireActor(actor, ActorType.AdminUser);
+    const authenticated = requireAuthenticatedActor(actor);
     requireUuid(id);
+    if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
     return this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
       const request = await deliveryRequests.lockDeliveryRequest(id);
       if (!request) throw taskErrors.notFound;
-      await requireOrganization(organizationAccess, request.organizationId);
+      if (
+        boundary.expectedOrganizationId &&
+        request.organizationId !== boundary.expectedOrganizationId
+      ) {
+        throw taskErrors.notFound;
+      }
+      if (authenticated.type === ActorType.HubUser) {
+        await requireMembership(organizationAccess, request.organizationId, authenticated.id);
+      } else {
+        await requireOrganization(organizationAccess, request.organizationId);
+      }
       if (request.lockVersion !== input.expected_lock_version) throw taskErrors.conflict;
       const title = input.title ?? request.title;
       const description = input.description ?? request.description;
@@ -369,7 +382,7 @@ export class DeliveryRequestService {
       if (!updated) throw taskErrors.notFound;
       await audits.append(
         auditEvent(
-          admin,
+          authenticated,
           "delivery_request.content_updated",
           "delivery_request",
           id,

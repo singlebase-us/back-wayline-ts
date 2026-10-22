@@ -5,6 +5,10 @@ import { deliveryRequestStatuses } from "../domain/delivery-request";
 export const organizationTaskPathSchema = z.object({ id: z.uuid() });
 export const taskGroupPathSchema = z.object({ id: z.uuid() });
 export const deliveryRequestPathSchema = z.object({ id: z.uuid() });
+export const organizationDeliveryRequestPathSchema = z.object({
+  organizationId: z.uuid(),
+  deliveryRequestId: z.uuid(),
+});
 
 export const taskGroupSchema = z
   .object({

@@ -86,6 +86,110 @@ describe("workflow HTTP contracts", () => {
     );
   });
 
+  it("allows Hub users to update display content through the User endpoint", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.deliveryRequests.updateContent).mockResolvedValue({
+      id,
+      organizationId,
+      taskGroupId: versionId,
+      title: "User renamed",
+      description: "Updated by an organization member",
+      status: "planning",
+      currentVersionId: versionId,
+      publishedVersionId: versionId,
+      lockVersion: 1,
+      userId: id,
+      isDeleted: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await app.request(
+      `/api/v1/delivery-requests/${id}/content`,
+      body(
+        {
+          title: "User renamed",
+          description: "Updated by an organization member",
+          expected_lock_version: 0,
+        },
+        { "X-User-ID": id },
+        "PATCH",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { title: "User renamed", description: "Updated by an organization member" },
+    });
+    expect(services.deliveryRequests.updateContent).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      id,
+      {
+        title: "User renamed",
+        description: "Updated by an organization member",
+        expected_lock_version: 0,
+      },
+      expect.any(String),
+    );
+  });
+
+  it("requires CLI context and an explicit Organization for Agent content updates", async () => {
+    const { app, services } = fixture();
+    const sessionId = "40000000-0000-4000-8000-000000000001";
+    vi.mocked(services.deliveryRequests.updateContent).mockResolvedValue({
+      id,
+      organizationId,
+      taskGroupId: versionId,
+      title: "Agent renamed",
+      description: "Updated through the Agent API",
+      status: "planning",
+      currentVersionId: versionId,
+      publishedVersionId: versionId,
+      lockVersion: 1,
+      userId: id,
+      isDeleted: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const path = `/api/v1/agent/organizations/${organizationId}/delivery-requests/${id}`;
+    const input = {
+      title: "Agent renamed",
+      description: "Updated through the Agent API",
+      expected_lock_version: 0,
+    };
+
+    const missingCliContext = await app.request(path, body(input, { "X-User-ID": id }, "PATCH"));
+    expect(missingCliContext.status).toBe(401);
+    expect(services.deliveryRequests.updateContent).not.toHaveBeenCalled();
+
+    const response = await app.request(
+      path,
+      body(
+        input,
+        {
+          "X-User-ID": id,
+          "X-Auth-Client-ID": "wayline-cli",
+          "X-Auth-Session-ID": sessionId,
+        },
+        "PATCH",
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(services.deliveryRequests.updateContent).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id },
+      id,
+      input,
+      expect.any(String),
+      { expectedOrganizationId: organizationId },
+    );
+
+    const paths = createHubOpenApiDocument().paths!;
+    expect(
+      paths["/api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}"]
+        ?.patch,
+    ).toBeDefined();
+  });
+
   it("exposes lease, save and restore routes to Hub users", async () => {
     const { app, services } = fixture();
     const at = new Date();

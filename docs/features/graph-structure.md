@@ -57,7 +57,12 @@
   都不取得 Edit Lease，只使用 `expected_current_version_id` 乐观提交；
 - 保存时为第一次出现的 ref 注册永久 Node Identity，因此未发布节点也可以维护执行态。
 
-Delivery Request 标题和需求描述通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立更新，不进入图 Version。
+Delivery Request 标题和需求描述独立更新，不进入图 Version。Web User 使用
+`PATCH /api/v1/delivery-requests/{id}/content`，Admin 使用
+`PATCH /api/v1/admin/delivery-requests/{id}/content`，User Agent 使用显式组织范围的
+`PATCH /api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}`。
+三个入口复用同一内容更新用例并提交 `expected_lock_version`；Agent 入口还必须携带可信 CLI Session
+上下文，且路径 Organization、Delivery Request 归属和当前 Membership 必须一致。
 
 节点 ref 满足 `^n_[A-Z0-9]{6,61}$`，边 ref 满足 `^e_[A-Z0-9]{6,61}$`。ref 跨所有 Version 稳定且不得复用；同一 ref 的节点类型不得改变。
 

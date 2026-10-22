@@ -132,11 +132,11 @@ async function createDeveloperProfile(): Promise<string> {
   return developerProfileId;
 }
 describe("n8n-like workflow PostgreSQL transactions", () => {
-  it("updates display content without creating a graph version and preserves it on publication", async () => {
+  it("lets an organization member update display content without creating a graph version", async () => {
     const { version } = await candidate();
     const before = await requests.getDeliveryRequest(user, request.id);
     const updated = await requests.updateContent(
-      admin,
+      user,
       request.id,
       {
         title: "Renamed request",
@@ -144,6 +144,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
         expected_lock_version: before.lockVersion,
       },
       "test",
+      { expectedOrganizationId: organizationId },
     );
     expect(updated.currentVersionId).toBe(version.id);
     expect(updated.publishedVersionId).toBe(request.publishedVersionId);
