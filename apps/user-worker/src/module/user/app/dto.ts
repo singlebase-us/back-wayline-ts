@@ -101,6 +101,11 @@ export const setContactInfoRequestSchema = z
   .transform(({ contact_info: contactInfo }) => ({ contactInfo }))
   .meta({ id: "SetContactInfoRequest" });
 
+export const updateCurrentHubUserRequestSchema = z
+  .object({ username: z.string().trim().min(1).max(64) })
+  .strict()
+  .meta({ id: "UpdateCurrentHubUserRequest" });
+
 export const avatarUploadResponseSchema = z
   .object({
     avatar_uri: z.string().max(1024),
@@ -235,6 +240,7 @@ export type UpdateAdminUserRequest = z.output<typeof updateAdminUserRequestSchem
 export type UploadAvatarForm = z.output<typeof uploadAvatarFormSchema>;
 export type SetAvatarRequest = z.output<typeof setAvatarRequestSchema>;
 export type SetContactInfoRequest = z.output<typeof setContactInfoRequestSchema>;
+export type UpdateCurrentHubUserRequest = z.output<typeof updateCurrentHubUserRequestSchema>;
 export type AvatarUploadResponse = z.output<typeof avatarUploadResponseSchema>;
 export type UserResponse = z.output<typeof userResponseSchema>;
 export type AuthResponse = z.output<typeof authResponseSchema>;

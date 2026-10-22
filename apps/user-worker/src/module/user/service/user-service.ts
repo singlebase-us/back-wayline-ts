@@ -11,6 +11,7 @@ import type {
   RegisterHubUserRequest,
   SetAvatarRequest,
   SetContactInfoRequest,
+  UpdateCurrentHubUserRequest,
   UpdateHubUserByAdminRequest,
   UpdateAdminUserRequest,
 } from "../app/dto";
@@ -117,15 +118,23 @@ export class UserService {
   }
 
   async logoutAdminUser(actorAdminId: string, request: RefreshTokenRequest): Promise<void> {
-    if (!uuidPattern.test(actorAdminId.trim()) || !this.tokens) {
+    await this.logout(actorAdminId, ActorType.AdminUser, request);
+  }
+
+  async logoutHubUser(actorHubUserId: string, request: RefreshTokenRequest): Promise<void> {
+    await this.logout(actorHubUserId, ActorType.HubUser, request);
+  }
+
+  private async logout(
+    actorId: string,
+    actorType: ActorType,
+    request: RefreshTokenRequest,
+  ): Promise<void> {
+    if (!uuidPattern.test(actorId.trim()) || !this.tokens) {
       throw userErrors.invalidRefreshToken;
     }
     const principal = await this.tokens.verifyRefresh(request.refreshToken);
-    if (
-      !principal ||
-      principal.actorType !== ActorType.AdminUser ||
-      principal.subject !== actorAdminId.trim()
-    ) {
+    if (!principal || principal.actorType !== actorType || principal.subject !== actorId.trim()) {
       throw userErrors.invalidRefreshToken;
     }
     const revokedAt = this.now();
@@ -265,6 +274,15 @@ export class UserService {
     if (!user) throw userErrors.unauthorized;
     if (user.status !== "active") throw userErrors.userDisabled;
     return user;
+  }
+
+  async updateCurrentHubUser(id: string, request: UpdateCurrentHubUserRequest): Promise<User> {
+    const user = await this.getHubUser(id);
+    const username = request.username.trim();
+    if (!username || username.length > 64) throw userErrors.invalidInput;
+    const updated = await this.repository.updateHubUser(user.id, { username }, this.now());
+    if (!updated) throw userErrors.unauthorized;
+    return updated;
   }
 
   async uploadAvatar(

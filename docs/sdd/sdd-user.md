@@ -1,10 +1,10 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U22 已完成
+> 状态：MVP U23 已完成
 >
-> 版本：0.22
+> 版本：0.23
 >
-> 最后更新：2026-10-20
+> 最后更新：2026-10-22
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 
@@ -14,11 +14,12 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
 - Hub User 使用 Google Identity Services 或 GitHub OAuth 登录；
+- Hub User 读取本人资料并自助更新昵称；
 - Hub User 维护 WhatsApp、Telegram、国际电话号码等可扩展联系方式；
 - Hub User 通过 User Worker 上传头像，并将已上传对象的 path 设置为头像 URI；
 - Admin User 使用内部创建的账号登录；
 - 已认证的 active Admin User 可以创建、分页查看、编辑、禁用、启用和软删除 Admin User；
-- Admin User 可以注销并撤销当前 Refresh JWT；
+- Hub User 与 Admin User 都可以注销并撤销当前 Refresh JWT；
 - Admin User 可以分页、搜索、查看、编辑、禁用、启用和软删除 Hub User；
 - Hub User 与 Admin User 使用独立凭据存储和明确的 Actor Type；
 - 签发短期 Access JWT 和长期 Refresh JWT，并通过 JWKS 向 Gateway 发布公钥；
@@ -34,7 +35,7 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Organization、Membership 或任何 Hub 业务数据；
 - 管理后台或其他前端页面；
 - 服务端登录 Session、会话列表、Access JWT 主动撤销、全设备注销和密码找回；
-- Hub User 自助资料编辑、密码修改和邮箱验证；
+- Hub User 自助修改邮箱、密码修改和邮箱验证；
 - 对外直接暴露 User Worker。
 
 Developer Profile 属于 Hub 上下文，与 Admin User、Hub User 均不关联。
@@ -144,7 +145,9 @@ Actor Type 是身份种类，不是 Organization Role。
 | `POST`   | `/api/v1/user/oauth/google`    | 匿名       | Google ID Token 登录               |
 | `POST`   | `/api/v1/user/oauth/github`    | 匿名       | GitHub 授权码与 PKCE 登录          |
 | `POST`   | `/api/v1/user/token/refresh`   | 匿名       | 使用 Hub Refresh JWT 换取 Access   |
+| `POST`   | `/api/v1/user/logout`          | Hub User   | 撤销本人提交的 Hub Refresh JWT     |
 | `GET`    | `/api/v1/user/me`              | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
+| `PATCH`  | `/api/v1/user/me`              | Hub User   | 更新本人昵称                       |
 | `POST`   | `/api/v1/user/contact`         | Hub User   | 完整替换本人的联系方式 JSON        |
 | `POST`   | `/api/v1/user/avatar`          | Hub User   | 上传头像图片，返回 OSS object path |
 | `PATCH`  | `/api/v1/user/avatar`          | Hub User   | 验证并保存头像 OSS object path     |
@@ -254,14 +257,14 @@ JWT。账号禁用不会立即撤销已经签发的短期 Access JWT，依赖访
 U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Session 表：
 
 - Access JWT 继续由 Gateway 离线验证，用于普通业务请求；
-- Refresh JWT 只允许发送到 User Worker 的刷新端点，用于换取新的 Access JWT；
+- Refresh JWT 只允许发送到 User Worker 的刷新或注销端点，用于换取新的 Access JWT 或撤销当前令牌；
 - Refresh JWT 必须包含 `sub`、`actor_type`、`iss`、`aud`、`iat`、`exp`、`jti` 和
   `token_use=refresh`；
 - Refresh JWT 使用独立 audience，Gateway 的 Access JWT 验证器不得接受该 audience；
 - Hub User 与 Admin User 使用不同的刷新路由，但共享刷新 Service；路由必须校验预期的
   Actor Type；
 - 刷新时必须重新查询对应身份，拒绝不存在、已软删除或 disabled 的身份；
-- 刷新时查询 `refresh_token_revocation`，拒绝已由管理员注销接口撤销的 `jti`；
+- 刷新时查询 `refresh_token_revocation`，拒绝已由 Hub User 或 Admin User 注销接口撤销的 `jti`；
 - 试点阶段不做 Refresh Token 轮换。刷新接口只签发新的 Access JWT，Refresh JWT 本身使用至
   到期，避免制造“返回了新 Token 就已使旧 Token 失效”的错误安全预期；
 - Refresh JWT 到期后必须重新登录。建议 Hub User 有效期为 30 天，Admin User 有效期为 7 天；
@@ -270,7 +273,7 @@ U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Sessio
   Cookie，Access JWT 只保存在内存，不得把 Refresh JWT 写入 `localStorage`；
 - Refresh JWT 原文不得写入数据库、日志或可观测性属性；撤销表只保存 JWT `jti`、主体和过期时间。
 
-此方案有明确的试点期限制：当前只支持 Admin User 注销时撤销单个 Refresh JWT，不提供轮换、
+此方案有明确的试点期限制：当前支持 Hub User 和 Admin User 注销时撤销单个 Refresh JWT，不提供轮换、
 重放检测、会话列表或全设备注销。禁用或软删除身份后，User Worker 会拒绝后续刷新，但已经签发的
 Access JWT 仍然有效至到期；Gateway 保持离线验签，不逐请求查询撤销表。
 
@@ -322,7 +325,7 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 | `user.hub_user`                 | Hub User 身份和凭据                      |
 | `user.admin_user`               | Admin User 身份和凭据                    |
 | `user.hub_user_identity`        | Google/GitHub 外部身份与 Hub User 的绑定 |
-| `user.refresh_token_revocation` | 已撤销 Admin Refresh JWT 的 `jti`        |
+| `user.refresh_token_revocation` | 已撤销 Hub/Admin Refresh JWT 的 `jti`    |
 
 约束：
 
@@ -464,10 +467,12 @@ mock。
 | U18  | 增加无服务端 Session 的长期 Refresh JWT             | 已完成 |
 | U19  | 接入 Google Identity Services 与 GitHub OAuth 登录  | 已完成 |
 | U20  | 增加 Hub User 可扩展联系方式 JSONB 与更新接口       | 已完成 |
+| U22  | 补齐 Admin User 目录、资料、状态和软删除接口        | 已完成 |
+| U23  | 增加 Hub User 昵称自助更新和 Refresh JWT 注销       | 已完成 |
 
 ## 12. 当前实现审计
 
-截至 2026-10-19：
+截至 2026-10-22：
 
 - 注册、密码/OAuth 登录、两类 Token 刷新、Hub User `me`、JWKS、健康检查均已实现；
 - Hub User 可通过受保护接口完整替换可扩展联系方式；
@@ -630,7 +635,7 @@ mock。
 - 试点阶段采用长期 Refresh JWT，不创建服务端 Session 表；
 - Refresh JWT 使用独立 audience 和 `token_use=refresh`，不能作为 Access JWT 访问业务 API；
 - 刷新时重新检查 Hub User 或 Admin User 的存在性、软删除状态和禁用状态；
-- 试点阶段不承诺主动撤销、单设备退出或重放检测；
+- 试点阶段支持通过 `jti` 撤销单个 Refresh JWT，不承诺 Access JWT 主动撤销、全设备退出或重放检测；
 - 将不透明 Refresh Token、服务端 `auth_session`、原子轮换与重放检测记录为正式阶段演进方案。
 - 新增 Hub User 与 Admin User 独立刷新路由，两者共享 User Service 刷新逻辑；
 - 登录和注册返回 Access JWT、Refresh JWT 及各自有效期，刷新只返回新的 Access JWT；
@@ -663,3 +668,10 @@ mock。
 - 新增 Admin User 详情、资料与状态编辑、幂等软删除接口；
 - 后台响应包含状态、最后登录时间和创建/更新时间，不暴露密码哈希或登录 IP；
 - 补充内存与 PostgreSQL Repository、OpenAPI 和 HTTP 回归测试。
+
+### 2026-10-22 / U23
+
+- 新增 `PATCH /api/v1/user/me`，只允许 active Hub User 更新本人的 `username`；
+- 新增 `POST /api/v1/user/logout`，校验 Access JWT 的可信 Hub User 身份与请求中 Refresh JWT 的主体、Actor Type 一致；
+- Hub User 与 Admin User 共用单 Token 撤销逻辑，撤销表只保存 `jti`、主体、到期时间和撤销时间；
+- 新增 DTO、Service 和 HTTP 回归测试，并更新 OpenAPI 契约。

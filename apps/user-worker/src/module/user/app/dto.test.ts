@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { setContactInfoRequestSchema } from "./dto";
+import { setContactInfoRequestSchema, updateCurrentHubUserRequestSchema } from "./dto";
 
 describe("contact info request", () => {
   it("accepts extensible contact channels and normalizes values", () => {
@@ -40,6 +40,19 @@ describe("contact info request", () => {
           Array.from({ length: 21 }, (_, index) => [`channel_${index}`, "value"]),
         ),
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("current Hub user update request", () => {
+  it("trims a valid username and rejects empty or unknown fields", () => {
+    expect(updateCurrentHubUserRequestSchema.parse({ username: " Alice Chen " })).toEqual({
+      username: "Alice Chen",
+    });
+    expect(updateCurrentHubUserRequestSchema.safeParse({ username: "   " }).success).toBe(false);
+    expect(
+      updateCurrentHubUserRequestSchema.safeParse({ username: "Alice", email: "new@example.com" })
+        .success,
     ).toBe(false);
   });
 });

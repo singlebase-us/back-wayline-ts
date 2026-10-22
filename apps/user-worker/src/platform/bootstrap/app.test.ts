@@ -86,6 +86,22 @@ describe("user worker", () => {
     expect(service.refreshHubUserToken).toHaveBeenCalledWith({ refreshToken: "refresh-token" });
   });
 
+  it("revokes the current Hub user's submitted refresh token", async () => {
+    const { app, service } = fixture();
+
+    const response = await app.request("http://user/api/v1/user/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-ID": userId },
+      body: JSON.stringify({ refresh_token: "refresh-token" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ code: 0, message: "ok", data: { revoked: true } });
+    expect(service.logoutHubUser).toHaveBeenCalledWith(userId, {
+      refreshToken: "refresh-token",
+    });
+  });
+
   it("exposes the CLI device flow without leaking tokens through the user identity routes", async () => {
     const { app, cliAuth } = fixture();
     vi.mocked(cliAuth.createDeviceAuthorization).mockResolvedValue({
@@ -233,6 +249,10 @@ describe("user worker", () => {
     const { app, service } = fixture();
     const user = userRecord();
     vi.mocked(service.getHubUser).mockResolvedValue(user);
+    vi.mocked(service.updateCurrentHubUser).mockResolvedValue({
+      ...user,
+      username: "Alice Chen",
+    });
     vi.mocked(service.setContactInfo).mockResolvedValue({
       ...user,
       contactInfo: { telegram: "@alice" },
@@ -243,6 +263,17 @@ describe("user worker", () => {
     });
     expect(me.status).toBe(200);
     expect(service.getHubUser).toHaveBeenCalledWith(userId);
+
+    const updated = await app.request("http://user/api/v1/user/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-User-ID": userId },
+      body: JSON.stringify({ username: " Alice Chen " }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ data: { username: "Alice Chen" } });
+    expect(service.updateCurrentHubUser).toHaveBeenCalledWith(userId, {
+      username: "Alice Chen",
+    });
 
     const contact = await app.request("http://user/api/v1/user/contact", {
       method: "POST",

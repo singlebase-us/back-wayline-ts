@@ -1,6 +1,8 @@
 import { mockPort } from "@wayline/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ActorType } from "@wayline/common/identity";
 import type { AvatarStorage, UploadAvatarInput } from "../domain/avatar-storage";
+import type { AuthTokenProvider } from "../domain/auth-token-provider";
 import { AvatarObjectNotFoundError } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
@@ -58,6 +60,11 @@ async function fixture() {
     updateHubUserContactInfo: async (id, contactInfo, at) => {
       if (current.id !== id) return null;
       current = { ...current, contactInfo, updatedAt: at };
+      return current;
+    },
+    updateHubUser: async (id, patch, at) => {
+      if (current.id !== id) return null;
+      current = { ...current, ...patch, updatedAt: at };
       return current;
     },
   });
@@ -146,5 +153,61 @@ describe("UserService contact info use cases", () => {
     await expect(repository.findHubUserById(userId)).resolves.toMatchObject({
       contactInfo: { phone: "+14155552671" },
     });
+  });
+});
+
+describe("UserService current profile use cases", () => {
+  it("updates only the active Hub user's normalized username", async () => {
+    const { repository, service } = await fixture();
+
+    await expect(
+      service.updateCurrentHubUser(userId, { username: " Alice Chen " }),
+    ).resolves.toMatchObject({
+      id: userId,
+      username: "Alice Chen",
+      email: "alice@example.com",
+    });
+    await expect(repository.findHubUserById(userId)).resolves.toMatchObject({
+      username: "Alice Chen",
+    });
+    await expect(service.updateCurrentHubUser(userId, { username: "   " })).rejects.toMatchObject({
+      code: 410001,
+    });
+  });
+
+  it("revokes only the authenticated Hub user's refresh token", async () => {
+    const expiresAt = new Date("2026-11-19T10:00:00.000Z");
+    const revokeRefreshToken = vi.fn<UserRepository["revokeRefreshToken"]>();
+    const repository = mockPort<UserRepository>({ revokeRefreshToken });
+    const tokens = mockPort<AuthTokenProvider>({
+      verifyRefresh: async () => ({
+        subject: userId,
+        actorType: ActorType.HubUser,
+        tokenId: "refresh-token-id",
+        expiresAt,
+      }),
+    });
+    const service = new UserService(
+      repository,
+      hasher,
+      passwordValidator,
+      tokens,
+      null,
+      undefined,
+      () => new Date("2026-10-19T10:00:00.000Z"),
+    );
+
+    await service.logoutHubUser(userId, { refreshToken: "refresh-token" });
+    expect(revokeRefreshToken).toHaveBeenCalledWith({
+      tokenId: "refresh-token-id",
+      actorType: ActorType.HubUser,
+      actorId: userId,
+      expiresAt,
+      revokedAt: new Date("2026-10-19T10:00:00.000Z"),
+    });
+
+    await expect(
+      service.logoutAdminUser(userId, { refreshToken: "refresh-token" }),
+    ).rejects.toMatchObject({ code: 410009 });
   });
 });

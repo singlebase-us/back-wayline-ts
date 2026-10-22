@@ -27,6 +27,7 @@ import {
   setAvatarRequestSchema,
   setContactInfoRequestSchema,
   uploadAvatarFormSchema,
+  updateCurrentHubUserRequestSchema,
   userResponseSchema,
   type JwksProvider,
 } from "../app/dto";
@@ -43,7 +44,7 @@ const authSuccessSchema = successSchema("AuthSuccess", authResponseSchema);
 const refreshTokenSuccessSchema = successSchema("RefreshTokenSuccess", refreshTokenResponseSchema);
 const userSuccessSchema = successSchema("UserSuccess", userResponseSchema);
 const avatarUploadSuccessSchema = successSchema("AvatarUploadSuccess", avatarUploadResponseSchema);
-const logoutSuccessSchema = successSchema("AdminLogoutSuccess", logoutResponseSchema);
+const logoutSuccessSchema = successSchema("LogoutSuccess", logoutResponseSchema);
 const errorSchema = createErrorResponseSchema("ErrorResponse");
 
 export function createUserRouter(dependencies: {
@@ -58,6 +59,29 @@ export function createUserRouter(dependencies: {
 
   router.openapi(
     createRoute({
+      method: "post",
+      path: "/api/v1/user/logout",
+      summary: "Hub 用户注销",
+      description: "撤销当前 Hub 用户提交的 Refresh JWT；已签发的短期 Access JWT 仍在到期前有效。",
+      tags: ["身份认证"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(refreshTokenRequestSchema, "待撤销的刷新令牌") },
+      responses: {
+        200: jsonResponse("注销成功", logoutSuccessSchema),
+        401: jsonResponse("未认证或刷新令牌无效", errorSchema),
+        403: jsonResponse("身份类型无权访问", errorSchema),
+      },
+    }),
+    async (c) => {
+      await dependencies.service.logoutHubUser(
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
+        c.req.valid("json"),
+      );
+      return c.json(successBody({ revoked: true as const }), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
       method: "get",
       path: "/.well-known/jwks.json",
       summary: "获取 JWT 公钥集",
@@ -65,6 +89,30 @@ export function createUserRouter(dependencies: {
       responses: { 200: jsonResponse("JSON Web Key Set", jwksResponseSchema) },
     }),
     async (c) => c.json(await dependencies.jwks.jwks(), 200),
+  );
+  router.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/user/me",
+      summary: "更新当前 Hub 用户昵称",
+      description: "只允许当前 Hub User 更新自己的 username。",
+      tags: ["Hub 用户"],
+      security: [{ BearerAuth: [] }],
+      request: { body: jsonBody(updateCurrentHubUserRequestSchema, "新昵称") },
+      responses: {
+        200: jsonResponse("昵称更新成功", userSuccessSchema),
+        400: jsonResponse("昵称格式不合法", errorSchema),
+        401: jsonResponse("未认证", errorSchema),
+        403: jsonResponse("身份类型无权访问或用户已禁用", errorSchema),
+      },
+    }),
+    async (c) => {
+      const data = await dependencies.service.updateCurrentHubUser(
+        actorFromRequest(c.req.raw, ActorType.HubUser).id,
+        c.req.valid("json"),
+      );
+      return c.json(successBody(presentUser(data)), 200);
+    },
   );
   router.openapi(
     createRoute({
