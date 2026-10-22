@@ -92,7 +92,7 @@ interface OrganizationBoundary {
 saveInteractive(context, requestId, inputWithLease)
 restoreInteractive(context, requestId, versionId, inputWithLease)
 
-submitVersion(context, requestId, submission, idempotencyKey, boundary?)
+submitVersion(context, requestId, submission, boundary?)
 ```
 
 三者在完成各自前置校验后调用同一个私有 `appendVersionInTransaction`，统一完成：
@@ -107,7 +107,7 @@ submitVersion(context, requestId, submission, idempotencyKey, boundary?)
 区别仅在前置条件：
 
 - `saveInteractive` / `restoreInteractive`：验证在线编辑 Lease，再比较 expected Current；
-- `submitVersion`：不读取 Lease，验证 Idempotency-Key，再比较 expected Current；
+- `submitVersion`：不读取 Lease，直接比较 expected Current；
 - 两类入口都必须锁定 Delivery Request，并且都不得跳过 expected Current。
 
 旧的 `actor.type = agent` 和 `source_agent_analysis_id` 不进入新 API。User CLI 使用真实 Hub User Actor；
@@ -164,39 +164,34 @@ const adminCliVersionSubmissionSchema = expectedCurrentSchema.extend({
 });
 ```
 
-`Idempotency-Key` 使用请求 Header，两个 CLI 都必须提供 UUID。它不放入 body，也不进入 Task Graph
-Payload。服务端幂等范围至少包含 Actor、Delivery Request 和 Idempotency-Key；同一键同一请求返回首次
-Version，同一键不同请求返回 409。
+离线提交不维护额外幂等表，也不要求 `Idempotency-Key`。`expected_current_version_id` 是唯一并发门槛：
+提交成功后 Current 已变化，因此相同请求重试返回 409。若客户端因丢失响应而无法确认结果，应重新读取
+context，并比较 Current 的完整 Payload 或 `content_hash`，而不是盲目再次创建 Version。
 
-## 5. User Agent API
+## 5. User API 与 CLI 白名单
 
-Hub 内部前缀为 `/api/v1/agent`，Gateway 公网路径增加 `/hub`。所有 Delivery Request 及其子资源都
-显式包含 `{organizationId}`。
+User CLI 不使用独立 Agent API，也不产生第三种业务身份。它持有的 CLI Access JWT 仍表示 Hub User，
+调用与 Web 相同的 `/api/v1` User API。Gateway 根据 HTTP 方法和路径维护 CLI 白名单；Hub Service
+继续执行相同的 Membership、领域权限和乐观并发校验。Delivery Request 子资源通过必填或可选的
+`organization_id` Query 提供显式 Organization boundary，防止客户端仅凭资源 UUID 跨组织定位。
 
-| 方法           | 路径                                                                                                        | Service                              |
-| -------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| GET            | `/organizations`                                                                                            | `OrganizationService.list`           |
-| GET            | `/organizations/{organizationId}`                                                                           | `OrganizationService.get`            |
-| GET / POST     | `/organizations/{organizationId}/task-groups`                                                               | `DeliveryRequestService`             |
-| PATCH / DELETE | `/organizations/{organizationId}/task-groups/{taskGroupId}`                                                 | `DeliveryRequestService`             |
-| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                                         | `DeliveryRequestService`             |
-| GET / PATCH    | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}`                                     | `DeliveryRequestService`             |
-| PUT            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/task-group`                          | `DeliveryRequestService.move`        |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/context`                             | `DeliveryRequestContextQuery.get`    |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/versions`                            | `WorkflowService.listVersions`       |
-| POST           | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/version-submissions`                 | `WorkflowService.submitVersion`      |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/versions/{versionId}`                | `WorkflowService.getVersion`         |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/version-diff`                        | `WorkflowService.diff`               |
-| GET / POST     | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/changes`                             | `WorkflowService`                    |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/changes/{changeId}`                  | `WorkflowService.getChange`          |
-| POST           | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/changes/{changeId}/commands`         | `WorkflowService.command`            |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/task-graph`                          | `TaskGraphService.getGraph`          |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/task-execution`                      | `TaskExecutionService.get`           |
-| GET            | `/organizations/{organizationId}/delivery-requests/{deliveryRequestId}/task-graph/nodes/{nodeRef}/comments` | `TaskDiscussionService.listComments` |
-| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                                           | `DeveloperProfileService`            |
+| 方法           | 路径                                                                                    | Service                           |
+| -------------- | --------------------------------------------------------------------------------------- | --------------------------------- |
+| GET            | `/organizations`、`/organizations/{organizationId}`                                     | `OrganizationService`             |
+| GET / POST     | `/organizations/{organizationId}/task-groups`                                           | `DeliveryRequestService`          |
+| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                        | `DeliveryRequestService`          |
+| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                     | `DeliveryRequestService`          |
+| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                            | `DeliveryRequestService`          |
+| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                    | `DeliveryRequestService`          |
+| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                 | `DeliveryRequestService.move`     |
+| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                    | `DeliveryRequestContextQuery.get` |
+| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`        | `WorkflowService.submitVersion`   |
+| GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源 | `WorkflowService`                 |
+| GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`  | 对应读取 Service                  |
+| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                       | `DeveloperProfileService`         |
 
-Agent Router 不注册 Organization 写入、Lease、Task Execution 写入、评论写入、Developer Profile 治理、Admin
-确认或直接发布接口。Gateway 同时禁止 CLI Access JWT 访问普通 Web 和 Admin 路径。
+Gateway 白名单不包含 Organization 写入、Lease、Task Execution 写入、评论写入、Developer Profile 治理、
+Admin API 或直接发布接口。普通浏览器 Access JWT 不受 CLI 白名单约束，仍按 User API 自身权限运行。
 
 ## 6. Admin CLI API
 
@@ -275,15 +270,12 @@ CLI 提交事务顺序固定为：
 
 ```text
 锁定 Delivery Request
-→ 查询 Idempotency-Key
-→ 已有同内容结果则返回原 Version
-→ 已有不同内容结果则返回 409
 → 比较 current_version_id 与 expected_current_version_id
 → 不一致则返回 409，且不写任何业务数据
 → 解析 source 并校验 Payload
 → 创建不可变 Version
 → 更新 Current
-→ 写 Idempotency 记录与 Audit
+→ 写 Audit
 → 提交
 ```
 
@@ -291,22 +283,21 @@ CLI 提交事务顺序固定为：
 `409 current_version_conflict`。服务端不得创建 Version、移动 Current、自动合并或把旧 Payload 当作
 v2 的后继。CLI 收到冲突后必须重新读取 context；仅替换 expected ID 后重试旧 Payload违反客户端契约。
 
-Idempotency 重试命中已经成功的同一提交时，即使 Current 已经继续前进，也返回最初的 Version，不得把
-Current 回退。Idempotency 记录必须与 Version 和 Current 更新处于同一事务。
+服务端不为离线提交保存额外去重记录。丢失成功响应时，CLI 重新读取 context：Current 与本地结果一致
+即可视为成功；不一致则交给 Agent 重新分析或显式解决冲突。
 
 ## 10. 错误与 OpenAPI
 
-| HTTP | 稳定错误语义                                                      |
-| ---- | ----------------------------------------------------------------- |
-| 400  | DTO、UUID、Task Graph Schema 或领域输入不合法                     |
-| 401  | 未认证或 Agent API 缺少完整 CLI Context                           |
-| 403  | Token 类型或 Actor 类型不能访问该命名空间                         |
-| 404  | Organization Membership、资源归属或资源本身不可见                 |
-| 409  | expected Current、lock_version、Change、Lease 或 Idempotency 冲突 |
+| HTTP | 稳定错误语义                                         |
+| ---- | ---------------------------------------------------- |
+| 400  | DTO、UUID、Task Graph Schema 或领域输入不合法        |
+| 401  | 未认证                                               |
+| 403  | CLI 路径不在 Gateway 白名单，或 Actor 无权执行该操作 |
+| 404  | Organization Membership、资源归属或资源本身不可见    |
+| 409  | expected Current、lock_version、Change 或 Lease 冲突 |
 
-Hub 继续生成完整 OpenAPI；同时从同一 Router/Schema 定义生成 Agent API 子集，供 CLI 契约测试使用。不要维护
-手写的第二套 JSON/YAML。每个 CLI operation 必须有唯一 `operationId`，CLI 只依赖稳定错误码和字段，不
-解析错误文案。
+Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接校验这份协议，不维护 Agent API
+副本。每个 CLI operation 必须有唯一 `operationId`，CLI 只依赖稳定错误码和字段，不解析错误文案。
 
 ## 11. 测试要求
 

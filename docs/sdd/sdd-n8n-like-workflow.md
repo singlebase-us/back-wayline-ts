@@ -322,7 +322,7 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 ## 10. 本地 Agent 协作
 
 Agent 宿主在客户本地拥有 Conversation、模型执行和代码库上下文。Wayline 不保存 Analysis、Model
-Run 或思考过程。Hub Agent API 代表当前 Hub User 提供 Organization 只读，以及 Task Group、Delivery
+Run 或思考过程。Hub User API 通过 CLI 白名单提供 Organization 只读，以及 Task Group、Delivery
 Request、工作区、Version、Change 和执行态只读能力，并接收最终 `task-graph-version/v1`。
 
 CLI 使用当前 Hub User 明确授权的受限凭证。Agent 不是独立身份，也不是 Organization Member；
@@ -330,8 +330,9 @@ Hub 将写入归因到发起操作的 Hub User，并记录 `agent_cli` 渠道和
 分支，也不取得 Edit Lease；写入共享工作区时使用 `expected_current_version_id` 做乐观并发校验，
 过期结果返回 409。
 
-提交幂等性由 CLI Session 和 `Idempotency-Key` 共同保证，不再依赖 Analysis ID。目标字段和迁移
-顺序见 [Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
+离线提交不依赖 Analysis ID，也不维护 `Idempotency-Key` 或额外去重表；它仅通过
+`expected_current_version_id` 保证不会覆盖已经前进的 Current。重试消歧规则见
+[Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)。
 
 ## 11. 迁移
 
@@ -372,7 +373,7 @@ Hub User 与 Developer Profile 的映射：如果升级库中已有旧评论，�
 - 发布非法 DAG 不产生部分更新；
 - 发布旧于 Current 的 Candidate 后，Current 仍然保留；
 - 恢复历史记录会创建新 Version；
-- Agent 使用相同 CLI Session 和 Idempotency-Key 重试时不会重复创建 Version。
+- Agent 在提交响应丢失后重读 context，并通过 Current Payload/hash 判断首次提交是否成功。
 - Agent 基于过期 Current 生成的结果不能推进 `current_version_id`。
 
 ## 13. 实现与接口
@@ -398,7 +399,7 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 | POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
 
 浏览器等在线编辑入口的 Hub User 和 Admin 保存、恢复都需要 `lease_token` 与
-`expected_current_version_id`。所有 CLI Version 提交入口只接受身份上下文、`Idempotency-Key` 和
+`expected_current_version_id`。所有 CLI Version 提交入口只接受身份上下文和
 `expected_current_version_id`，不接受 `lease_token`。Admin CLI 必须使用独立的离线提交应用用例，不能
 把现有在线保存接口的 `lease_token` 简单改成可选。当前代码仍保留基于
 `source_agent_analysis_id` 的旧内部接口，但产品不得使用。发起审批需要
@@ -406,15 +407,15 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一
 Candidate 返回原 Change，不重复发布。
 
-上表描述浏览器 User 与 Admin API。浏览器 User 可以通过 Lease 保存和恢复 Version，但
-`replace_candidate` 命令仍不对 User 开放。独立 Agent API 可以代表 Hub User 使用
-`expected_current_version_id` 无 Lease 提交新 Version，并对开放 Change 执行 User 一侧的
-`replace_candidate`；它仍不能获取 Lease、使用特殊恢复接口或伪造 Admin 确认。
+上表描述浏览器 User 与 Admin API。浏览器 User 可以通过 Lease 保存和恢复 Version；User API 也允许
+`replace_candidate`。CLI 通过 Gateway 白名单复用 User API，使用 `expected_current_version_id` 无 Lease
+提交新 Version，并可对开放 Change 执行 User 一侧的 `replace_candidate`；CLI 白名单不包含 Lease、
+特殊恢复接口或 Admin 确认。
 
 Hub User 和管理员分别通过 `PATCH /api/v1/delivery-requests/{id}/content` 与
-`PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述；User Agent 通过
-`PATCH /api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}` 执行同一用例。
-请求都携带 `expected_lock_version`。Agent 入口还验证可信 CLI Session、实时 Membership、显式
+`PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述；User CLI 复用前一个
+User API，并携带 `organization_id` Query。请求都携带 `expected_lock_version`。CLI 请求还经过 Gateway
+method/path 白名单，并由 Hub 验证实时 Membership、显式
 Organization 边界与 Delivery Request 归属。该操作不需要 Edit Lease，不创建 Version，不改变
 Current、Published 或正在审批的 Candidate，也不会清除任何确认。发布或恢复任务图时始终保留
 Delivery Request 当时最新的标题和描述。
@@ -433,14 +434,13 @@ User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execut
 
 新建请求的初始版本只包含空图，两个指针同时指向它；它表示尚未规划的初始状态。此后所有 Change Candidate 必须通过完整 DAG 校验。
 
-## 14. Agent CLI 接入与旧内部接口
+## 14. CLI 接入与旧内部接口
 
-目标 Agent API 通过 Gateway 公开在 `/hub/api/v1/agent`，使用 User Worker 的浏览器设备授权和受限
-CLI Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID，并限制该凭证
-只能访问 Agent API 与当前 CLI Session 接口；Hub
-继续检查实时 Organization Membership。Agent API 对 Organization 只读，并提供当前 Hub User 有权
-执行的 Task Group、Delivery Request、Version 和 User 一侧审批能力；节点评论属于执行态，Agent
-只能读取。Agent API 不提供 Organization 写入、Edit Lease、Task Execution/评论写入、Membership
+User CLI 通过 Gateway 复用 `/hub/api/v1` User API，使用 User Worker 的浏览器设备授权和受限
+CLI Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID，并通过 HTTP
+method/path 白名单限制该凭证；Hub 继续检查实时 Organization Membership。CLI 对 Organization 只读，并提供当前 Hub User 有权
+执行的 Task Group、Delivery Request、Version 和 User 一侧审批能力；节点评论属于执行态，CLI
+只能读取。CLI 白名单不提供 Organization 写入、Edit Lease、Task Execution/评论写入、Membership
 管理、Admin 确认或绕过双确认的直接发布。
 
 当前代码中的 `/internal/v1/delivery-requests/{id}`、`X-Internal-API-Key`、`HUB_AGENT_API_KEY`、固定
@@ -457,9 +457,9 @@ Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容
 ## 15. 验证
 
 - 领域测试覆盖稳定 hash、严格快照字段、缺失引用、重复引用、环、自环、单 Summary、末端汇聚及 Diff。
-- 当前 HTTP 测试覆盖 User/Admin 身份、旧内部 Agent 密钥、Agent 无租约契约、严格输入、旧路径下线和
-  OpenAPI；新 Agent API 落地时必须新增 CLI Session、显式 Organization/Membership 隔离、Organization
-  只读、幂等 Version 提交、User 审批、评论写入拒绝、双确认发布和路由隔离测试。
+- 当前 HTTP 测试覆盖 User/Admin 身份、旧内部 Agent 密钥、CLI 无租约契约、严格输入、旧路径下线和
+  OpenAPI；Gateway 测试覆盖 CLI User API 白名单，Hub 测试覆盖显式 Organization/Membership 隔离、
+  Organization 只读、CAS Version 提交、User 审批、评论写入拒绝、双确认发布和路由隔离。
 - 新增 Admin CLI API 时必须覆盖无 Lease 提交、v1 读取后 Current 已推进到 v2 的 409，以及冲突时
   不创建 Version、不移动 Current；CLI/Skill 契约测试还必须保证冲突后重新读取，而不是只替换
   expected ID 后盲目重试旧 Payload。

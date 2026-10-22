@@ -59,10 +59,10 @@
 
 Delivery Request 标题和需求描述独立更新，不进入图 Version。Web User 使用
 `PATCH /api/v1/delivery-requests/{id}/content`，Admin 使用
-`PATCH /api/v1/admin/delivery-requests/{id}/content`，User Agent 使用显式组织范围的
-`PATCH /api/v1/agent/organizations/{organizationId}/delivery-requests/{deliveryRequestId}`。
-三个入口复用同一内容更新用例并提交 `expected_lock_version`；Agent 入口还必须携带可信 CLI Session
-上下文，且路径 Organization、Delivery Request 归属和当前 Membership 必须一致。
+`PATCH /api/v1/admin/delivery-requests/{id}/content`，User CLI 复用 Web User API，并通过
+`organization_id` Query 提供显式组织范围。两个 API 复用同一内容更新用例并提交
+`expected_lock_version`；CLI 请求还受 Gateway method/path 白名单约束，且 Organization、Delivery
+Request 归属和当前 Membership 必须一致。
 
 节点 ref 满足 `^n_[A-Z0-9]{6,61}$`，边 ref 满足 `^e_[A-Z0-9]{6,61}$`。ref 跨所有 Version 稳定且不得复用；同一 ref 的节点类型不得改变。
 

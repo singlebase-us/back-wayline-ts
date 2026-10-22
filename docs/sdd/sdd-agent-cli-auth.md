@@ -4,7 +4,7 @@
 >
 > 版本：0.2
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-23
 >
 > Task Graph 协议：[Task Graph 协议契约](../contracts/task-graph/README.md)
 >
@@ -14,8 +14,8 @@
 
 > 实现状态：User Worker 的 Device Authorization、CLI Session、opaque Refresh Token 轮换，
 > Gateway 的 CLI JWT claim 校验和可信 Header 注入，以及独立 CLI 仓库中的 User/Admin 认证骨架、
-> `~/.wayline` 凭证存储与主动刷新已经落地。Hub Agent API、浏览器激活页、Organization/业务命令
-> 与 Skill 仍待实现。
+> `~/.wayline` 凭证存储与主动刷新、Hub User API 的 CLI 白名单、Organization boundary、context、
+> 无 Lease Version 提交及 User CLI 业务命令已经落地。浏览器正式激活页仍待实现。
 
 ## 1. 设计结论
 
@@ -24,7 +24,7 @@
 Agent 建模为 Organization Member。
 
 CLI 是代表当前 Hub User 行动的 OAuth public client。它通过浏览器设备授权取得受限凭证，再经
-Gateway 调用 Hub 的 Agent API：
+Gateway 调用白名单内的 Hub User API：
 
 ```text
 Hub User
@@ -181,8 +181,8 @@ CLI Access JWT 使用现有 RS256/JWKS 信任链，建议有效期 10 分钟，�
 ```
 
 `actor_type` 仍然只有 `user` 和 `admin`；不得增加 `agent`。只有 `azp` 与 `sid` 都存在且合法时才
-识别为 CLI Access JWT。Gateway 将 CLI JWT 限制在 Agent API 和当前 CLI Session API；普通 Web
-Access JWT 不得访问 Agent API。
+识别为 CLI Access JWT。Gateway 将 CLI JWT 限制在白名单内的 Hub User API 和当前 CLI Session
+API；普通 Web Access JWT 继续按既有规则调用同一套 User API。
 
 ### 4.2 Refresh Token
 
@@ -232,10 +232,10 @@ CLI Session 并删除本地凭证。Web 端后续提供 CLI Session 列表和单
 
 ### 4.4 User/Admin 二进制边界
 
-- `wayline-cli` 面向客户 Hub User，只提供 Device Flow 和后续 Agent API 命令；
+- `wayline-cli` 面向客户 Hub User，提供 Device Flow 和白名单内的 User API 命令；
 - `wayline-cli-admin` 面向 Wayline 内部 Admin User，使用邮箱密码登录和 Admin Refresh Token；
 - 两个二进制具有独立命令树和凭证文件，普通用户构建产物不得链接 Admin 路由或文案；
-- `wayline-cli-admin` 不使用 CLI Session，也不能调用只接受 `azp=wayline-cli` 的 Agent API；
+- `wayline-cli-admin` 不使用 CLI Session，并调用独立的 Admin API；
 - 两个二进制必须通过不同发布渠道交付，客户安装包不得包含 Admin 二进制。
 
 ## 5. User Worker 数据模型
@@ -281,33 +281,33 @@ X-Auth-Session-ID: <sid>
 ```
 
 Gateway 在处理每个公网请求时必须先删除调用者提供的这些头，再根据已验证 Claims 重建。CLI
-Access JWT 只能访问 `/hub/api/v1/agent` 和当前 CLI Session 接口；普通浏览器 Access JWT 不能访问
-Agent API。第一版不提供细粒度 Scope：所有通过 Agent API 暴露给 CLI 的操作都视为可用能力。
+Access JWT 只能访问按 HTTP 方法和路径列出的 Hub User API 白名单，以及当前 CLI Session 接口。
+普通浏览器 Access JWT 继续使用同一套 Hub User API，不受 CLI 白名单限制。第一版不提供 Scope。
 
 CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，只能用于兼容性提示和审计展示，
 不能参与授权。
 
-## 7. Hub Agent API 授权
+## 7. Hub User API 的 CLI 授权
 
-Agent API 通过 Gateway 的 `/hub` 路由公开，Hub 内部前缀为 `/api/v1/agent`。它不接受
-`X-Internal-API-Key`。CLI 可以调用该命名空间中所有已公开操作，包括 Organization、Task Group、
-Delivery Request、Version、Change 和执行态只读。具体工具与路由以
-`wayline-cli/docs/sdd-cli-tools.md` 为准。
+CLI 通过 Gateway 的 `/hub` 路由调用 Hub 已有 `/api/v1` User API，不建立 `/api/v1/agent`
+命名空间，也不接受 `X-Internal-API-Key`。CLI 与 Web 使用相同 Actor、Service、DTO 和领域权限；
+差异仅是 Gateway 对 CLI JWT 应用更小的 method/path 白名单。具体工具与路由以 CLI 项目的
+`docs/sdd-cli-tools.md` 为准。
 
 每次请求依次验证：
 
 1. Gateway 注入的 Actor 是 Hub User；
-2. 经过 Gateway 验证的 Token 包含 `azp=wayline-cli` 和格式合法的 CLI Session ID；Hub 不跨服务查询 Session，撤销窗口由 10 分钟 Access JWT TTL 限制；
-3. Hub User 是路径中目标 Organization 的有效 Member；Organization 列表只返回当前用户的有效
+2. 对 CLI Token，Gateway 已验证 `azp=wayline-cli`、CLI Session ID，并确认 method/path 在白名单；
+3. Hub User 是显式 `organization_id` 或路径中目标 Organization 的有效 Member；Organization 列表只返回当前用户的有效
    Membership；
 4. Organization 可用，路径中的 Delivery Request、Task Group、Version、Change、Comment 等资源
    确实属于该 Organization；
 5. 写入操作满足领域并发与 Graph 协议规则。
 
-Agent API 代表当前 Hub User，但 Organization 资源固定只读。Owner/Collaborator 可以按既有领域规则
+CLI 代表当前 Hub User，但 Organization 资源在 CLI 白名单中固定只读。Owner/Collaborator 可以按既有领域规则
 管理任务分组和需求、无 Lease 提交 Version、发起审批、批准或要求修改，以及撤回自己发起的审批。
 User 批准只构成 User 一侧确认；Admin 必须独立批准同一个 Candidate，服务端才自动发布。节点评论
-属于执行态，Agent 只能读取。Agent API 不允许：
+属于执行态，CLI 只能读取。CLI 白名单不允许：
 
 - 创建、重命名、变更状态、归档或删除 Organization；
 - 获取、续租或释放 Admin Edit Lease；
@@ -318,35 +318,26 @@ User 批准只构成 User 一侧确认；Admin 必须独立批准同一个 Candi
 非成员和跨 Organization 资源统一返回 404，避免资源枚举。缺少或无效凭证返回 401；凭证类型
 不允许访问目标命名空间时由 Gateway 返回 403。
 
-## 8. Version 提交、幂等与审计
+## 8. Version 提交、并发与审计
 
 Agent 在本地生成新的工作区 Version，不取得 Edit Lease。提交请求必须包含：
 
-- `Idempotency-Key`：CLI 根据 Session、Organization、Delivery Request、expected Current 和规范化
-  Payload hash 为同一次逻辑提交稳定生成；
 - `expected_current_version_id`；
 - `task-graph-version/v1` Payload。
 
-Hub 不再要求 `source_agent_analysis_id`。持久化应将现有来源字段替换为：
-
-- `source_client_session_id`；
-- `source_client_request_id`；
-- `created_via = agent_cli`。
-
-`(source_client_session_id, source_client_request_id)` 唯一。相同键与相同内容重试返回首次创建的
-Version，且不得把 Current 回退；相同键携带不同内容返回 409。Current 已变化也返回 409，由本地
-Agent 重新读取并决定是否重新生成。
+Hub 不要求 `source_agent_analysis_id`、`Idempotency-Key`，也不为离线提交增加来源或去重表。
+事务锁定 Delivery Request，并在创建 Version 前比较 expected Current。Current 已变化时返回 409，
+由本地 Agent 重新读取并决定是否重新生成。若成功响应丢失，CLI 重新读取 context，并比较 Current
+的 Payload 或 `content_hash`；一致即可视为成功。
 
 Version 和 Audit 的 Actor 始终是发起操作的 Hub User：
 
 ```text
 created_by_type = user
 created_by_id   = <Hub User ID>
-created_via     = agent_cli
-client_session  = <CLI Session ID>
 ```
 
-Agent 不是第三种身份，也不是 Organization Member。审计可以记录 CLI/Skill 版本作为非可信元数据，
+Agent 不是第三种身份，也不是 Organization Member。审计可以记录请求 ID，CLI/Skill 版本可作为非可信元数据，
 但不得记录 Token、代码内容或 Agent 的思考过程。
 
 ## 9. 撤销和异常场景
@@ -371,11 +362,11 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 - User/Admin Access Token 在生命周期 `1/3` 前复用，达到阈值后业务请求与刷新并行；
 - Gateway 拒绝非 RS256、错误 issuer/audience、Refresh Token 和不完整的 CLI claims；
 - Gateway 删除外部伪造的所有可信身份与 Session Header；
-- CLI Access JWT 不能访问普通 Web API，普通 Web Access JWT 不能访问 Agent API；
-- Agent API 每次检查 Membership，跨 Organization 引用返回 404；
-- Agent API 不暴露 Lease、Task Execution 写入、直接发布或成员管理能力；
-- Agent API 可以发起和执行 User 一侧审批命令，但不能伪造 Admin 确认；
-- 相同 Idempotency-Key + 相同内容返回原 Version；不同内容返回 409；
+- CLI Access JWT 只能访问 Gateway 白名单中的 User API；浏览器可继续访问同一 User API；
+- User API 每次检查 Membership，显式 Organization boundary 不匹配时返回 404；
+- CLI 白名单不暴露 Lease、Task Execution 写入、直接发布或成员管理能力；
+- CLI 可以发起和执行 User 一侧审批命令，但不能伪造 Admin 确认；
+- 成功提交后的相同请求因 expected Current 过期而返回 409，客户端通过重读 context 消歧；
 - 过期 `expected_current_version_id` 不能推进 Current；
 - 日志、错误、OpenAPI 示例和测试快照不包含任何原始 Token。
 
@@ -385,10 +376,9 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 2. **已完成：**Gateway 扩展 JWT Claims、可信授权上下文和 CLI/Web 路由隔离；
 3. **已完成：**CLI 实现双二进制、`~/.wayline` 私有文件存储、登录、缓存刷新和注销；
 4. **待实现：**User Web 增加最小设备授权激活页；
-5. **待实现：**Hub 按独立 OpenAPI 增加 `/api/v1/agent` 路由、显式 Organization 资源定位与
-   CLI Context/Membership 校验；
-6. **待实现：**用 CLI Session + Idempotency-Key 替换 `source_agent_analysis_id`；
-7. **待实现：**CLI 增加显式 Organization 参数和 Agent 业务命令；
+5. **已完成：**Gateway 为 CLI JWT 增加 User API method/path 白名单，Hub 对子资源校验显式 Organization boundary；
+6. **已完成：**Hub 增加 context 与无 Lease、expected Current 提交用例，不增加幂等表；
+7. **已完成：**CLI 使用显式 Organization 参数调用 User API；
 8. **待实现：**Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；
 9. 新链路完成回归后，下线旧 `/internal/v1/...` 与 `HUB_AGENT_API_KEY`。
 
@@ -454,13 +444,13 @@ sequenceDiagram
     end
 
     rect rgb(244, 252, 244)
-        Note over CLI,Hub: 使用 CLI Access JWT 调用 Agent API
+        Note over CLI,Hub: 使用 CLI Access JWT 调用白名单内的 User API
         CLI->>Gateway: Authorization: Bearer CLI Access JWT
         Gateway->>Gateway: 校验 RS256、iss、aud、exp、jti、iat<br/>以及 actor_type、azp、sid
         Gateway->>Gateway: 删除外部 X-Auth-*<br/>重建 X-User-ID 与可信 CLI Header
-        Gateway->>Hub: Agent API 请求 + 可信身份/授权上下文
-        Hub->>Hub: 校验 CLI 上下文、实时 Organization Membership 与资源归属
-        Hub-->>Gateway: Agent API 结果
+        Gateway->>Hub: User API 请求 + 可信身份/授权上下文
+        Hub->>Hub: 校验实时 Organization Membership、boundary 与资源归属
+        Hub-->>Gateway: User API 结果
         Gateway-->>CLI: 返回结果
     end
 
@@ -492,12 +482,12 @@ sequenceDiagram
     end
 ```
 
-## 13. 后续实现前必须冻结的契约
+## 13. 已冻结的 CLI 契约
 
-以下内容目前不应由 CLI 或 Skill 各自猜测，需要在 Hub Agent API 开发前形成同一份版本化契约：
+以下内容由 Hub、CLI 与 Skill 共用，不应由任一侧自行猜测：
 
-1. **Hub Agent API OpenAPI：**Organization、Task Group、Delivery Request、Current Version、
-   Change、执行态只读、`Idempotency-Key`、409 冲突、分页和稳定错误码；
+1. **Hub User API OpenAPI：**Organization、Task Group、Delivery Request、Current Version、
+   Change、执行态只读、409 冲突、分页和稳定错误码；
 2. **Organization 解析：**Organization 不进入 Token，也不使用项目偏好或用户默认值。所有 Delivery
    Request 及子资源命令和路由显式携带 Organization ID，并由 Hub 实时检查 Membership 与归属；
 3. **CLI 输出边界：**不提供全局 `--json`。`help`、`version` 和 `auth` 生命周期命令面向人类并
@@ -509,4 +499,4 @@ sequenceDiagram
    需要提供稳定的 Candidate、Version 和 Diff 读取能力，未来 Hub 页面在同一业务对象上做可视化，
    不新建 Analysis 存储。
 
-上述契约可以形成独立的 Agent API 文档；在路由和 DTO 尚未确认前，不创建猜测性的占位接口。
+上述契约直接来自 Hub User Router/DTO 生成的唯一 OpenAPI，不维护独立 Agent API 文档或占位接口。
