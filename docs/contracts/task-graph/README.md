@@ -4,12 +4,23 @@
 >
 > Hub Worker、前端、Skill 和 CLI 只要读取、生成、校验或传输任务图，就必须遵循这里的版本化契约，不得维护私有的平行结构。
 
+本目录是协议发布源。以下仓库内的同名 Schema 是发布副本，必须与这里逐字节一致：
+
+- `front-wayline-user/docs/contracts/task-graph/`
+- `front-wayline-admin/docs/contracts/task-graph/`
+- `skill-wayline` 中需要读取 Graph 的 Skill references
+- `skill-wayline-admin` 中需要读取 Graph 的 Skill references
+
+Schema 中的 `title`、`description` 和 `examples` 统一使用英文，避免协议文件因消费者语言不同而分叉。修改发布源后依次运行 `pnpm protocol:manifest`、`pnpm protocol:sync`，再在 Wayline 工作区运行 `pnpm protocol:check:workspace`。
+
 ## 权威文件
 
 - [`graph-document.v3.schema.json`](./graph-document.v3.schema.json)：`graph-document/v3`，用于读取已经发布的任务图文档；包含稳定结构字段和读取时合并的 metadata。
 - [`task-graph-version.v1.schema.json`](./task-graph-version.v1.schema.json)：`task-graph-version/v1`，用于保存、传输、Diff 和审批的不可变任务图版本快照。
 
 JSON Schema 负责可机器校验的结构、类型、枚举和资源上限。Hub 中的 Zod Schema、OpenAPI、数据库读写和领域校验必须与这里保持一致；如果实现与本目录冲突，应先修正实现或发布新的协议版本，不能让调用方猜测差异。
+
+[`protocol-manifest.json`](./protocol-manifest.json) 固定两个文件的 SHA-256。每个消费仓库都必须在测试中校验本地副本；不能仅比较解析后的 JSON，因为空白、字段顺序和换行也属于逐字节一致性要求。
 
 ## 消费规则
 

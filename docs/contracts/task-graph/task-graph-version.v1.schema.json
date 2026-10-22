@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:wayline:protocol:task-graph-version:v1",
   "title": "Wayline Task Graph Version v1",
-  "description": "任务图的不可变版本快照。它是 Hub、Skill 与 CLI 生成、传输、保存、Diff 和审批任务图时必须共同遵守的权威协议。",
+  "description": "Immutable Wayline Task Graph version snapshot used to generate, transfer, persist, diff, and review task graph changes across Hub, frontend, Skills, and CLIs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "graph"],
@@ -135,8 +135,8 @@
             "ref": "n_LOGIN01",
             "type": "task",
             "attributes": {
-              "title": "实现登录接口",
-              "description": "校验邮箱和密码",
+              "title": "Implement the login API",
+              "description": "Validate the email address and password.",
               "estimated_minutes": 480,
               "estimate_source": "manual"
             }
@@ -145,7 +145,7 @@
             "ref": "n_SUMMARY1",
             "type": "summary",
             "attributes": {
-              "title": "登录能力交付"
+              "title": "Deliver the login capability"
             }
           }
         ],
