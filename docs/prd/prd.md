@@ -1,12 +1,15 @@
 # Wayline 工作台产品需求文档
 
-> 文档状态：讨论稿 0.3
+> 文档状态：讨论稿 0.4
 >
-> 更新时间：2026-10-19
+> 更新时间：2026-10-22
 >
 > 说明：带有“待拍板”的内容尚未成为开发承诺；其余内容用于描述当前已形成的产品共识。
 
-第一版 MVP 是后端基础能力里程碑，只要求核心基础设施 API 和核心数据库模型可用，不要求完整客户业务流程或任何前端页面。资源写权限按领域划分：Delivery Request 只能由 Hub User 创建和追加，正式任务图由内部写入口维护。
+第一版 MVP 仍以后端基础能力为主；Agent 第一版明确采用客户本地 Skill + CLI，不运行服务端模型，
+不保存 Conversation、Analysis 或 Model Run。完整 Hub 页面不属于 MVP，但 CLI Device Flow 要端到端
+可用，必须提供一个最小浏览器激活页作为例外。资源写权限按领域划分：Delivery Request 只能由
+Hub User 创建和追加，正式任务图由 Admin 工作流或受限 Agent API 维护。
 
 ## 1. 产品背景
 
@@ -16,7 +19,7 @@ Wayline 面向已经能够借助 AI/Coding Agent 自主开发产品、但缺少�
 
 1. 客户能够看到需求的拆分、预计工时、负责人和实时进度；
 2. 交付团队能够认领、推进和同步任务，减少人工汇报成本；
-3. Wayline 能够记录客户在订阅周期内的服务消耗，并为后续引入 AI 辅助需求拆解和工时估算保留扩展空间。
+3. Wayline 能够记录客户在订阅周期内的服务消耗，并让客户使用本地 Agent 辅助需求拆解和工时估算。
 
 本产品不是客户项目的代码托管平台，也不是通用项目管理工具。MVP 首先服务 Wayline 自身的订阅制技术交付。
 
@@ -38,7 +41,9 @@ Wayline 面向已经能够借助 AI/Coding Agent 自主开发产品、但缺少�
 
 Hub 是客户和交付团队共同使用的协作空间，承载组织、成员、任务图、进度、评论、开发者资料和后续的服务工时记录。
 
-第一版不开发 Hub 页面。Hub User 可以通过 API 管理 Organization，并在任务阶段创建和修订 Delivery Request；正式任务图对 Hub User 只读。
+第一版不开发完整 Hub 页面。Hub User 可以通过 API 管理 Organization，并在任务阶段创建和修订
+Delivery Request；正式任务图对 Hub User 只读。为完成 CLI 设备授权，User Web 必须提供最小激活页，
+展示客户端、设备、当前用户和授权范围，并要求用户明确允许或拒绝；该页面不等同于完整 Hub 工作台。
 
 ### 2.3 管理后台
 
@@ -106,9 +111,9 @@ MVP 组织角色：
 
 已知的权限差异：Collaborator 不得删除组织、移除成员或重命名组织。
 
-Owner 和 Collaborator 都可以创建所在 Organization 的 Delivery Request，并持续追加或调整需求描述；他们不能直接创建、删除或修改正式任务图中的 Task Node、Dependency Edge、负责人、状态和工时。客户需要变更交付计划时，只能通过需求修订、评论等沟通渠道与开发者协商，由内部写入口实施变更。
+Owner 和 Collaborator 都可以创建所在 Organization 的 Delivery Request，并持续追加或调整需求描述；他们不能直接创建、删除或修改正式任务图中的 Task Node、Dependency Edge、负责人、状态、评论和工时。客户需要变更交付计划时，只能通过需求修订或线下沟通与开发者协商，由内部写入口实施变更。
 
-> 待拍板：除上述规则外，Owner 与 Collaborator 的完整权限矩阵仍未定义，尤其是成员加入、需求提交、评论和服务用量查看。
+> 待拍板：除上述规则外，Owner 与 Collaborator 的完整权限矩阵仍未定义，尤其是成员加入、需求提交和服务用量查看。
 
 ### 4.3 成员加入
 
@@ -173,7 +178,13 @@ Delivery Request 状态如下：
 | `developing`       | 正式交付计划已确认并进入开发     |
 | `completed`        | 需求对应的交付工作已经完成       |
 
-状态转换由 Delivery Request 领域服务控制。第一版尚未接入 Agent，Admin User 可以通过后台入口手动设置全部七种状态，以便完整推进交付流程。`analysis_failed` 支持重新发起分析；`needs_revision` 等待 Hub User 提交新修订。`completed` 由 Admin User 手动确认，不根据普通 Task Node 的完成情况自动进入，也不要求所有普通节点已经完成。异步 Agent 状态变更的审计主体、完成后的重开规则、附件、期望完成时间、实际总工时和订阅周期归属仍待确认。
+状态转换由 Delivery Request 领域服务控制。当前 Admin User 可以通过后台入口手动设置全部七种状态。
+本地 Agent 思考和代码库分析不由 Wayline 调度，不能把 CLI 是否在线或模型是否正在运行当作服务端事实，
+因此不会仅因本地分析开始、失败或暂停就自动写入 `agent_analyzing` 或 `analysis_failed`。目标 Agent API
+在成功提交候选 Version 后可以推进到 `confirming`；是否保留前三个分析态作为人工展示状态，需要在
+Agent API 落地时一并收敛。`needs_revision` 等待 Hub User 提交新修订；`completed` 由 Admin User 手动
+确认，不根据普通 Task Node 的完成情况自动进入，也不要求所有普通节点已经完成。完成后的重开规则、
+附件、期望完成时间、实际总工时和订阅周期归属仍待确认。
 
 ### 5.3 Task Node 属性
 
@@ -210,7 +221,8 @@ Summary Node 不参与实际执行，不应拥有状态、优先级、负责人�
 - 删除整个 Delivery Request 时，删除或归档其完整任务图；
 - 所有未被其他普通节点依赖的末端节点最终指向 Summary Node。
 
-Hub User 对正式任务图只读，不能直接执行上述结构变更。Hub User 可以通过新增 Delivery Request 修订、评论或线下沟通提出变更意图，但最终修改必须由内部写入口完成并留下操作记录。
+Hub User 对正式任务图和执行态只读，不能直接执行上述结构变更或发表评论。Hub User 可以通过新增
+Delivery Request 修订或线下沟通提出变更意图，但最终修改必须由内部写入口完成并留下操作记录。
 
 DAG 完整性属于业务层契约。任务图应用服务必须在同一事务内校验无环、唯一 Summary Node、末端节点汇聚和软删除一致性，再持久化图结构。数据库只负责外键、同一 Delivery Request 内连边、禁止自环、重复边和局部唯一性等结构约束，不使用递归触发器实现 DAG 业务规则。
 
@@ -220,11 +232,16 @@ DAG 完整性属于业务层契约。任务图应用服务必须在同一事务�
 
 ### 5.5 评论
 
-具有目标 Organization Membership 的 Hub User 可以在 Task Node 下发表评论，并借此与开发者沟通任务细节或调整意图。评论至少记录 ID、Task Node、作者 Hub User、正文、创建时间和更新时间，删除使用软删除。
+评论属于 Task Execution，不属于客户协作写入。Hub User 和代表它的 Agent 只能读取评论，不能创建、
+编辑或删除。Admin User 可以在 Task Node 下代表一个有效的 Developer Profile 创建执行评论；评论至少
+记录 ID、Task Node、Developer Profile 作者、正文、创建时间和更新时间，删除使用软删除。实际执行写入
+的 Admin User 只作为审计 Actor 记录，不是评论作者。
 
-评论按 Task Node 的创建时间正序展示，第一版使用扁平时间线，不设计回复树。评论不是 DAG 结构的一部分，也不会直接修改 Delivery Request 修订、状态或正式任务图。
+评论按创建时间正序展示，第一版使用扁平时间线，不设计回复树。评论不是 DAG 结构的一部分，也不会
+直接修改 Delivery Request、Change 或正式任务图。`request_changes.feedback` 是审批状态命令的原因，
+不建模为评论。
 
-> 待拍板：Developer/Admin 是否也可以评论；评论是否允许编辑、删除、@成员和添加附件。
+> 待拍板：Admin 评论是否允许编辑、删除、@成员和添加附件。
 
 ### 5.6 任务分组
 
@@ -232,14 +249,18 @@ DAG 完整性属于业务层契约。任务图应用服务必须在同一事务�
 
 默认分组通过 `is_default` 标识，名称存储为 `NULL`；前端根据 `is_default` 和当前语言显示“默认分组”等本地化文案。默认分组不能重命名或删除。Owner 和 Collaborator 都可以创建、重命名和删除普通分组，也可以在分组之间移动 Delivery Request。删除普通分组时，系统必须在同一事务中把其中所有 Delivery Request 移入该 Organization 的默认分组，再软删除该分组。
 
-## 6. 后续 AI 分析（不属于第一版 MVP）
+## 6. 本地 Agent 辅助规划
 
-AI 能力解决“把客户需求拆成可执行任务，并给出可解释的工时估算”这一问题。
+Agent 能力解决“结合需求和实际代码库，把交付目标拆成可执行任务，并给出可解释的工时估算”这一
+问题。第一版只提供 Skill + CLI 接入；Codex、Claude 或其他 Agent 宿主在客户本地拥有对话和代码库
+工具，Wayline 不调用模型，也不接收代码库、完整对话、思考过程或中间 Analysis。
 
 输入：
 
 - 用户填写的需求文本；
-- 用户上传的需求文档；
+- 用户在本地提供的需求文档；
+- 客户本地代码库及 Agent 通过代码工具提取的相关证据（如果存在）；
+- Hub Agent API 返回的 Organization、Delivery Request、Current Version 和协议上下文；
 - 可参与交付的 Developer Profile 及其技术能力。
 
 输出：
@@ -247,20 +268,32 @@ AI 能力解决“把客户需求拆成可执行任务，并给出可解释的�
 - 一张候选任务图；
 - 每个普通 Task Node 的复杂度和预计工时；
 - 估算依据、假设和不确定项；
+- 与估算有关的代码位置或摘要，但不上传无关源码；
 - 可选的负责人建议。
+
+用户可见结果分为两层：Agent 的解释、追问和中间推理留在本地 Agent 对话中；Wayline 只保存最终
+候选 Version、结构化估算和必要的提交元数据。业务 CLI 必须能够稳定读取和展示 Candidate、Version
+Diff 与冲突信息，未来 Hub 页面再提供可视化审核；不能为了“查看分析”重新引入服务端 Conversation
+或 Analysis 存储。
 
 建议流程：
 
-1. Hub User 创建或修订 Delivery Request，状态进入 `pending_analysis`；
-2. Agent 开始异步处理，状态进入 `agent_analyzing`；
-3. Agent 出错时进入 `analysis_failed`；需求信息不足时进入 `needs_revision`，等待客户新增修订；
-4. Agent 生成候选任务图后进入 `confirming`，由开发者审核和调整；
-5. 确认后的任务图成为正式交付计划，状态进入 `developing`；
-6. Admin User 根据交付结果手动将 Delivery Request 标记为 `completed`；普通节点是否全部完成不构成前置条件。
+1. Hub User 创建或修订 Delivery Request；
+2. 用户在本地 Agent 对话中发起一个或多个分析任务；分析非阻塞，用户可以继续对话或并发处理其他需求；
+3. Agent 通过 CLI 读取有权限的 Organization 和 Delivery Request 上下文，并在本地按需分析代码库；
+4. 信息不足时 Agent 在本地向用户追问；Wayline 不保存这段对话或失败的中间分析；
+5. Agent 按 Task Graph 协议一次性提交新 Version，并携带读取时的
+   `expected_current_version_id`；过期结果返回 409，不能覆盖较新的工作区；
+6. 用户指示 Agent 将指定 Version 发起为候选审批；Version 提交本身不自动创建或批准 Change；
+7. Agent 可以代表当前 Hub User 批准、要求修改或撤回本人发起的审批；Admin 仍需独立批准
+   同一个 Candidate；
+8. 双方批准后任务图自动发布为正式交付计划，状态进入 `developing`；
+9. Admin User 根据交付结果手动将 Delivery Request 标记为 `completed`；普通节点是否全部完成不构成前置条件。
 
-AI 结果是建议，不直接形成不可撤销的服务承诺。
-
-AI/Agent 能力不属于第一版 MVP。后续实现时，AI 结果默认作为候选方案，不直接写入正式任务图；具体审核机制在进入该阶段前再确认。
+Agent 生成的 Task Graph 只能先提交为新 Version，再由独立 Change 审批；不能直接发布，也不形成
+不可撤销的服务承诺。Agent 不是
+Organization Member 或第三种身份；所有 API 调用代表批准 CLI Session 的 Hub User，Hub 每次请求
+重新校验 Membership，写入同时记录用户和 `agent_cli` 渠道。
 
 ## 7. 工时与订阅
 
@@ -287,7 +320,8 @@ AI/Agent 能力不属于第一版 MVP。后续实现时，AI 结果默认作为�
 
 MCP 使用与 Web 端相同的身份、组织权限和审计规则，不绕过应用服务直接写数据库。
 
-MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是组织级 Service Account。
+MCP 不属于第一版。若后续实现，默认复用当前 Hub User 委托、Organization Membership、Agent API
+和审计边界，不引入组织级 Service Account；如确需无人值守身份，应另行完成威胁建模和产品决策。
 
 ## 9. 目标用户流程（不作为第一版 MVP 验收标准）
 
@@ -298,9 +332,10 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 3. 系统创建默认任务分组；
 4. Hub User 创建 Delivery Request，并可按 Agent 或开发者反馈持续追加修订；
 5. Agent 分析需求，开发者确认任务图、预计工时并发布交付计划；
-6. 客户持续查看任务进度并参与评论。
+6. 客户持续只读查看任务进度和执行评论。
 
-交付过程中，客户可以通过评论或线下渠道与开发者沟通调整要求。客户不能直接修改正式任务图，由 Admin User 根据沟通结果实施变更。
+交付过程中，客户可以通过需求修订或线下渠道与开发者沟通调整要求。客户不能直接修改正式任务图或
+写入执行评论，由 Admin User 根据沟通结果实施变更。
 
 ### 9.2 交付团队推进任务
 
@@ -317,7 +352,7 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 
 ### 10.1 第一版 MVP：后端基础能力
 
-- 保持 Gateway、User、Hub、AI 四个 Worker 的部署和路由边界可运行；
+- 保持 Gateway、User、Hub Worker 的部署和路由边界可运行；AI Worker 只保留源码与构建兼容，产品流程不依赖；
 - 保持 Hub User 注册/登录、Admin User 登录和 JWT/JWKS 能力可用；
 - 为核心 Hub 领域提供版本化数据库 migration、领域模型、Repository、应用服务和基础 API；
 - Admin User 可以通过写 API 创建和修改由后台治理的核心 Hub 资源；
@@ -326,30 +361,41 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - 对任务图实施唯一 Summary Node、禁止环和引用完整性等领域约束；
 - 对外提供 OpenAPI 契约、稳定错误码和请求 ID；
 - 使用自动化测试覆盖核心模型、权限和 API 行为；
-- 不开发官网、Hub 或管理后台页面，也不要求完整客户交付流程上线。
+- 除 CLI Device Flow 的最小激活页外，不开发官网、完整 Hub 或管理后台页面，也不要求完整客户交付流程上线。
 
 > 待拍板：“核心数据库模型”和对应基础 API 的准确清单。
 
-### 10.2 后续阶段：客户协作流程
+### 10.2 Agent CLI 接入
+
+- User Worker Device Authorization、可撤销 CLI Session 和轮换式 opaque Refresh Token；
+- Gateway 校验 CLI JWT、清除伪造可信 Header，并限制 CLI 与普通 Web Token 的路由能力；
+- `wayline-cli` 提供 Hub User Device Flow，`wayline-cli-admin` 提供独立的内部管理员登录；
+- Hub Agent API 对 Organization 和执行态只读，并提供当前 Hub User 有权执行的 Task Group、Delivery
+  Request、Version 和 User 一侧审批能力；不提供 Organization 写入、Lease、Task Execution/评论写入、
+  成员管理、Admin 确认或直接发布；
+- User Web 提供最小设备授权激活页；
+- Skill 只调用 CLI，不直接处理 Token 或自定义 Task Graph 协议。
+
+### 10.3 后续阶段：客户协作流程
 
 - 完整的 Organization Membership 与成员治理；
 - 客户创建、追加和回溯 Delivery Request；
 - Admin User 发布和调整任务图；
-- 客户只读查看任务图并发表评论；
+- 客户只读查看任务图、执行态和评论；
 - 需求附件和客户可见的进度展示；
 - 实际工时记录和服务额度展示。
 
-### 10.3 后续阶段：AI 辅助规划
+### 10.4 本地 Agent 辅助规划
 
-- 需求文档上传与文本提取；
-- 异步任务拆解和工时估算；
+- 本地需求文档和代码库分析；
+- 非阻塞、可并发的任务拆解和工时估算；
 - 候选任务图审核、修改和发布；
 - 基于 Developer Profile 的负责人建议。
 
 服务端 AI Worker 已废弃，源码暂时保留但当前产品不使用。Agent 分析由客户本地的 Skill + CLI
 完成，Hub 只提供面向 Agent 的受限 API，并保存最终业务产物。
 
-### 10.4 后续阶段：交付自动化与商业闭环
+### 10.5 后续阶段：交付自动化与商业闭环
 
 - MCP 进度同步；
 - 实际工时记录与确认；
@@ -361,26 +407,38 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 
 - Gateway 是唯一公网后端入口，下游服务不直接暴露；
 - 所有组织资源访问必须校验调用者的 Organization Membership，不信任客户端传入的身份头；
+- Agent API 的 Delivery Request 及子资源路由必须显式携带 Organization ID，不提供跨组织列表或
+  省略 Organization 的全局 UUID 读取入口；
 - 用户、组织和任务等服务之间不共享数据库表，不建立跨服务外键；
 - 任务图变更必须在单次业务事务内完成 DAG 校验与持久化；数据库不通过递归函数或触发器承担 DAG 业务校验；
 - Delivery Request 当前快照与新增修订必须在同一事务中提交，既有修订不可被覆盖；
-- 后续引入 AI 分析时采用异步任务，支持超时、失败、重试和幂等；
-- 文档上传必须限制类型和大小，并考虑恶意文件、敏感信息与保留期限；
+- 本地 Agent 分析不能阻塞用户继续对话或启动其他分析任务；Wayline 只接收最终业务产物；
+- Agent 提交必须使用 `expected_current_version_id` 和 CLI Session 范围内的幂等键，不能覆盖较新版本；
+- CLI 的帮助、版本和认证生命周期命令面向人类输出文本；Organization、Delivery Request、Version、
+  Diff、Change 等 Agent 业务/API 工具命令固定输出版本化 JSON，不提供格式切换；
+- Wayline 不要求客户上传代码库；如未来增加服务端代码处理，必须先明确隔离、加密、保留期限、
+  删除证明、供应商访问和客户授权，不能沿用本地 Agent 的默认信任假设；
 - 关键治理操作、任务图发布和工时调整需要可追溯；
 - 所有客户可见时间应明确时区，数据库统一存储带时区时间；
 - API 需要稳定的错误码、请求 ID 和 OpenAPI 文档。
 
 ## 12. 当前实现基线
 
-截至 2026-10-19，代码仓库已经具备：
+截至 2026-10-22，代码仓库已经具备：
 
-- Gateway Worker：唯一入口、JWT 校验、可信身份头和到 User/Hub/AI 的路由；
-- User Worker：Hub User 注册/登录/个人信息、Admin User 登录、JWT/JWKS；
+- Gateway Worker：唯一入口、JWT 校验、可信身份头、CLI claim 验证，以及普通 Web/CLI Agent 路由隔离；
+- User Worker：Hub User 注册/登录/个人信息、Admin User 登录、JWT/JWKS、CLI Device Authorization、
+  可撤销 CLI Session 和 Refresh Token 原子轮换；
 - Hub Worker：Organization、Membership、Developer Profile 和 Audit Event 的领域实现，以及任务系统 SQL migration；
 - AI Worker：已废弃；源码和可运行边界暂时保留，当前产品不使用；
+- 独立 Wayline CLI 仓库：`wayline-cli` 与 `wayline-cli-admin` 的认证骨架、Dev/Prod 固定入口、
+  `~/.wayline` 私有凭证文件、Access Token 缓存与 `1/3` 生命周期主动刷新；
 - User 与 Hub 各自拥有数据库 Schema，不使用跨服务外键。
 
-任务系统 SQL migration 已覆盖任务分组、Delivery Request 当前快照与修订历史、状态、Task Node、Dependency Edge 和 Task Node 评论。任务领域代码、Repository、Service、API、AI 分析、工时、订阅和 MCP 尚未实现。
+CLI 完整登录仍缺少 User Web 激活页；Hub Agent API、CLI Organization/业务命令和 Skill 尚未实现。
+任务系统 SQL migration 已覆盖任务分组、Delivery Request 当前快照与修订历史、状态、Task Node、
+Dependency Edge 和 Task Node 评论。评论已迁移为 User/Agent 只读、Admin 代表 Developer Profile 写入；
+实际 Admin 操作者进入审计。工时、订阅和 MCP 尚未实现。
 
 ## 13. 第一版 MVP 验收标准
 
@@ -390,13 +448,17 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 - 数据库约束、领域模型与 API 契约保持一致；
 - 核心资源可以通过 API 创建、读取和按已确认规则修改；
 - Admin User 与 Hub User 的身份边界能够被正确执行；
+- CLI Access JWT 只能访问 Agent API 和当前 CLI Session API，普通 Web Access JWT 不能访问 Agent API；
+- Refresh Token 只以 HMAC 形式保存于服务端、每次刷新原子轮换，旧 Token 重放会撤销 Session；
 - Hub User 可以创建和修订自己所在 Organization 的 Delivery Request；Admin User 不能代替客户创建 Delivery Request；
 - 未授权调用方无法访问或修改不属于自己的 Organization 数据；
 - Hub User 无法通过 API 直接修改正式任务图；
 - 非法 DAG 变更必须被业务层拒绝，合法变更保持事务一致性；
 - OpenAPI、类型检查、Lint、测试和构建全部通过。
 
-第一版不以页面完成度、客户活跃度、进度更新频率、AI 估算准确率或支付闭环作为验收标准。
+除最小 CLI 激活页外，第一版不以页面完成度、客户活跃度、进度更新频率、Agent 估算准确率或支付
+闭环作为验收标准。Hub Agent API 上线时还必须验证显式 Organization 隔离、Membership、版本冲突、
+幂等提交、User 审批命令、双确认发布，以及 Lease、Task Execution 写入和伪造 Admin 确认不可达。
 
 ## 14. 待拍板事项索引
 
@@ -408,6 +470,7 @@ MCP 不属于第一版 MVP。后续实现时还需决定采用个人授权还是
 4. 组织完整权限矩阵、成员加入方式和 Owner 生命周期；
 5. Task Node 删除与任务图变更历史策略；
 6. 负责人是单人还是多人，以及是否允许为空；
-7. 评论编辑删除、Developer/Admin 评论、@成员和附件规则；
+7. Admin 评论编辑删除、@成员和附件规则；
 8. Google OAuth、邀请、MCP、支付分别属于哪个发布阶段；
-9. 后续 AI/Agent 能力的触发、审核和发布机制。
+9. `pending_analysis`、`agent_analyzing`、`analysis_failed` 在本地 Agent 模式下是保留人工状态、改名还是移除；
+10. 客户是否需要可选的代码证据脱敏/过滤规则，以及未来是否允许任何服务端代码库接入。

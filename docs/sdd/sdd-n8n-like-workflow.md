@@ -1,8 +1,8 @@
 # N8N-like Delivery Request 版本与审批工作流
 
-> 状态：Hub 工作流已实现；AI 模型执行与对话编排由独立 AI SDD 管理
+> 状态：Hub 工作流已实现；本地 Agent 的 Hub API 尚待实现
 >
-> 版本：1.4
+> 版本：1.5
 >
 > 最后更新：2026-10-22
 >
@@ -206,6 +206,20 @@ Version 创建后不更新。恢复历史版本时复制旧 Payload，创建新�
 
 普通 Task Identity 对应一条跨版本共享的执行态，保存状态、内部优先级、计划开始时间、负责人 UUID 数组和节点级 `lock_version`。Summary 不创建执行态。负责人只用于展示，以最多 20 个 UUID 的规范排序数组整体替换，不建立元素级外键。
 
+### 4.7 `hub.task_node_comments`
+
+节点评论属于 Task Execution。Hub User 和 Agent 只能分页读取，不能创建、编辑或删除；Admin 可以代表
+Developer Profile 创建。评论作者与认证操作者是两个概念：
+
+- `developer_profile_id` 是非空外键，保存评论所代表的 Developer Profile；
+- 发起写入的实际 Admin User 只记录在 Audit Event 的 `actor_type`、`actor_id` 和请求上下文中；
+- 创建请求必须显式提供 `developer_profile_id`，服务端拒绝不存在或已软删除的 Developer Profile；
+- 评论继续位于 Version 之外，不改变 Current、Candidate、Published 或 Change；
+- 评论创建与 `comment_count` 投影更新保持同一事务。
+
+第一版不提供评论编辑、删除、回复、附件或提及。`request_changes.feedback` 属于 Change 状态命令，
+不写入节点评论表。
+
 ## 5. 编辑与自动保存
 
 管理员交互编辑流程：
@@ -301,8 +315,8 @@ V7 不会悄悄改变 V5 的审批内容。需要改审 V7 时，显式更新 Ch
 ## 10. 本地 Agent 协作
 
 Agent 宿主在客户本地拥有 Conversation、模型执行和代码库上下文。Wayline 不保存 Analysis、Model
-Run 或思考过程，只向 CLI 提供 Organization、Delivery Request 和工作区上下文，并接收最终候选
-`task-graph-version/v1`。
+Run 或思考过程。Hub Agent API 代表当前 Hub User 提供 Organization 只读，以及 Task Group、Delivery
+Request、工作区、Version、Change 和执行态只读能力，并接收最终 `task-graph-version/v1`。
 
 CLI 使用当前 Hub User 明确授权的受限凭证。Agent 不是独立身份，也不是 Organization Member；
 Hub 将写入归因到发起操作的 Hub User，并记录 `agent_cli` 渠道和 CLI Session。Agent 不建立独立
@@ -325,8 +339,13 @@ Hub 将写入归因到发起操作的 Hub User，并记录 `agent_cli` 渠道和
 | `000005_audit_event`                     | Audit                      | `audit_events`                                                                                                              |
 | `000006_split_task_execution`            | Task Execution             | `task_node_identities`、`task_node_execution_states`；迁移评论并移除旧 Projection                                           |
 | `000007_backfill_current_task_execution` | Task Execution data repair | 为升级前已保存但尚未发布的 Current Version 节点补齐稳定身份和默认执行态                                                     |
+| `000008_task_comment_developer_profile`  | Task Discussion            | 将评论作者由 Hub User 改为 Developer Profile，并增加不可删除引用约束                                                        |
 
-`000006` 和 `000007` 负责把当前仓库的旧 Published Projection 数据转换到独立执行层。迁移链不再创建更早设计中的 `delivery_request_revisions`、`graph_mutations` 或 `task_graph_drafts`；使用这些已移除表结构的旧本地数据库仍需重建，不能沿用旧的 `schema_migrations_hub` 版本记录。
+`000006` 和 `000007` 负责把当前仓库的旧 Published Projection 数据转换到独立执行层。`000008` 不会猜测
+Hub User 与 Developer Profile 的映射：如果升级库中已有旧评论，迁移会中止，必须先由运维显式映射或清理
+这些记录。迁移链不再创建更早设计中的 `delivery_request_revisions`、`graph_mutations` 或
+`task_graph_drafts`；使用这些已移除表结构的旧本地数据库仍需重建，不能沿用旧的
+`schema_migrations_hub` 版本记录。
 
 初始 Version 在创建 Delivery Request 的业务事务中使用随机 UUID 建立，`current_version_id` 和 `published_version_id` 同时指向该 Version。两个外键采用延迟校验，以支持先插入 Delivery Request、再插入初始 Version。
 
@@ -377,11 +396,19 @@ Session、`Idempotency-Key` 与 `expected_current_version_id`，不接受 `lease
 必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一
 Candidate 返回原 Change，不重复发布。
 
-上表中，编辑租约、保存版本和恢复版本仅在 Admin 前缀注册，User 对应写接口不存在（404）。User 的审批命令不接受 `replace_candidate`；服务层也独立拒绝 User 获取/续租/释放租约、保存、恢复和更换候选，防止绕过 HTTP 权限。
+上表描述浏览器 User 与 Admin API。浏览器 User 对应的 Version 保存、恢复和
+`replace_candidate` 接口仍不存在。独立 Agent API 可以代表 Hub User 使用
+`expected_current_version_id` 无 Lease 提交新 Version，并对开放 Change 执行 User 一侧的
+`replace_candidate`；它仍不能获取 Lease、使用特殊恢复接口或伪造 Admin 确认。
 
 管理员通过 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述，请求携带 `expected_lock_version`。该操作不需要 Edit Lease，不创建 Version，不改变 Current、Published 或正在审批的 Candidate，也不会清除任何确认。发布或恢复任务图时始终保留 Delivery Request 当时最新的标题和描述。
 
-组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 确认或要求修改，以及撤回本人提交的审批；不可直接编辑内容。用户修改需求通过 Agent 间接完成，Agent 使用自身身份离线生成并乐观提交，不继承用户审批权限。管理员保留带租约的直接编辑权限。具体操作者记录在审计事件中。撤回仅限原始提交者。资源及版本必须属于当前请求，非成员和跨请求引用返回 404。
+组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 批准或要求修改，以及撤回本人提交
+的审批。`request_changes.feedback` 是审批状态命令的原因，不是评论。Agent 使用受限 CLI Session 代表
+当前 Hub User 执行同一组 User 审批能力，并可离线生成、乐观提交 Version；Version 提交与发起审批是
+两个独立事务。管理员保留带租约的直接编辑权限。具体 Hub User、CLI Session 和调用渠道记录在审计
+事件中。撤回仅限原始提交者。所有 Agent Delivery Request 路由显式携带 Organization ID；资源及
+版本必须属于该 Organization 和当前请求，非成员及跨组织/跨请求引用返回 404。
 
 正式图读取保持 `GET .../task-graph` 路径，返回纯结构 `graph-document/v3`。服务直接读取 `published_version_id` 对应的不可变 Version，并按稳定 ref 合并评论计数；不读取节点或边 Projection。
 
@@ -394,8 +421,10 @@ User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execut
 目标 Agent API 通过 Gateway 公开在 `/hub/api/v1/agent`，使用 User Worker 的浏览器设备授权和受限
 CLI Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID，并限制该凭证
 只能访问 Agent API 与当前 CLI Session 接口；Hub
-继续检查实时 Organization Membership。Agent API 只提供读取上下文和提交候选 Version，不提供
-Edit Lease、审批、发布、Membership 或 Task Execution 写入。
+继续检查实时 Organization Membership。Agent API 对 Organization 只读，并提供当前 Hub User 有权
+执行的 Task Group、Delivery Request、Version 和 User 一侧审批能力；节点评论属于执行态，Agent
+只能读取。Agent API 不提供 Organization 写入、Edit Lease、Task Execution/评论写入、Membership
+管理、Admin 确认或绕过双确认的直接发布。
 
 当前代码中的 `/internal/v1/delivery-requests/{id}`、`X-Internal-API-Key`、`HUB_AGENT_API_KEY`、固定
 Agent 身份和 `source_agent_analysis_id` 属于已废弃的 AI Worker 接入方案。它们在新 CLI 链路实现
@@ -411,6 +440,8 @@ Hub 历史迁移已重写，旧库需按第 11 节重建。新工作流不兼容
 ## 15. 验证
 
 - 领域测试覆盖稳定 hash、严格快照字段、缺失引用、重复引用、环、自环、单 Summary、末端汇聚及 Diff。
-- HTTP 测试覆盖 User/Admin 身份、Agent 密钥、Agent 无租约契约、严格输入、旧路径下线和 OpenAPI。
+- 当前 HTTP 测试覆盖 User/Admin 身份、旧内部 Agent 密钥、Agent 无租约契约、严格输入、旧路径下线和
+  OpenAPI；新 Agent API 落地时必须新增 CLI Session、显式 Organization/Membership 隔离、Organization
+  只读、幂等 Version 提交、User 审批、评论写入拒绝、双确认发布和路由隔离测试。
 - `apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 使用真实 PostgreSQL 验证管理员租约与保存并发、Agent 乐观提交、审批竞态、未发布节点执行态、节点级乐观锁、UUID 数组负责人、发布和恢复不改执行态、历史分页及失败事务回滚。
 - 数据库测试使用新的隔离测试库，通过 `HUB_TEST_DATABASE_URL=... pnpm exec vitest run --config vitest.postgres.config.ts apps/hub-worker/src/platform/database/workflow.postgres.test.ts` 运行；测试拒绝复用已有 Hub Schema。

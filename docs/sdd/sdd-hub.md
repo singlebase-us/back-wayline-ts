@@ -2,11 +2,11 @@
 
 > 状态：任务系统 MVP 已完成
 >
-> 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 的运行时代码已移除；[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 已实现。本文相关旧章节仅作为历史记录，不作为当前接口和数据库契约。
+> 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 的运行时代码已移除；[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 已实现。本文相关旧章节仅作为历史记录，不作为当前接口和数据库契约。2026-10-22 进一步确认节点评论属于执行态：Hub User/Agent 只读，Admin 代表 Developer Profile 写入；Developer Profile 是评论作者，实际 Admin User 只进入审计。
 >
-> 版本：0.22
+> 版本：0.23
 >
-> 最后更新：2026-10-20
+> 最后更新：2026-10-22
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 >
@@ -14,7 +14,9 @@
 >
 > 任务系统详细设计：[Task System 软件设计说明](./sdd-task-system.md)
 >
-> 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”和 H6 的数据库驱动任务系统 MVP 已完成。
+> Agent CLI 接入：[Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)
+>
+> 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”和 H6 的数据库驱动任务系统 MVP 已完成。本文历史章节中的服务端异步 Agent、Agent 独立身份、AI Analysis 和 Graph Mutation 描述均已被上述当前 SDD 取代，不得作为新实现依据。
 
 ## 1. 目标
 
@@ -27,14 +29,14 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - 创建 Organization 时，在同一事务中建立唯一 Owner Membership；
 - Organization Member 只读查询自己具有 Membership 的 Organization；
 - Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、搜索、查询、修改和软删除 Developer Profile；
-- Hub User 管理任务分组、创建和修订 Delivery Request、读取任务图并创建节点评论；
-- Admin User 管理 Delivery Request 状态，并通过可预览、幂等的 Graph Mutation 维护正式任务图；
+- Hub User 管理任务分组、创建和修订 Delivery Request，并只读任务图与节点评论；
+- Admin User 管理 Delivery Request 状态，并通过带编辑租约的共享工作区 Version 与双确认流程维护正式任务图；
 - 对所有写操作记录操作者、请求 ID、资源和变更摘要；
 - Hub 业务资源的删除统一使用软删除，禁止通过业务代码物理删除；
 - 提供稳定的错误码、OpenAPI、数据库 migration 和自动化测试；
 - 保持 Cloudflare Worker 与 Docker 两种运行时可用。
 
-实际工时、AI 分析、扩展评论和成员治理仍属于后续阶段。
+本地 Agent API、实际工时、扩展评论和成员治理仍属于后续阶段；服务端 AI 分析不再属于产品方向。
 
 ## 2. 范围与非目标
 
@@ -54,7 +56,7 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 当前任务系统 MVP 不提供：
 
 - AI/Agent 自动分析和自动状态流转；
-- 评论编辑、删除、回复树、附件、提及和 Admin 评论；
+- 评论编辑、删除、回复树、附件和提及；
 - 实际工时、订阅与额度；
 - 邀请、Collaborator 加入/移除、Owner 转让或退出；
 - MCP、通知、支付和任何前端页面。
@@ -375,14 +377,17 @@ GraphMutation
 TaskNodeComment
 ├── id: UUID
 ├── taskNodeId: UUID（Hub 内部外键）
-├── userId: UUID（作者 Hub User 的逻辑引用）
+├── developerProfileId: UUID（作者 Developer Profile 的 Hub 内部外键）
 ├── content: string（非空白）
 ├── isDeleted: boolean
 ├── createdAt: timestamptz
 └── updatedAt: timestamptz
 ```
 
-Task Node 评论使用扁平时间线，按 `(createdAt, id)` 正序稳定分页。第一版数据模型只表达 Hub User 作者和纯文本正文，不加入父评论、附件、提及或反应。评论不嵌入 Graph Document，也不直接改变 Delivery Request 修订、状态或 DAG。普通读取排除软删除评论；是否开放编辑、删除以及 Developer/Admin 评论能力仍待后续确认。
+Task Node 评论使用扁平时间线，按 `(createdAt, id)` 正序稳定分页。评论作者是 Developer Profile；
+发起创建的 Admin User 只记录在审计事件中。第一版只表达纯文本正文，不加入父评论、附件、提及或
+反应。评论不嵌入 Graph Document，也不直接改变 Delivery Request 修订、状态或 DAG。普通读取排除
+软删除评论；编辑和删除能力仍待后续确认。
 
 ## 6. API 契约
 
@@ -486,23 +491,24 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `GET` / `POST`   | `/api/v1/delivery-requests/{id}/revisions`                           | Member 列出或追加完整修订              |
 | `GET`            | `/api/v1/delivery-requests/{id}/revisions/{revisionNumber}`          | Member 读取指定历史修订                |
 | `GET`            | `/api/v1/delivery-requests/{id}/task-graph`                          | Member 读取任意需求状态下的当前 Graph  |
-| `GET` / `POST`   | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取或创建节点评论          |
+| `GET`            | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取节点评论                |
 
 Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外资源通过所属 Delivery Request 和服务端生成的 `nodeRef` 定位。
 
 ### 6.6 Admin User 任务系统 API
 
-| 方法    | 内部路径                                                                 | 说明                                                               |
-| ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `GET`   | `/api/v1/admin/delivery-requests`                                        | 后台分页列出全部 Delivery Request，支持按任务 ID、用户 ID 精确筛选 |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}`                                   | 后台读取当前快照                                                   |
-| `PATCH` | `/api/v1/admin/delivery-requests/{id}`                                   | 后台设置任意合法状态                                               |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 后台列出修订历史                                                   |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 后台读取指定历史修订                                               |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 后台读取当前 Graph Document                                        |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 校验并预览 Mutation，不写数据库                                    |
-| `POST`  | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 原子、幂等地提交正式 Mutation                                      |
-| `GET`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询已提交 Mutation 的首次执行结果                                 |
+| 方法           | 内部路径                                                                   | 说明                                                               |
+| -------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `GET`          | `/api/v1/admin/delivery-requests`                                          | 后台分页列出全部 Delivery Request，支持按任务 ID、用户 ID 精确筛选 |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}`                                     | 后台读取当前快照                                                   |
+| `PATCH`        | `/api/v1/admin/delivery-requests/{id}`                                     | 后台设置任意合法状态                                               |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/revisions`                           | 后台列出修订历史                                                   |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`          | 后台读取指定历史修订                                               |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/task-graph`                          | 后台读取当前 Graph Document                                        |
+| `GET` / `POST` | `/api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | 后台读取评论，或代表 Developer Profile 创建评论                    |
+| `POST`         | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`        | 校验并预览 Mutation，不写数据库                                    |
+| `POST`         | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`                | 原子、幂等地提交正式 Mutation                                      |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}`   | 查询已提交 Mutation 的首次执行结果                                 |
 
 Graph Mutation 的 URL `id` 必须等于请求体 `graph_id`。正式提交锁定 Delivery Request、比较 `base_revision`、构造并校验最终图，再在同一事务内写入节点、边、Mutation、审计和新 revision。预览执行相同的 Schema、引用、冲突和最终图校验，但不分配持久 `ref`，也不改变数据库。
 
@@ -547,24 +553,25 @@ Graph 错误在统一响应的 `code` 字段使用稳定字符串，例如 `GRAP
 
 ## 7. 权限矩阵
 
-| 操作                          | 匿名 | Hub User Owner   | Hub User Collaborator | Hub User（非成员） | Admin User   |
-| ----------------------------- | ---- | ---------------- | --------------------- | ------------------ | ------------ |
-| 创建 Organization             | 否   | 是               | 是                    | 是                 | 否           |
-| 列出 Organization             | 否   | 仅自己的成员组织 | 仅自己的成员组织      | 空列表             | 后台读取全部 |
-| 读取指定 Organization         | 否   | 只读             | 只读                  | 404                | 后台只读     |
-| 重命名/变更 Organization 状态 | 否   | 是               | 否                    | 404                | 否           |
-| 删除 Organization             | 否   | 否               | 否                    | 404                | 后台软删除   |
-| 管理 Membership               | 否   | 本阶段无 API     | 本阶段无 API          | 否                 | 本阶段无 API |
-| 管理普通任务分组              | 否   | 是               | 是                    | 404                | 否           |
-| 移动 Delivery Request 分组    | 否   | 是               | 是                    | 404                | 否           |
-| 创建/修订 Delivery Request    | 否   | 是               | 是                    | 404                | 否           |
-| 读取 Delivery Request 历史    | 否   | 是               | 是                    | 404                | 后台只读     |
-| 读取正式任务图                | 否   | 是               | 是                    | 404                | 是           |
-| 修改正式任务图                | 否   | 否               | 否                    | 404                | 是           |
-| 变更 Delivery Request 状态    | 否   | 否               | 否                    | 404                | 全部七种状态 |
-| 创建/读取 Task Node 评论      | 否   | 是               | 是                    | 404                | 后续确认     |
-| 读取 Developer Profile        | 否   | 对外只读         | 对外只读              | 对外只读           | 后台只读     |
-| 创建/修改 Developer Profile   | 否   | 否               | 否                    | 否                 | 是           |
+| 操作                          | 匿名 | Hub User Owner   | Hub User Collaborator | Hub User（非成员） | Admin User                   |
+| ----------------------------- | ---- | ---------------- | --------------------- | ------------------ | ---------------------------- |
+| 创建 Organization             | 否   | 是               | 是                    | 是                 | 否                           |
+| 列出 Organization             | 否   | 仅自己的成员组织 | 仅自己的成员组织      | 空列表             | 后台读取全部                 |
+| 读取指定 Organization         | 否   | 只读             | 只读                  | 404                | 后台只读                     |
+| 重命名/变更 Organization 状态 | 否   | 是               | 否                    | 404                | 否                           |
+| 删除 Organization             | 否   | 否               | 否                    | 404                | 后台软删除                   |
+| 管理 Membership               | 否   | 本阶段无 API     | 本阶段无 API          | 否                 | 本阶段无 API                 |
+| 管理普通任务分组              | 否   | 是               | 是                    | 404                | 否                           |
+| 移动 Delivery Request 分组    | 否   | 是               | 是                    | 404                | 否                           |
+| 创建/修订 Delivery Request    | 否   | 是               | 是                    | 404                | 否                           |
+| 读取 Delivery Request 历史    | 否   | 是               | 是                    | 404                | 后台只读                     |
+| 读取正式任务图                | 否   | 是               | 是                    | 404                | 是                           |
+| 修改正式任务图                | 否   | 否               | 否                    | 404                | 是                           |
+| 变更 Delivery Request 状态    | 否   | 否               | 否                    | 404                | 全部七种状态                 |
+| 创建 Task Node 评论           | 否   | 否               | 否                    | 404                | 是，须指定 Developer Profile |
+| 读取 Task Node 评论           | 否   | 是               | 是                    | 404                | 是                           |
+| 读取 Developer Profile        | 否   | 对外只读         | 对外只读              | 对外只读           | 后台只读                     |
+| 创建/修改 Developer Profile   | 否   | 否               | 否                    | 否                 | 是                           |
 
 Controller 只负责提取可信身份、校验 HTTP 输入和转换响应；Membership 授权必须由 Service 调用 Repository 完成，不能只依赖路由前缀或客户端参数。
 
@@ -670,7 +677,8 @@ apps/hub-worker/src/
 - 创建时当前快照与初始修订原子提交，后续修订不会覆盖历史；
 - 七种 Delivery Request 状态的合法转换、分析失败重试和待调整后的重新分析；
 - Task Graph domain 拒绝环路、缺失 Summary Node 和未汇聚节点，并在校验失败时回滚整次图变更。
-- 只有目标 Organization Member 可以创建和读取 Task Node 评论，评论不会触发图结构或需求状态变化。
+- 只有目标 Organization Member 可以读取 Task Node 评论；只有 Admin User 可以代表有效 Developer
+  Profile 创建评论，实际 Admin Actor 写入审计。评论不会触发图结构或需求状态变化。
 
 ### 10.2 Repository 与 Schema 测试
 
@@ -702,17 +710,18 @@ Adapter 契约和 migration 验证使用独立命令及专用测试库执行，�
 
 ## 11. 实施计划与审批门
 
-| 迭代 | 内容                                                                     | 完成条件                                  | 状态   |
-| ---- | ------------------------------------------------------------------------ | ----------------------------------------- | ------ |
-| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                 | 已完成 |
-| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过 | 已完成 |
-| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过 | 已完成 |
-| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过   | 已完成 |
-| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过    | 已完成 |
-| H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动          | 暂缓   |
-| H6   | 任务系统：分组、需求修订、状态、Graph Mutation、评论和 API               | 领域、事务、API、OpenAPI 和测试通过       | 已完成 |
-| H7   | 扩展客户协作流程                                                         | 评论编辑删除、Admin 评论和附件策略确认    | 暂缓   |
-| H8   | 工时、订阅额度、AI 分析与 MCP                                            | 各领域规则分别确认                        | 暂缓   |
+| 迭代 | 内容                                                                     | 完成条件                                   | 状态   |
+| ---- | ------------------------------------------------------------------------ | ------------------------------------------ | ------ |
+| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                  | 已完成 |
+| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过  | 已完成 |
+| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过  | 已完成 |
+| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过    | 已完成 |
+| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过     | 已完成 |
+| H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动           | 暂缓   |
+| H6   | 任务系统：分组、需求修订、状态、Graph Mutation、评论和 API               | 领域、事务、API、OpenAPI 和测试通过        | 已完成 |
+| H7   | 扩展客户协作流程                                                         | 评论编辑、删除和附件策略确认               | 暂缓   |
+| H8   | 工时、订阅额度与 MCP                                                     | 各领域规则分别确认                         | 暂缓   |
+| H9   | 本地 Agent API：显式组织上下文、任务/Version/User 审批、评论权限迁移     | Agent CLI SDD、OpenAPI、权限和并发测试通过 | 待实现 |
 
 H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设计偏差、验证结果和迭代记录，然后再进入下一迭代。任何会改变已审批资源范围、权限模型、公开 API 或数据库不变量的事项，都要先把提案写入本文并重新请求审批。
 
@@ -730,7 +739,10 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 - Cloudflare Worker、Docker、健康检查、OpenAPI 和 PostgreSQL 连接边界；
 - Service、Schema 与 HTTP 集成测试。
 
-任务系统已经新增 `000006_add-task-graph-model` SQL migration 和对应 Drizzle Schema、domain、PostgreSQL Repository、共享事务 Service、Hub/Admin Router 与 OpenAPI。当前实现覆盖任务分组 CRUD 和删除迁移、Delivery Request 当前快照与不可变修订历史、Admin 手动状态、Graph Document/Mutation 预览与幂等提交，以及 Hub User 节点评论创建和分页读取。实际工时、AI 分析和扩展评论能力仍未实现。
+任务系统已经新增 SQL migration 和对应 Drizzle Schema、domain、PostgreSQL Repository、共享事务
+Service、Hub/Admin Router 与 OpenAPI。Hub User 节点评论入口只读；Admin 可以显式指定有效的 Developer
+Profile 创建评论，实际 Admin User 记录在审计中。`000008_task_comment_developer_profile` 会在存在无法自动
+映射的旧 Hub User 评论时中止，避免错误归属。实际工时和扩展评论能力仍未实现。
 
 ## 13. 当前阶段验收标准
 

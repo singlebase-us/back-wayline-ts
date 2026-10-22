@@ -4,6 +4,8 @@
 >
 > Agent 接入与鉴权：[Agent CLI 接入与鉴权](../sdd/sdd-agent-cli-auth.md)
 >
+> CLI 工具设计：[Wayline Agent/Admin CLI 工具设计](../sdd/sdd-cli-tools.md)
+>
 > **协议前置：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Agent、Skill、CLI 与 Hub 之间所有 Task Graph 通信的权威基础。任何 Agent 接入都必须按 [Task Graph 协议契约](../contracts/task-graph/README.md) 读取和生成任务图，不得自定义平行格式。
 
 > **运行边界：**第一版只使用本地 Skill + CLI。`apps/ai-worker` 已废弃但暂时保留，当前不保存
@@ -34,10 +36,12 @@
 
 ### Agent
 
+- 只读查看当前 Hub User 所属 Organization，并维护有权操作的 Task Group 与 Delivery Request；
 - 根据对话生成候选 `task-graph-version/v1`；
 - 基于读取到的 Current 离线生成，通过 `expected_current_version_id` 向 Hub 一次性提交不可变 Version；
 - Current 已变化时放弃过期结果并基于最新版本重新生成；
-- 不代表 User 或 Admin 确认；
+- 按用户指令发起审批、代表当前 Hub User 批准或要求修改，以及撤回本人审批；
+- 不代表 Admin 确认，也不能绕过双确认直接发布；
 - 不建立独立分支。
 
 ### Admin
@@ -92,8 +96,13 @@ changes_requested
 ## 6. 本地 Agent 与 Hub 边界
 
 Agent 宿主保存自己的 Conversation 并在本地分析代码库。Wayline 不复制对话、思考过程或模型运行，
-只通过 Hub Agent API 提供组织任务上下文，并接收最终生成的候选 Version。
+通过 Hub Agent API 提供 Organization 和执行态只读，以及当前 Hub User 有权执行的任务分组、需求、
+Version 和 User 一侧审批能力。节点评论属于执行态，Agent 不能写入。
+
+代码库默认不上传 Wayline 服务端；CLI 只传输用户明确提交的最终 Task Graph、必要的业务字段和可选
+代码证据摘要。Agent 宿主的代码访问能力与隔离由客户本地工具控制。
 
 CLI 使用当前 Hub User 明确授权的受限凭证；Agent 不是独立身份，也不是 Organization Member。
 Hub 将 Version 和审计归因到该 Hub User，同时记录 `agent_cli` 调用渠道。Agent 不取得 Edit Lease，
-提交时继续使用 `expected_current_version_id` 做乐观并发校验。
+提交 Version 时继续使用 `expected_current_version_id` 做乐观并发校验。Version 提交与发起审批是两个
+独立动作；User 与 Admin 都批准精确 Candidate 后，Hub 才自动发布。
