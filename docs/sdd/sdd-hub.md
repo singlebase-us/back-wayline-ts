@@ -2,7 +2,10 @@
 
 > 状态：任务系统 MVP 已完成
 >
-> 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 的运行时代码已移除；[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 已实现。本文 §5、§6、§8 已按当前代码重写，不再描述旧接口；仅迭代记录中提到的旧方案作为历史保留。2026-10-22 进一步确认节点评论属于执行态：Hub User/Agent 只读，Admin 代表 Developer Profile 写入；Developer Profile 是评论作者，实际 Admin User 只进入审计。
+> 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 的运行时代码已移除；
+> 当前工作流（Version / Edit Lease / Change）已实现，完整设计见 [Task System 软件设计说明](./sdd-task-system.md)。
+> 本文 §5、§6、§8 已按当前代码重写，不再描述旧接口。2026-10-22 进一步确认节点评论属于执行态：
+> Hub User/Agent 只读，Admin 代表 Developer Profile 写入；Developer Profile 是评论作者，实际 Admin User 只进入审计。
 >
 > 版本：0.25
 >
@@ -361,7 +364,7 @@ Task Node 的 `title`、`description`、`estimated_minutes`、`estimate_source` 
 任务图写入不再存在 Graph Mutation 协议：编辑走「取得 Edit Lease → 保存 Version → 发起
 Change → 双确认 → Apply」，CLI 走无租约的 `version-submissions`。完整流程与幂等规则见
 [Graph JSON 契约](../features/graph-structure.md) 和
-[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md)。
+[Task System SDD](./sdd-task-system.md)。
 
 ### 5.8 Task Node Comment
 
@@ -517,7 +520,7 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 ### 6.5 Hub User 任务系统 API
 
 以下是当前实现的对外路由；已删除的 `revisions`、Graph Mutation 等历史接口见
-[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 与
+[Task System SDD §14 历史方案概述](./sdd-task-system.md#14-历史方案概述) 与
 [Task Graph 契约](../features/graph-structure.md)。
 
 | 方法                  | 内部路径                                                             | 说明                                         |
@@ -567,7 +570,7 @@ Admin 没有离线 `context` / `version-submissions` 入口，写入必须取得
 
 Agent 内部链路另有一组 `/internal/v1/delivery-requests/{id}/workspace` 与
 `.../versions`，使用 `X-Internal-API-Key` 而非 JWT，见
-[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md)。
+[Task System SDD §10 旧内部接口](./sdd-task-system.md#10-旧内部接口)。
 
 ### 6.7 软删除 API 约定
 
@@ -802,7 +805,7 @@ Adapter 契约和 migration 验证使用独立命令及专用测试库执行，�
 | H8   | 工时、订阅额度与 MCP                                                           | 各领域规则分别确认                         | 暂缓     |
 | H9   | 本地 Agent API：显式组织上下文、任务/Version/User 审批、评论权限迁移           | Agent CLI SDD、OpenAPI、权限和并发测试通过 | 待实现   |
 
-H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设计偏差、验证结果和迭代记录，然后再进入下一迭代。任何会改变已审批资源范围、权限模型、公开 API 或数据库不变量的事项，都要先把提案写入本文并重新请求审批。
+H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设计偏差和验证结果，然后再进入下一迭代。任何会改变已审批资源范围、权限模型、公开 API 或数据库不变量的事项，都要先把提案写入本文并重新请求审批。迭代过程由 git 历史承载，本文不再内嵌迭代记录。
 
 ## 12. 当前实现基线
 
@@ -852,204 +855,9 @@ H4 完成时必须满足：
 - 所有写操作与审计记录保持事务一致；
 - OpenAPI、错误码和实际 HTTP 行为一致；
 - `pnpm check` 通过，并记录 migration 集成验证结果；
-- 本文的实施状态和迭代记录与代码一致；
+- 本文的实施状态与代码一致；
 - H4 已交付的业务 API 不包含任务图、任务分组或评论入口；后续新增 migration 不改变现有 API 行为。
 
 ## 14. 任务系统已确认决策与剩余条件
 
-任务系统已确认决策、领域模型、Graph Mutation 一致性协议、数据库职责和剩余演进条件已经迁移至 [Task System SDD](./sdd-task-system.md)。Hub SDD 只保留跨领域、身份、部署、统一事务和审计层面的约束。
-
-## 15. 迭代记录
-
-### 2026-10-19 / H0 草案
-
-- 根据 PRD 和现有代码基线建立 Hub Worker 总体开发计划；
-- 将当前实施范围收敛为 Organization、Owner Membership、Developer Profile 和 Audit Event；
-- 初稿曾将 Organization 写操作错误分配给 Admin User；该设计已在 H0 修订中纠正；
-- 明确不开发任务图系统，默认任务分组随任务图阶段一并暂缓；
-- 文档进入待审批状态，尚未修改业务代码或数据库 migration。
-
-### 2026-10-19 / H0 修订
-
-- 更正 Organization 治理主体：由 Hub User 创建，创建者成为 Owner；
-- 明确 Member 可查询，只有 Owner 可重命名、暂停、恢复和归档；
-- 移除 Admin Organization 写 API 设计，Admin 不参与客户组织的创建和治理；
-- 将所有 Hub 业务删除统一为 `deleted_at` 软删除，并明确归档不等于删除；
-- 文档版本更新为 0.2，继续等待审批，仍未开始实现。
-
-### 2026-10-19 / H0 第二次修订
-
-- 为 Organization 增加独立的 Admin 只读 Router，后台可查询全部未软删除组织；
-- 为 Developer Profile 同时定义 Hub User 对外只读 Router 和 Admin 后台维护 Router；
-- 明确对外与后台 Router、鉴权和 OpenAPI 独立，但共享 Service、Repository 和领域规则；
-- 共享 Service 根据可信 Actor Context 执行 Membership 范围或后台全量范围，客户端不能自行指定 scope；
-- 文档版本更新为 0.3，继续等待审批，仍未开始实现。
-
-### 2026-10-19 / H0 第三次修订
-
-- Admin Organization API 增加软删除能力；
-- 明确 Admin 可以列出、查看和软删除组织，但不能创建、重命名或变更组织业务状态；
-- 软删除只标记 Organization，保留 Membership 历史，并使所有普通查询立即不可见；
-- 文档版本更新为 0.4，继续等待审批，仍未开始实现。
-
-### 2026-10-19 / H0-H3 实施
-
-- 用户批准 SDD 后先提交文档，再开始实现；
-- 按仓库统一约定将软删除持久化字段由草案中的 `deleted_at` 校正为 `is_deleted`，产品语义不变；
-- 完成 Organization Membership、Developer Profile、Audit Event migration、PostgreSQL 事务能力和 port mock 测试；
-- 完成 Organization 和 Developer Profile 的双 Router、共享 Service、权限、分页、状态转换与事务审计；
-- 路由层强制校验预期 Actor Type，防止 Admin 与 Hub User 互相替代；
-- 新增 Service、Schema 和 HTTP 集成测试，未实现任何任务图相关内容。
-
-### 2026-10-19 / H4 验证
-
-- Hub OpenAPI JSON/YAML 已由 controller 重新生成；
-- 6 个测试文件共 15 项测试通过，Hub Worker Cloudflare/Docker TypeScript 检查通过；
-- migration 在隔离 PostgreSQL 中完成空库 up/down，以及从带既有 Organization 的 `000001` 状态升级和 Owner 回填验证；
-- 在一次性 PostgreSQL 数据库中通过 Service、事务与真实 Repository 验证创建、查询、更新、审计和幂等软删除，测试库随后已清理；
-- 从当前工作区完整构建 Docker 镜像，并在隔离的 Docker 网络与 PostgreSQL 容器中完成 20 项真实 HTTP 断言；数据库确认 Organization 已软删除、Membership 保留且只写入一条删除审计，临时资源随后已清理；
-- 全仓格式、Lint、TypeScript、43 项测试、OpenAPI 一致性、四个 Worker 构建与 Docker 镜像构建全部通过。
-
-### 2026-10-19 / 数据契约归位
-
-- 将 Organization 与 Membership 的 Drizzle table 合并到 `domain/organization.ts`；
-- 将 Developer Profile 与 Audit Event 的 Drizzle table 分别合并到对应 domain 文件；
-- domain 导出 Entity 类型和 table 数据契约，infra 只保留 PostgreSQL Repository adapter；
-- 文档版本更新为 0.6，并同步全局 DDD 分层约定。
-
-### 2026-10-19 / 错误契约归位
-
-- Organization 与 Developer Profile Service 使用的业务错误统一归入各自的 `domain/error.ts`；
-- Health Service 使用的 `HealthUnavailableError` 移入 `health/domain/error.ts`；
-- 删除复数命名的 `errors.ts`，Service 不再从其他 domain 文件获取错误类型；
-- 文档版本更新为 0.7，并同步全局 DDD 分层约定。
-
-### 2026-10-19 / 模块错误细分
-
-- `shared/domain/error.ts` 只保留 Hub 错误基类，以及可信 Actor Header 冲突等跨模块边界错误；
-- Organization 使用独立的 `OrganizationError`，区分身份类型无权操作、Owner 权限不足、资源不存在和状态冲突；
-- Developer Profile 使用独立的 `DeveloperProfileError`，区分 Admin 权限不足、资源不存在和输入错误；
-- 对外 HTTP 状态、`420001`—`420005` 错误码及 message 保持不变；
-- 文档版本更新为 0.8。
-
-### 2026-10-19 / HTTP 契约单一来源
-
-- Organization、Developer Profile、分页和 Health 的请求 DTO 改为从 Zod Schema 推导；
-- snake_case HTTP 字段通过请求 Schema transform 转换为 Service 使用的 camelCase，不再由 Router 手工搬运；
-- 对外与后台 Router 继续独立，共享 app contract、Service 和 Presenter；
-- Organization 与 Developer Profile Presenter 使用响应 Schema 的输出类型约束，数据库内部字段仍不会进入响应；
-- OpenAPI JSON/YAML 保持不变，任务图系统仍未开始开发；
-- 全仓 `pnpm check` 通过，包括 16 个测试文件共 48 项测试、OpenAPI 一致性、四个 Worker 构建和 Docker 构建；
-- 文档版本更新为 0.9。
-
-### 2026-10-19 / 游标分页 module 深化
-
-- 共享分页 module 统一承担 limit 校验、cursor 编解码、over-fetch、截断和 next cursor 生成；
-- Organization 与 Developer Profile 只提供数据加载和 cursor 字段映射，不再各自复制分页算法；
-- Developer Profile Router 直接传递已验证的 query，不再进行相同字段的浅层搬运；
-- OpenAPI 与对外分页行为保持不变，并新增分页 interface 回归测试；
-- 文档版本更新为 0.10，任务图系统仍未开始开发。
-
-### 2026-10-19 / 共享 HTTP contract module
-
-- 成功/错误 Schema、JSON body/response 描述和运行时成功/分页 envelope 移入共享 platform module；
-- Hub 的资源 Schema、Actor 提取、业务错误以及对外/后台 Router 继续由 Hub Worker 独立拥有；
-- 清除 Organization、Developer Profile 与 Health Router 中重复的传输机制实现；
-- Zod 统一升级到 4.6.7，解决跨 package Schema 类型不一致，OpenAPI 与 HTTP 行为保持不变；
-- 文档版本更新为 0.11，任务图系统仍未开始开发。
-
-### 2026-10-19 / 事务能力收窄
-
-- PostgreSQL 事务 adapter 继续组装 Hub 的完整 Repository 集合并保持原子性；
-- Organization 用例的事务 interface 只暴露 Organization 与 Audit Repository；
-- Developer Profile 用例的事务 interface 只暴露 Developer Profile 与 Audit Repository；
-- 新增业务 module 仍在 adapter 内集中组装，但不会扩大已有用例可见的持久化能力；
-- 文档版本更新为 0.12，任务图系统仍未开始开发。
-
-### 2026-10-19 / 业务不变量归入 domain
-
-- Organization domain 统一负责名称规范化、创建默认值、Owner Membership 构造和状态转换；
-- Developer Profile domain 统一负责字段规范化、创建默认值、字段限制和审计变更摘要；
-- app Zod Schema 与 Drizzle table 复用 domain 限制常量，避免长度约束多处漂移；
-- service 只保留身份、访问范围、事务、Repository 与审计编排，领域行为通过 domain interface 测试；
-- OpenAPI 与业务行为保持不变，文档版本更新为 0.13，任务图系统仍未开始开发。
-
-### 2026-10-19 / 可信身份解析接入 common
-
-- Hub 删除本地重复的 Actor 类型，以 `ActorType.HubUser` 与 `ActorType.AdminUser` 取代裸字符串；
-- controller adapter 复用 `@wayline/common/identity` 解析、规范化并验证可信身份头；
-- 缺失或畸形身份仍返回 401，双 Header 或错误身份类型仍返回 403，对外行为保持不变；
-- Hub 业务错误继续由所属 module 映射，common 不依赖 Hub domain；
-- 文档版本更新为 0.14，任务图系统仍未开始开发。
-
-### 2026-10-19 / 任务系统数据库模型
-
-- 明确 Delivery Request 只能由 Hub User 创建和修订，创建身份使用 User 上下文逻辑引用；
-- 使用当前快照和完整修订记录支持需求追加、迭代与历史回溯；
-- 确认待分析、Agent 分析中、分析失败、需求待调整、确认中、开发中和已完成七种状态；
-- 默认分组不存储展示名称，前端根据 `is_default` 生成本地化文案；
-- 数据库保留复合外键、禁止自环、重复边和局部唯一性，DAG 完整性改由业务层事务校验；
-- 增加 Task Node Comment 表，第一版只保存 Hub User 作者、纯文本正文和软删除状态；
-- 新增 `000006_add-task-graph-model` migration 并完成隔离 PostgreSQL up/down 验证；
-- 文档版本更新为 0.15，任务领域、Repository、Service 和 API 仍待后续审批与实现。
-
-### 2026-10-19 / 任务系统 API 范围确认
-
-- Admin User 代表内部开发人员维护正式任务图；Hub User 读取任务图暂不受 Delivery Request 状态限制；
-- Owner 和 Collaborator 都可以管理自定义任务分组以及移动 Delivery Request；
-- 删除普通分组时，在同一事务中把其中的 Delivery Request 移入默认分组，再软删除该分组；
-- Delivery Request 只能由 Admin User 手动标记为 `completed`，不要求所有普通 Task Node 已完成；
-- MVP 尚未接入 Agent，Admin User 可以通过后台入口手动设置全部七种 Delivery Request 状态；
-- Admin User 可以在七种状态间任意切换，包括从 `completed` 重新打开；实际变化写入审计，相同状态重复请求保持幂等；
-- 文档版本更新为 0.17，具体请求响应结构仍在 H6 API 设计中收敛。
-
-### 2026-10-19 / H6 任务系统实现
-
-- 采用新的 Graph Document 与 Graph Mutation 契约，数据库 UUID 不暴露给图调用方；
-- 为 Delivery Request 增加当前需求 revision 和图 revision，为节点和边增加不可复用的持久 `ref`；
-- 增加 Graph Mutation 持久化，支持 revision 乐观锁、`mutation_id` 幂等、预览、结果查询和事务审计；
-- 实现任务分组、Delivery Request、修订历史、Admin 状态管理、任务图和节点评论的数据库版 API；
-- Task Graph domain 在内存最终态执行唯一 Summary Node、Summary 无出边、无环、全节点汇聚、引用和属性校验；
-- 增加 PostgreSQL Repository、原子事务编排、Hub/Admin 独立 Router、OpenAPI 和基于 port mock 的 HTTP/领域测试；
-- PostgreSQL 17 完成 `000006` up/down 和已有 Organization 默认分组回填验证；
-- `pnpm check` 全量通过，包括格式、lint、类型检查、149 项测试、OpenAPI、五个 Worker 构建和 Docker 构建；
-- 文档版本更新为 0.19，H6 完成。
-
-### 2026-10-19 / 任务系统 Module 深化
-
-- 新增独立 [Task System SDD](./sdd-task-system.md)，任务系统的领域和实现细节不再由 Hub 总体 SDD 作为唯一维护位置；
-- 将宽 Task Module 拆成 Delivery Request、Task Graph 和 Task Discussion 三个并列 Module；
-- Graph Mutation Module 接管 revision、幂等、规划、持久化顺序和审计协作；
-- Task System 通过 Organization Access 和 Developer Eligibility 能力协作，不再直接接收 Organization Repository，也不再由 Task Repository 查询 Developer Profile 表；
-- 保持数据库 migration、HTTP 路径、请求响应和错误码不变；
-- 文档版本更新为 0.20。
-
-### 2026-10-24 / H5 组织邮箱邀请
-
-- 新增独立 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)，承载状态机、授权矩阵、配额与 token 处理细节；
-- `000009_organization_invitation` 建表并扩展审计 `resource_type` CHECK，down 迁移在存在邀请审计时拒绝执行；
-- Organization Module 增加 `domain/invitation.ts`、`domain/email-delivery.ts`、`app/invitation-dto.ts`、`service/invitation-service.ts`、PostgreSQL Repository 与两个 Router（组织内邀请、匿名预览与接受）；
-- 邀请角色固定 `collaborator`，token 只存 SHA-256 摘要且经 query/body 传递，接受即消费并清空邮箱；
-- 24 小时滚动配额（发起人 20、组织 50）与 60 秒重发冷却统一以 `409` 表达，新增 `422001`—`422005` 错误码；
-- 补齐 `GET /api/v1/organizations/{id}/members`，Owner 与 Collaborator 同等可读，支持角色筛选与 cursor 分页；
-- Resend 尚未配置：`InvitationEmailSender` 端口未注入实现，邀请停在 `delivery_status = 'queued'`，入口与状态机已可用；
-- 集成测试发现并修复三处实现缺陷：投递结果未回写响应、重发先查重导致自我冲突、已有成员作废被主事务回滚；
-- 质量门通过：格式、Lint、TypeScript、48 个测试文件 232 项测试、OpenAPI 生成与一致性校验，以及真实 PostgreSQL 契约套件 10 项。
-
-### 2026-10-24 / H5 邀请前端契约补齐
-
-- 创建与重发的 201 响应改用 `CreatedOrganizationInvitationView`，一次性返回明文 `invite_token` 供邀请者复制链接；列表、预览、接受、审计与日志均不出现该字段，库内仍只存摘要；
-- 成员视图增加 `username`，邀请视图增加 `invited_by_username` 与 `accepted_by_username`，客户界面从此不需要渲染内部 ID；
-- Organization Module 新增 `UserDirectory` 端口、`HttpUserDirectory`（整页批量、≤100 分片、异常吞掉）与 `CachedUserDirectory`（KV + 60 秒负缓存哨兵），补名在事务之外执行；
-- 依赖装配新增 `HUB_USER_SERVICE`（Cloudflare 服务绑定）与 `HUB_USER_SERVICE_URL`（Docker）以及 `HUB_USER_DIRECTORY_CACHE_TTL_SECONDS`（默认 600），不新增 secret；两者都缺时视图退化为 `username: null`；
-- 配套用户服务内部批量查询路由 `POST /api/v1/internal/hub-users/lookup`，信任边界与失效条件见 §4.2；
-- 质量门通过：格式、Lint、TypeScript、50 个测试文件 253 项测试、OpenAPI 生成与一致性校验，以及真实 PostgreSQL 契约套件（邀请 10 项、任务图 25 项）。
-
-### 2026-10-25 / H6 邀请邮件 Resend 接线
-
-- `module/organization/infra/` 新增 `resend-email-sender.ts` 与 `invitation-email-template.ts`：前者在三项配置缺一时抛错、全缺时返回 `undefined`，发送超时 5 秒并把失败收敛为 `failed`；后者做 HTML 转义、输出绝对 UTC 过期时间并拼出 `{origin}/invite?token=...`；
-- `InvitationEmailSender` 端口由 `createResendEmailSender()` 在 `platform/bootstrap/app.ts` 与 `src/docker.ts` 两侧装配，`InvitationService` 第 4 参正式注入；
-- 邮件正文的邀请人姓名经 `UserDirectory` 读取 `invitedByName`，跨服务取名不进入邀请事务；
-- 配置新增 `RESEND_API_KEY`（Cloudflare 侧 secret 名为 `HUB_RESEND_API_KEY`）、`HUB_RESEND_FROM_EMAIL`、`HUB_INVITE_BASE_URL`，`compose.yaml` 负责改名注入；三项未成套出现时行为退回上一条记录的「只返回链接」；
-- §2.1 能力表、§3.4 审计 `resourceType` 枚举与 §6.5/§6.6 任务系统路由表按当前代码更正：`delivery_request_revision` 从未存在，实际是 `delivery_request_version` 与 `delivery_request_change`；`revisions`、`mutation-previews`、`mutations` 已删除，补入 `content`、`context`、`version-submissions`、`versions`、`changes`、`task-execution` 等现存路由；
-- §9 代码结构补齐 `task-execution` Module 与 `platform/cache`，Task System 由三个并列 Module 增至四个。
+任务系统已确认决策、领域模型、Version 与 Change 一致性协议、数据库职责和剩余演进条件已经迁移至 [Task System SDD](./sdd-task-system.md)。Hub SDD 只保留跨领域、身份、部署、统一事务和审计层面的约束。

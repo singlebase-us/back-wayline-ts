@@ -1,6 +1,6 @@
 # Agent 需求分析与交付版本审批
 
-> 工作流详细设计：[N8N-like Delivery Request 版本与审批工作流](../sdd/sdd-n8n-like-workflow.md)
+> 工作流详细设计：[Task System 软件设计说明](../sdd/sdd-task-system.md)
 >
 > Agent 接入与鉴权：[Agent CLI 接入与鉴权](../sdd/sdd-agent-cli-auth.md)
 >

@@ -10,7 +10,7 @@
 >
 > 范围：当前 Hub 基础 MVP。本文不包含任务图、任务分组、评论、工时、Owner 转让或 AI/MCP API。
 
-交付版本、租约、审批及正式任务图接口见 [N8N-like 工作流 SDD](./sdd-n8n-like-workflow.md#13-实现与接口)；
+交付版本、租约、审批及正式任务图接口见 [Task System SDD §8 实现与接口](./sdd-task-system.md#8-实现与接口)；
 User/Admin CLI API 的目标路由与复用结构见 [Hub CLI API 设计](./sdd-cli-api.md)；邮箱邀请的领域语义与配额
 规则见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。完整接口契约通过
 `pnpm api:generate` 生成。

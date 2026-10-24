@@ -2,7 +2,7 @@
 
 > **重要协议：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 和 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是所有 Task Graph 工作流通信的权威协议和共同基础。Hub、前端、Skill 与 CLI 必须遵守；完整消费规则和版本策略见 [Task Graph 协议契约](../contracts/task-graph/README.md)。
 
-当前工作流见 [N8N-like SDD](../sdd/sdd-n8n-like-workflow.md)。Graph Mutation、整数 Graph Revision、Published Projection 和管理员私有 Draft 已废弃。
+当前工作流见 [Task System SDD](../sdd/sdd-task-system.md)。Graph Mutation、整数 Graph Revision、Published Projection 和管理员私有 Draft 已废弃。
 
 ## 正式结构图
 

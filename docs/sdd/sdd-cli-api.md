@@ -11,7 +11,7 @@
 >
 > 鉴权设计：[Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)
 >
-> 工作流设计：[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md)
+> 工作流设计：[Task System 软件设计说明](./sdd-task-system.md)
 
 ## 1. 目标
 
