@@ -304,9 +304,15 @@ export class InvitationService {
     token: string,
   ): Promise<OrganizationInvitation | null> {
     if (!this.emailSender || !invitation.email) return null;
+    const profiles = await resolveProfiles(
+      this.userDirectory,
+      [invitation.invitedBy],
+      invitation.organizationId,
+    );
     const result = await this.emailSender.deliver({
       organizationName,
       recipientEmail: invitation.email,
+      invitedByName: profiles.get(invitation.invitedBy)?.username ?? null,
       token,
       expiresAt: invitation.expiresAt,
     });

@@ -76,7 +76,11 @@ describe("invitation service", () => {
     );
 
     expect(sender.deliver).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationName: "Acme", recipientEmail: "alex@corp.com" }),
+      expect.objectContaining({
+        organizationName: "Acme",
+        recipientEmail: "alex@corp.com",
+        invitedByName: null,
+      }),
     );
     expect(invitations.recordDelivery).toHaveBeenCalledWith(
       expect.any(String),
@@ -84,6 +88,47 @@ describe("invitation service", () => {
       expect.any(Date),
       expect.any(Date),
     );
+  });
+
+  it("puts the inviter display name in the email when the directory resolves it", async () => {
+    const sender = mockPort<InvitationEmailSender>();
+    sender.deliver = vi.fn(async () => "sent" as const);
+    const directory: UserDirectory = {
+      lookup: async (ids: readonly string[]): Promise<ReadonlyMap<string, HubUserProfile>> =>
+        new Map(ids.map((id) => [id, { id, username: "ada.lovelace", avatarUri: null }])),
+    };
+    const { invitations, service } = fixture(undefined, sender, directory);
+    invitations.create = async () => undefined;
+
+    await service.create(
+      { type: ActorType.HubUser, id: ownerId },
+      organizationId,
+      { email: "alex@corp.com" },
+      "request-1",
+    );
+
+    expect(sender.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ invitedByName: "ada.lovelace" }),
+    );
+  });
+
+  it("keeps the invitation usable when delivery reports failure", async () => {
+    const sender = mockPort<InvitationEmailSender>();
+    sender.deliver = vi.fn(async () => "failed" as const);
+    const { invitations, service } = fixture(undefined, sender);
+    invitations.create = async () => undefined;
+    invitations.recordDelivery = async (id, result) =>
+      invitation({ id, deliveryStatus: result, deliveryAttempts: 1, sentAt: null });
+
+    const created = await service.create(
+      { type: ActorType.HubUser, id: ownerId },
+      organizationId,
+      { email: "alex@corp.com" },
+      "request-1",
+    );
+
+    expect(created.invitation.deliveryStatus).toBe("failed");
+    expect(created.inviteToken).toHaveLength(32);
   });
 
   it("rejects a duplicate pending email and an over-quota inviter", async () => {
