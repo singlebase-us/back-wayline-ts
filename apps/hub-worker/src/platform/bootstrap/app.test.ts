@@ -1,8 +1,16 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are Vitest mocks */
 import { ActorType } from "@wayline/common/identity";
-import { mockPort } from "@wayline/testing";
+import { mockPort, transactionWith } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { DeveloperProfile } from "../../module/developer-profile/domain/developer-profile";
+import type { AvatarStorage } from "../../module/developer-profile/domain/avatar-storage";
+import type { AuditRepository } from "../../module/audit/domain/repository";
+import type { InvitationEmailSender } from "../../module/organization/domain/email-delivery";
+import type {
+  InvitationRepository,
+  OrganizationRepository,
+} from "../../module/organization/domain/repository";
+import type { HubRepositories } from "../../module/shared/app/transaction";
 import type { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
 import type { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
 import type { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
@@ -262,6 +270,48 @@ describe("hub worker", () => {
     expect(resent.status).toBe(201);
     expect(await resent.json()).toMatchObject({
       data: { id: invitationId, email: "a***@corp.com", invite_token: invitationToken },
+    });
+  });
+
+  it("feeds an infrastructure email sender into the invitation service", async () => {
+    const repositories = mockPort<HubRepositories>({
+      audits: mockPort<AuditRepository>(),
+      organizations: mockPort<OrganizationRepository>({
+        findById: async () => organizationRecord(),
+        findMembership: async () => membershipRecord(ownerId, "owner"),
+      }),
+      invitations: mockPort<InvitationRepository>({
+        countCreatedSince: async () => 0,
+        findPendingByEmail: async () => null,
+        create: async () => undefined,
+        recordDelivery: async (_id, deliveryStatus, sentAt) =>
+          invitationRecord({ deliveryStatus, sentAt }),
+      }),
+    });
+    const deliver = vi.fn(async (): Promise<"sent"> => "sent");
+    const emailSender = mockPort<InvitationEmailSender>({ deliver });
+    const app = createHubApp({
+      readiness: { check: async () => undefined },
+      transaction: transactionWith(repositories),
+      avatarStorage: mockPort<AvatarStorage>(),
+      emailSender,
+    });
+
+    const created = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/invitations`,
+      jsonRequest("POST", { "X-User-ID": ownerId }, { email: "alex@corp.com" }),
+    );
+
+    expect(created.status).toBe(201);
+    expect(emailSender.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationName: "Studio",
+        recipientEmail: "alex@corp.com",
+        invitedByName: null,
+      }),
+    );
+    expect(await created.json()).toMatchObject({
+      data: { email: "a***@corp.com", delivery_status: "sent" },
     });
   });
 

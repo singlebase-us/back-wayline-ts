@@ -41,6 +41,11 @@ import {
   type UserDirectoryTransport,
 } from "../../module/organization/infra/http-user-directory";
 import { CachedUserDirectory } from "../../module/organization/infra/cached-user-directory";
+import {
+  createResendEmailSender,
+  type ResendEmailTransport,
+} from "../../module/organization/infra/resend-email-sender";
+import type { InvitationEmailSender } from "../../module/organization/domain/email-delivery";
 import { OrganizationAccessCacheAdapter } from "../../module/organization/infra/cached-organization-access";
 import { WorkflowVersionCacheAdapter } from "../../module/delivery-request/infra/cached-workflow-store";
 import { KvCacheStore } from "../cache/kv-cache-store";
@@ -59,6 +64,10 @@ export interface HubBindings {
   HUB_USER_SERVICE?: UserDirectoryTransport;
   HUB_USER_SERVICE_URL?: string;
   HUB_USER_DIRECTORY_CACHE_TTL_SECONDS?: string;
+  /** 邀请邮件投递：三项必须一起出现，否则邀请退回「只复制链接」，不阻塞启动。 */
+  HUB_RESEND_API_KEY?: string;
+  HUB_RESEND_FROM_EMAIL?: string;
+  HUB_INVITE_BASE_URL?: string;
 }
 
 interface HubInfrastructureDependencies {
@@ -68,6 +77,7 @@ interface HubInfrastructureDependencies {
   avatarStorage: AvatarStorage;
   organizationAccessCache?: OrganizationAccessCache | undefined;
   userDirectory?: UserDirectory | undefined;
+  emailSender?: InvitationEmailSender | undefined;
 }
 
 export interface HubServices {
@@ -108,7 +118,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
             dependencies.transaction,
             undefined,
             dependencies.organizationAccessCache,
-            undefined,
+            dependencies.emailSender,
             dependencies.userDirectory,
           ),
           developerProfiles: new DeveloperProfileService(
@@ -162,6 +172,9 @@ export async function fetchHubWorker(
     env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS,
     env.HUB_USER_SERVICE_URL,
     env.HUB_USER_DIRECTORY_CACHE_TTL_SECONDS,
+    env.HUB_RESEND_API_KEY,
+    env.HUB_RESEND_FROM_EMAIL,
+    env.HUB_INVITE_BASE_URL,
   ].join("\0");
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.HUB_DATABASE.connectionString);
@@ -179,6 +192,12 @@ export async function fetchHubWorker(
         )
       : undefined;
     const userDirectory = createUserDirectory(env, cacheStore);
+    const emailTransport: ResendEmailTransport = { fetch: (request) => globalThis.fetch(request) };
+    const emailSender = createResendEmailSender(emailTransport, {
+      apiKey: env.HUB_RESEND_API_KEY,
+      fromEmail: env.HUB_RESEND_FROM_EMAIL,
+      inviteBaseUrl: env.HUB_INVITE_BASE_URL,
+    });
     cached = {
       key,
       app: createHubApp({
@@ -193,6 +212,7 @@ export async function fetchHubWorker(
         ),
         organizationAccessCache,
         userDirectory,
+        emailSender,
       }),
     };
   }
