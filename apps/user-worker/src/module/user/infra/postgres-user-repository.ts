@@ -1,5 +1,5 @@
 import { ActorType } from "@wayline/common/identity";
-import { and, desc, eq, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/error";
 import type { OAuthIdentity } from "../domain/oauth";
@@ -7,6 +7,7 @@ import type { UserRepository } from "../domain/repository";
 import type {
   AdminUserListQuery,
   AdminUserPatch,
+  HubUserDirectoryEntry,
   HubUserListQuery,
   HubUserPatch,
   SoftDeleteUserResult,
@@ -55,6 +56,18 @@ export class PostgresUserRepository implements UserRepository {
 
   async listHubUsers(query: HubUserListQuery): Promise<User[]> {
     return await this.listUsers(this.tables.hubUser, query);
+  }
+
+  async findHubUsersByIds(ids: readonly string[]): Promise<HubUserDirectoryEntry[]> {
+    if (ids.length === 0) return [];
+    const table = this.tables.hubUser;
+    return await this.database.withDatabase(
+      async (database) =>
+        await database
+          .select({ id: table.id, username: table.username, avatarUri: table.avatarUri })
+          .from(table)
+          .where(and(eq(table.isDeleted, false), inArray(table.id, [...ids]))),
+    );
   }
 
   async listAdminUsers(query: AdminUserListQuery): Promise<User[]> {

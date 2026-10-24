@@ -24,11 +24,22 @@ export interface SoftDeleteUserResult {
   changed: boolean;
 }
 
+/**
+ * 供跨服务展示用的最小资料：只有名字和头像，永不含邮箱或凭据。
+ * 内部批量查询路由与 hub 的 UserDirectory 端口共用这一形状。
+ */
+export interface HubUserDirectoryEntry {
+  id: string;
+  username: string;
+  avatarUri: string | null;
+}
+
 export interface UserRepository {
   createHubUser(user: User): Promise<void>;
   createAdminUser(user: User): Promise<void>;
   findHubUserById(id: string): Promise<User | null>;
   findHubUserByEmail(email: string): Promise<User | null>;
+  findHubUsersByIds(ids: readonly string[]): Promise<HubUserDirectoryEntry[]>;
   findAdminUserById(id: string): Promise<User | null>;
   findAdminUserByEmail(email: string): Promise<User | null>;
   listHubUsers(query: HubUserListQuery): Promise<User[]>;

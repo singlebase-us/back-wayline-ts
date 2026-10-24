@@ -1,9 +1,10 @@
 import { mockPort } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import { ActorType } from "@wayline/common/identity";
+import { hubUserProfileLookupLimit } from "../app/dto";
 import type { AvatarStorage, UploadAvatarInput } from "../domain/avatar-storage";
 import type { AuthTokenProvider } from "../domain/auth-token-provider";
-import { AvatarObjectNotFoundError } from "../domain/error";
+import { AvatarObjectNotFoundError, userErrors } from "../domain/error";
 import type { PasswordHasher } from "../domain/password-hasher";
 import type { PasswordValidator } from "../domain/password-validator";
 import type { UserRepository } from "../domain/repository";
@@ -209,5 +210,27 @@ describe("UserService current profile use cases", () => {
     await expect(
       service.logoutAdminUser(userId, { refreshToken: "refresh-token" }),
     ).rejects.toMatchObject({ code: 410009 });
+  });
+});
+
+describe("UserService internal profile lookup", () => {
+  it("sends one de-duplicated batch and refuses empty or oversized requests", async () => {
+    const { service, repository } = await fixture();
+    const collaboratorId = "4a884748-8f72-4d84-956d-c792604a118a";
+    const find = vi.fn<UserRepository["findHubUsersByIds"]>();
+    find.mockResolvedValue([{ id: userId, username: "Alice", avatarUri: null }]);
+    repository.findHubUsersByIds = find;
+
+    await expect(service.lookupHubUserProfiles([userId, userId, collaboratorId])).resolves.toEqual([
+      { id: userId, username: "Alice", avatarUri: null },
+    ]);
+    expect(find).toHaveBeenCalledWith([userId, collaboratorId]);
+
+    await expect(service.lookupHubUserProfiles([])).rejects.toBe(userErrors.invalidInput);
+    await expect(
+      service.lookupHubUserProfiles(
+        Array.from({ length: hubUserProfileLookupLimit + 1 }, (_, index) => `${index}`),
+      ),
+    ).rejects.toBe(userErrors.invalidInput);
   });
 });

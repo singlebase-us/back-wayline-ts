@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   AvatarUploadResponse,
+  HubUserProfileView,
   RefreshTokenResponse,
   UserResponse,
   AdminHubUserResponse,
@@ -8,6 +9,7 @@ import type {
 } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
 import type { AvatarUpload } from "../domain/avatar-storage";
+import type { HubUserDirectoryEntry } from "../domain/repository";
 import type { User } from "../domain/user";
 
 export function presentUser(user: User): UserResponse {
@@ -18,6 +20,11 @@ export function presentUser(user: User): UserResponse {
     avatar_uri: user.avatarUri,
     contact_info: user.contactInfo,
   };
+}
+
+/** 内部批量查询的投影：刻意不含邮箱与状态，只够前端渲染一个名字。 */
+export function presentHubUserProfile(profile: HubUserDirectoryEntry): HubUserProfileView {
+  return { id: profile.id, username: profile.username, avatar_uri: profile.avatarUri };
 }
 
 export function presentAdminHubUser(user: User): AdminHubUserResponse {

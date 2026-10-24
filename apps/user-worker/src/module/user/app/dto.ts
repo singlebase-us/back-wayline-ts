@@ -195,6 +195,33 @@ export const updateAdminUserRequestSchema = z
 export const deletedHubUserSchema = z.object({ id: z.uuid() }).meta({ id: "DeletedHubUser" });
 export const deletedAdminUserSchema = z.object({ id: z.uuid() }).meta({ id: "DeletedAdminUser" });
 
+/** 内部批量资料查询的单次上限，与 hub 一页成员数量对齐。 */
+export const hubUserProfileLookupLimit = 100;
+
+export const lookupHubUserProfilesRequestSchema = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(hubUserProfileLookupLimit),
+  })
+  .strict()
+  .meta({ id: "LookupHubUserProfilesRequest" });
+
+export const hubUserProfileSchema = z
+  .object({
+    id: z.uuid(),
+    username: z.string(),
+    avatar_uri: z.string().nullable(),
+  })
+  .meta({ id: "HubUserProfileView" });
+
+export const hubUserProfileLookupResponseSchema = z
+  .object({
+    items: z.array(hubUserProfileSchema),
+  })
+  .meta({ id: "HubUserProfileLookupResponse" });
+
+export type LookupHubUserProfilesRequest = z.output<typeof lookupHubUserProfilesRequestSchema>;
+export type HubUserProfileView = z.output<typeof hubUserProfileSchema>;
+
 export const authResponseSchema = z
   .object({
     access_token: z.string(),

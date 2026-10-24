@@ -15,7 +15,7 @@ import type {
   UpdateHubUserByAdminRequest,
   UpdateAdminUserRequest,
 } from "../app/dto";
-import { maxAvatarUploadBytes } from "../app/dto";
+import { hubUserProfileLookupLimit, maxAvatarUploadBytes } from "../app/dto";
 import type { AuthenticationResult, RefreshAuthenticationResult } from "../app/result";
 import {
   avatarBusinessCode,
@@ -44,7 +44,7 @@ import {
   OAuthVerifiedEmailRequiredError,
   oauthProvider,
 } from "../domain/oauth";
-import type { UserRepository } from "../domain/repository";
+import type { HubUserDirectoryEntry, UserRepository } from "../domain/repository";
 import type { User } from "../domain/user";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
@@ -167,6 +167,15 @@ export class UserService {
         }),
       cursorOf: (user) => ({ createdAt: user.createdAt, id: user.id }),
     });
+  }
+
+  /**
+   * 服务间批量资料查询：只返回存在且未删除的账号，未知 id 静默省略。
+   * 输出刻意不含邮箱——调用方（hub）只需要把内部 id 还原成可展示的名字。
+   */
+  async lookupHubUserProfiles(ids: readonly string[]): Promise<HubUserDirectoryEntry[]> {
+    if (ids.length === 0 || ids.length > hubUserProfileLookupLimit) throw userErrors.invalidInput;
+    return await this.repository.findHubUsersByIds([...new Set(ids)]);
   }
 
   async getHubUserByAdmin(actorAdminId: string, id: string): Promise<User> {
