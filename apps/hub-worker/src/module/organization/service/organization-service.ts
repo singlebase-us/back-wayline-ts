@@ -12,7 +12,9 @@ import type {
   OrganizationResult,
   UpdateOrganizationRequest,
 } from "../app/dto";
+import type { ListOrganizationMembersRequest, OrganizationMemberPage } from "../app/invitation-dto";
 import { organizationErrors } from "../domain/error";
+import { resolveProfiles, type UserDirectory } from "../domain/user-directory";
 import {
   buildOrganization,
   normalizeOrganizationUpdate,
@@ -24,6 +26,7 @@ export class OrganizationService {
     private readonly transaction: OrganizationTransaction,
     private readonly now: () => Date = () => new Date(),
     private readonly accessCache?: OrganizationAccessCache,
+    private readonly userDirectory?: UserDirectory,
   ) {}
 
   async create(
@@ -101,6 +104,45 @@ export class OrganizationService {
       if (!membership) throw organizationErrors.notFound;
       return { organization, currentUserRole: membership.role };
     });
+  }
+
+  /** 成员列表对 owner 与 collaborator 一律可见：撤销邀请与判断重复加入都需要看到全量成员。 */
+  async listMembers(
+    actor: ActorContext | null,
+    id: string,
+    request: ListOrganizationMembersRequest,
+  ): Promise<OrganizationMemberPage> {
+    const authenticated = requireAuthenticatedActor(actor);
+    if (!isUuid(id)) throw organizationErrors.invalidInput;
+    const page = await paginateByCursor({
+      request,
+      invalidInput: organizationErrors.invalidInput,
+      load: (pageQuery) =>
+        this.transaction.run(async ({ organizations }) => {
+          if (!(await organizations.findById(id))) throw organizationErrors.notFound;
+          if (authenticated.type === ActorType.HubUser) {
+            const membership = await organizations.findMembership(id, authenticated.id);
+            if (!membership) throw organizationErrors.notFound;
+          }
+          return await organizations.listMembers(id, {
+            ...pageQuery,
+            ...(request.role ? { role: request.role } : {}),
+          });
+        }),
+      cursorOf: (membership) => ({ createdAt: membership.createdAt, id: membership.id }),
+    });
+    const profiles = await resolveProfiles(
+      this.userDirectory,
+      page.items.map((membership) => membership.hubUserId),
+      id,
+    );
+    return {
+      ...page,
+      items: page.items.map((membership) => ({
+        membership,
+        username: profiles.get(membership.hubUserId)?.username ?? null,
+      })),
+    };
   }
 
   async update(
