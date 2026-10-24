@@ -15,13 +15,19 @@ import {
   organizationUserSchema,
   updateOrganizationRequestSchema,
 } from "../app/dto";
+import {
+  listOrganizationMembersQuerySchema,
+  organizationMemberSchema,
+} from "../app/invitation-dto";
 import { organizationErrors } from "../domain/error";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import type { OrganizationService } from "../service/organization-service";
 import { presentUserOrganization } from "./organization-http";
+import { presentMember } from "./invitation-http";
 
 const organizationSuccessSchema = successSchema("OrganizationUserSuccess", organizationUserSchema);
 const organizationPageSchema = pageSchema("OrganizationUserPageSuccess", organizationUserSchema);
+const memberPageSchema = pageSchema("OrganizationMemberPageSuccess", organizationMemberSchema);
 
 export function createOrganizationRouter(service: OrganizationService): OpenAPIHono {
   const router = new OpenAPIHono({
@@ -98,6 +104,31 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
         c.req.valid("param").id,
       );
       return c.json(successBody(presentUserOrganization(result)), 200);
+    },
+  );
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/organizations/{id}/members",
+      summary: "列出组织成员",
+      tags: ["组织"],
+      security: [{ BearerAuth: [] }],
+      request: { params: organizationPathSchema, query: listOrganizationMembersQuerySchema },
+      responses: {
+        200: jsonResponse("成员列表", memberPageSchema),
+        400: jsonResponse("请求不合法", errorResponseSchema),
+        401: jsonResponse("未认证", errorResponseSchema),
+        403: jsonResponse("身份类型无权访问", errorResponseSchema),
+        404: jsonResponse("组织不存在", errorResponseSchema),
+      },
+    }),
+    async (c) => {
+      const page = await service.listMembers(
+        actorFromRequest(c.req.raw, ActorType.HubUser),
+        c.req.valid("param").id,
+        c.req.valid("query"),
+      );
+      return c.json(pageBody(page.items.map(presentMember), page.nextCursor), 200);
     },
   );
   router.openapi(
