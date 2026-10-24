@@ -20,6 +20,9 @@ import { DeliveryRequestContextQuery } from "../../module/delivery-request/servi
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import { createAdminOrganizationRouter } from "../../module/organization/controller/admin-organization-router";
 import { createOrganizationRouter } from "../../module/organization/controller/organization-router";
+import { createInvitationRouter } from "../../module/organization/controller/invitation-router";
+import { createOrganizationInvitationRouter } from "../../module/organization/controller/organization-invitation-router";
+import { InvitationService } from "../../module/organization/service/invitation-service";
 import { OrganizationService } from "../../module/organization/service/organization-service";
 import { createAdminTaskGraphRouter } from "../../module/task-graph/controller/admin-task-graph-router";
 import { createTaskGraphRouter } from "../../module/task-graph/controller/task-graph-router";
@@ -31,7 +34,13 @@ import { createAdminTaskDiscussionRouter } from "../../module/task-discussion/co
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
 import type { HubTransaction } from "../../module/shared/app/transaction";
-import type { OrganizationAccessCache } from "../../module/shared/app/cache";
+import type { CacheStore, OrganizationAccessCache } from "../../module/shared/app/cache";
+import type { UserDirectory } from "../../module/organization/domain/user-directory";
+import {
+  HttpUserDirectory,
+  type UserDirectoryTransport,
+} from "../../module/organization/infra/http-user-directory";
+import { CachedUserDirectory } from "../../module/organization/infra/cached-user-directory";
 import { OrganizationAccessCacheAdapter } from "../../module/organization/infra/cached-organization-access";
 import { WorkflowVersionCacheAdapter } from "../../module/delivery-request/infra/cached-workflow-store";
 import { KvCacheStore } from "../cache/kv-cache-store";
@@ -46,6 +55,10 @@ export interface HubBindings {
   HUB_CACHE?: KVNamespace;
   HUB_ORG_ACCESS_CACHE_TTL_SECONDS?: string;
   HUB_GRAPH_VERSION_CACHE_TTL_SECONDS?: string;
+  /** 用户服务：Cloudflare 用服务绑定，Docker 用 URL；两者都缺时成员视图退化为匿名。 */
+  HUB_USER_SERVICE?: UserDirectoryTransport;
+  HUB_USER_SERVICE_URL?: string;
+  HUB_USER_DIRECTORY_CACHE_TTL_SECONDS?: string;
 }
 
 interface HubInfrastructureDependencies {
@@ -54,10 +67,12 @@ interface HubInfrastructureDependencies {
   transaction: HubTransaction;
   avatarStorage: AvatarStorage;
   organizationAccessCache?: OrganizationAccessCache | undefined;
+  userDirectory?: UserDirectory | undefined;
 }
 
 export interface HubServices {
   organizations: OrganizationService;
+  invitations: InvitationService;
   developerProfiles: DeveloperProfileService;
   deliveryRequests: DeliveryRequestService;
   deliveryRequestContext: DeliveryRequestContextQuery;
@@ -87,6 +102,14 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
             dependencies.transaction,
             undefined,
             dependencies.organizationAccessCache,
+            dependencies.userDirectory,
+          ),
+          invitations: new InvitationService(
+            dependencies.transaction,
+            undefined,
+            dependencies.organizationAccessCache,
+            undefined,
+            dependencies.userDirectory,
           ),
           developerProfiles: new DeveloperProfileService(
             dependencies.transaction,
@@ -102,6 +125,8 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
   app.route("/", createOrganizationRouter(services.organizations));
   app.route("/", createAdminOrganizationRouter(services.organizations));
+  app.route("/", createOrganizationInvitationRouter(services.invitations));
+  app.route("/", createInvitationRouter(services.invitations));
   app.route("/", createDeveloperProfileRouter(services.developerProfiles));
   app.route("/", createAdminDeveloperProfileRouter(services.developerProfiles));
   app.route("/", createDeliveryRequestRouter(services.deliveryRequests));
@@ -121,6 +146,9 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
 
 let cached: { key: string; app: OpenAPIHono } | undefined;
 
+/** Cloudflare 服务绑定只看 host 之外的路由，URL 本身不需要可达。 */
+const hubUserInternalBaseUrl = "https://user.internal/";
+
 export async function fetchHubWorker(
   request: Request,
   env: HubBindings,
@@ -132,21 +160,25 @@ export async function fetchHubWorker(
     env.HUB_AGENT_API_KEY,
     env.HUB_ORG_ACCESS_CACHE_TTL_SECONDS,
     env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS,
+    env.HUB_USER_SERVICE_URL,
+    env.HUB_USER_DIRECTORY_CACHE_TTL_SECONDS,
   ].join("\0");
   if (!cached || cached.key !== key) {
     const database = new PostgresClient(env.HUB_DATABASE.connectionString);
-    const organizationAccessCache = env.HUB_CACHE
+    const cacheStore = env.HUB_CACHE ? new KvCacheStore(env.HUB_CACHE) : undefined;
+    const organizationAccessCache = cacheStore
       ? new OrganizationAccessCacheAdapter(
-          new KvCacheStore(env.HUB_CACHE),
+          cacheStore,
           cacheTtlSeconds(env.HUB_ORG_ACCESS_CACHE_TTL_SECONDS, 60),
         )
       : undefined;
-    const workflowVersionCache = env.HUB_CACHE
+    const workflowVersionCache = cacheStore
       ? new WorkflowVersionCacheAdapter(
-          new KvCacheStore(env.HUB_CACHE),
+          cacheStore,
           cacheTtlSeconds(env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS, 86_400),
         )
       : undefined;
+    const userDirectory = createUserDirectory(env, cacheStore);
     cached = {
       key,
       app: createHubApp({
@@ -160,10 +192,32 @@ export async function fetchHubWorker(
           new OssClient(env.HUB_OSS_SERVICE, env.HUB_OSS_API_KEY),
         ),
         organizationAccessCache,
+        userDirectory,
       }),
     };
   }
   return await cached.app.fetch(request, env, executionContext);
+}
+
+function createUserDirectory(
+  env: HubBindings,
+  cacheStore: CacheStore | undefined,
+): UserDirectory | undefined {
+  const transport: UserDirectoryTransport | undefined =
+    env.HUB_USER_SERVICE ??
+    (env.HUB_USER_SERVICE_URL ? { fetch: (request) => globalThis.fetch(request) } : undefined);
+  if (!transport) return undefined;
+  const directory = new HttpUserDirectory(
+    transport,
+    env.HUB_USER_SERVICE_URL ?? hubUserInternalBaseUrl,
+  );
+  return cacheStore
+    ? new CachedUserDirectory(
+        directory,
+        cacheStore,
+        cacheTtlSeconds(env.HUB_USER_DIRECTORY_CACHE_TTL_SECONDS, 600),
+      )
+    : directory;
 }
 
 function cacheTtlSeconds(value: string | undefined, fallback: number): number {

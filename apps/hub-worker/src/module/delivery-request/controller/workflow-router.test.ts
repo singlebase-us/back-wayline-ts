@@ -9,6 +9,7 @@ import type { TaskGraphService } from "../../task-graph/service/task-graph-servi
 import type { TaskExecutionService } from "../../task-execution/service/task-execution-service";
 import type { TaskDiscussionService } from "../../task-discussion/service/task-discussion-service";
 import type { OrganizationService } from "../../organization/service/organization-service";
+import type { InvitationService } from "../../organization/service/invitation-service";
 import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
 import type { DeliveryRequestContextQuery } from "../service/delivery-request-context-query";
 import { createHubOpenApiDocument } from "../../../openapi";
@@ -24,6 +25,7 @@ function fixture() {
     taskExecutions: mockPort<TaskExecutionService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
     organizations: mockPort<OrganizationService>(),
+    invitations: mockPort<InvitationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
   };
   return {

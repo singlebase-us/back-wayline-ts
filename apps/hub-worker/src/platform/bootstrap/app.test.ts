@@ -7,8 +7,14 @@ import type { DeveloperProfileService } from "../../module/developer-profile/ser
 import type { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
 import type { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
 import type { Organization } from "../../module/organization/domain/organization";
+import type {
+  OrganizationMembership,
+  OrganizationRole,
+} from "../../module/organization/domain/organization";
+import type { OrganizationInvitation } from "../../module/organization/domain/invitation";
 import { organizationErrors } from "../../module/organization/domain/error";
 import type { OrganizationService } from "../../module/organization/service/organization-service";
+import type { InvitationService } from "../../module/organization/service/invitation-service";
 import type { WorkflowService } from "../../module/delivery-request/service/workflow-service";
 import type { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import type { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
@@ -20,6 +26,9 @@ const otherUserId = "22222222-2222-4222-8222-222222222222";
 const adminId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const organizationId = "33333333-3333-4333-8333-333333333333";
 const profileId = "44444444-4444-4444-8444-444444444444";
+const invitationId = "55555555-5555-4555-8555-555555555555";
+const invitationToken = "0123456789abcdef0123456789abcdef";
+const membershipId = "66666666-6666-4666-8666-666666666666";
 const now = new Date("2026-10-20T08:00:00.000Z");
 
 describe("hub worker", () => {
@@ -98,6 +107,162 @@ describe("hub worker", () => {
       jsonRequest("DELETE", { "X-Admin-ID": adminId }),
     );
     expect(deleted.status).toBe(200);
+  });
+
+  it("lists members for owners and collaborators over HTTP", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.organizations.listMembers).mockResolvedValue({
+      items: [
+        { membership: membershipRecord(ownerId, "owner"), username: "owner-name" },
+        { membership: membershipRecord(otherUserId, "collaborator"), username: null },
+      ],
+      nextCursor: null,
+    });
+
+    const listed = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/members?limit=2`,
+      { headers: { "X-User-ID": otherUserId } },
+    );
+
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({
+      data: {
+        items: [
+          { role: "owner", username: "owner-name" },
+          { hub_user_id: otherUserId, role: "collaborator", username: null },
+        ],
+        next_cursor: null,
+      },
+    });
+    expect(services.organizations.listMembers).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id: otherUserId },
+      organizationId,
+      { limit: 2 },
+    );
+
+    vi.mocked(services.organizations.listMembers).mockRejectedValue(
+      organizationErrors.authenticationRequired,
+    );
+    expect(
+      (await app.request(`http://hub/api/v1/organizations/${organizationId}/members`)).status,
+    ).toBe(401);
+  });
+
+  it("hands the invitation token to its creator once and never leaks the raw email", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.invitations.create).mockResolvedValue({
+      invitation: invitationRecord(),
+      inviteToken: invitationToken,
+    });
+    vi.mocked(services.invitations.resend).mockResolvedValue({
+      invitation: invitationRecord(),
+      inviteToken: invitationToken,
+    });
+    vi.mocked(services.invitations.revoke).mockResolvedValue({
+      id: invitationId,
+      status: "revoked",
+    });
+    vi.mocked(services.invitations.preview).mockResolvedValue({
+      organizationName: "Studio",
+      status: "pending",
+      expiresAt: new Date("2026-10-26T08:00:00.000Z"),
+    });
+    vi.mocked(services.invitations.accept).mockResolvedValue({
+      organizationId,
+      organizationName: "Studio",
+      membership: membershipRecord(otherUserId, "collaborator"),
+    });
+
+    const created = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/invitations`,
+      jsonRequest("POST", { "X-User-ID": ownerId }, { email: "alex@corp.com" }),
+    );
+    expect(created.status).toBe(201);
+    const createdBody = await created.json<{ data: Record<string, unknown> }>();
+    expect(createdBody.data).toMatchObject({
+      id: invitationId,
+      email: "a***@corp.com",
+      status: "pending",
+      role: "collaborator",
+      delivery_status: "queued",
+    });
+    expect(createdBody.data).not.toHaveProperty("token_hash");
+    expect(createdBody.data).not.toHaveProperty("token");
+    expect(createdBody.data).toMatchObject({ invite_token: invitationToken });
+
+    vi.mocked(services.invitations.list).mockResolvedValue({
+      items: [
+        {
+          invitation: invitationRecord(),
+          invitedByUsername: "owner-name",
+          acceptedByUsername: null,
+        },
+      ],
+      nextCursor: "next",
+    });
+    const invitationList = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/invitations?status=pending`,
+      { headers: { "X-User-ID": ownerId } },
+    );
+    expect(invitationList.status).toBe(200);
+    const listBody = await invitationList.json();
+    expect(listBody).toMatchObject({
+      data: {
+        items: [{ id: invitationId, email: "a***@corp.com", invited_by_username: "owner-name" }],
+        next_cursor: "next",
+      },
+    });
+    // 列表里任何字段都不该带出邀请码。
+    expect(JSON.stringify(listBody)).not.toContain(invitationToken);
+    expect(services.invitations.list).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id: ownerId },
+      organizationId,
+      { limit: 20, status: "pending" },
+    );
+
+    // 预览必须匿名可用：邮件安全网关会在用户点击前预取链接。
+    const preview = await app.request(`http://hub/api/v1/invitations?token=${invitationToken}`);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({
+      data: { organization_name: "Studio", status: "pending" },
+    });
+    expect(services.invitations.preview).toHaveBeenCalledWith(invitationToken);
+    expect((await app.request("http://hub/api/v1/invitations?token=too-short")).status).toBe(400);
+
+    const accepted = await app.request(
+      "http://hub/api/v1/invitations/accept",
+      jsonRequest("POST", { "X-User-ID": otherUserId }, { token: invitationToken }),
+    );
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({
+      data: {
+        organization_id: organizationId,
+        membership: { hub_user_id: otherUserId, role: "collaborator" },
+      },
+    });
+    expect(services.invitations.accept).toHaveBeenCalledWith(
+      { type: ActorType.HubUser, id: otherUserId },
+      invitationToken,
+      expect.any(String),
+    );
+
+    const revoked = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/invitations/${invitationId}`,
+      jsonRequest("DELETE", { "X-User-ID": ownerId }),
+    );
+    expect(revoked.status).toBe(200);
+    expect(await revoked.json()).toMatchObject({
+      data: { id: invitationId, status: "revoked" },
+    });
+
+    const resent = await app.request(
+      `http://hub/api/v1/organizations/${organizationId}/invitations/${invitationId}/resend`,
+      jsonRequest("POST", { "X-User-ID": ownerId }),
+    );
+    expect(resent.status).toBe(201);
+    expect(await resent.json()).toMatchObject({
+      data: { id: invitationId, email: "a***@corp.com", invite_token: invitationToken },
+    });
   });
 
   it("maps developer profile service results without exposing legacy avatar_url", async () => {
@@ -194,6 +359,7 @@ describe("hub worker", () => {
 function fixture(readiness: { check(): Promise<void> } = { check: async () => undefined }) {
   const services: HubServices = {
     organizations: mockPort<OrganizationService>(),
+    invitations: mockPort<InvitationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
     deliveryRequests: mockPort<DeliveryRequestService>(),
     deliveryRequestContext: mockPort<DeliveryRequestContextQuery>(),
@@ -214,6 +380,39 @@ function organizationRecord(): Organization {
     isDeleted: false,
     createdAt: now,
     updatedAt: now,
+  };
+}
+
+function membershipRecord(hubUserId: string, role: OrganizationRole): OrganizationMembership {
+  return {
+    id: membershipId,
+    organizationId,
+    hubUserId,
+    role,
+    isDeleted: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function invitationRecord(overrides: Partial<OrganizationInvitation> = {}): OrganizationInvitation {
+  return {
+    id: invitationId,
+    organizationId,
+    role: "collaborator",
+    email: "alex@corp.com",
+    tokenHash: "a".repeat(64),
+    status: "pending",
+    invitedBy: ownerId,
+    expiresAt: new Date("2026-10-26T08:00:00.000Z"),
+    deliveryStatus: "queued",
+    deliveryAttempts: 0,
+    sentAt: null,
+    firstOpenedAt: null,
+    acceptedBy: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
   };
 }
 
