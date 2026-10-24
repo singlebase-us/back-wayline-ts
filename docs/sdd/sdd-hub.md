@@ -4,9 +4,9 @@
 >
 > 演进说明：Delivery Request Revision、Graph Revision、Graph Mutation 和 Admin Draft 的运行时代码已移除；[N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 已实现。本文相关旧章节仅作为历史记录，不作为当前接口和数据库契约。2026-10-22 进一步确认节点评论属于执行态：Hub User/Agent 只读，Admin 代表 Developer Profile 写入；Developer Profile 是评论作者，实际 Admin User 只进入审计。
 >
-> 版本：0.23
+> 版本：0.24
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-24
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 >
@@ -15,6 +15,8 @@
 > 任务系统详细设计：[Task System 软件设计说明](./sdd-task-system.md)
 >
 > Agent CLI 接入：[Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)
+>
+> 邮箱邀请详细设计：[Organization 邮箱邀请设计](./sdd-organization-invitation.md)
 >
 > 范围说明：本文给出 Hub Worker 的总体开发计划；H0-H4 的“Hub 基础 MVP”和 H6 的数据库驱动任务系统 MVP 已完成。本文历史章节中的服务端异步 Agent、Agent 独立身份、AI Analysis 和 Graph Mutation 描述均已被上述当前 SDD 取代，不得作为新实现依据。
 
@@ -27,7 +29,8 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - Hub User 创建和查询 Organization；Organization Owner 可以重命名、暂停、恢复和归档 Organization；
 - Admin User 通过独立的后台 API 列出、查看和软删除 Organization；
 - 创建 Organization 时，在同一事务中建立唯一 Owner Membership；
-- Organization Member 只读查询自己具有 Membership 的 Organization；
+- Organization Member 只读查询自己具有 Membership 的 Organization，并可以列出组织成员；
+- Organization Member 发起定向邮箱邀请，Owner 或发起人可以重发与撤销，受邀者匿名预览并接受后成为 Collaborator；
 - Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、搜索、查询、修改和软删除 Developer Profile；
 - Hub User 管理任务分组、创建和修订 Delivery Request，并只读任务图与节点评论；
 - Admin User 管理 Delivery Request 状态，并通过带编辑租约的共享工作区 Version 与双确认流程维护正式任务图；
@@ -36,20 +39,21 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - 提供稳定的错误码、OpenAPI、数据库 migration 和自动化测试；
 - 保持 Cloudflare Worker 与 Docker 两种运行时可用。
 
-本地 Agent API、实际工时、扩展评论和成员治理仍属于后续阶段；服务端 AI 分析不再属于产品方向。
+本地 Agent API、实际工时、扩展评论、成员移除与 Owner 转让仍属于后续阶段；服务端 AI 分析不再属于产品方向。
 
 ## 2. 范围与非目标
 
 ### 2.1 当前实施范围
 
-| 资源                    | 当前能力                                                         |
-| ----------------------- | ---------------------------------------------------------------- |
-| Organization            | 对外：Hub User 创建，Member 读，Owner 改；后台：Admin 读、软删除 |
-| Organization Membership | 创建 Organization 时自动创建 Owner Membership；暂无管理 API      |
-| Developer Profile       | 对外：Hub User 读；后台：Admin 创建、搜索、读、改、软删除        |
-| Audit Event             | 随业务写事务追加，只供后端追踪，暂无公开查询 API                 |
-| Task System             | 详见独立 [Task System SDD](./sdd-task-system.md)                 |
-| Health / Readiness      | 保持现有接口并验证数据库连接                                     |
+| 资源                    | 当前能力                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| Organization            | 对外：Hub User 创建，Member 读，Owner 改；后台：Admin 读、软删除                                   |
+| Organization Membership | 创建 Organization 时自动创建 Owner Membership；成员列表对 Member 开放；Collaborator 经邮箱邀请加入 |
+| Organization Invitation | 对外：Member 创建、列出、重发、撤销；受邀者匿名预览与接受；邮件投递端口待接线                      |
+| Developer Profile       | 对外：Hub User 读；后台：Admin 创建、搜索、读、改、软删除                                          |
+| Audit Event             | 随业务写事务追加，只供后端追踪，暂无公开查询 API                                                   |
+| Task System             | 详见独立 [Task System SDD](./sdd-task-system.md)                                                   |
+| Health / Readiness      | 保持现有接口并验证数据库连接                                                                       |
 
 ### 2.2 明确排除
 
@@ -58,7 +62,7 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - AI/Agent 自动分析和自动状态流转；
 - 评论编辑、删除、回复树、附件和提及；
 - 实际工时、订阅与额度；
-- 邀请、Collaborator 加入/移除、Owner 转让或退出；
+- 邀请邮箱的归属校验、成员移除、Owner 转让或退出；
 - MCP、通知、支付和任何前端页面。
 
 任务系统 migration 负责为已有 Organization 回填默认分组，并为后续新建 Organization 自动建立默认分组。任务 API 只开放已确认的最小能力，未列入 H6 的能力不创建占位接口。
@@ -78,13 +82,16 @@ Organization 属于客户协作空间，由 Hub User 创建和治理：
 - 只有 Owner 可以重命名、暂停、恢复和归档组织；
 - Admin User 通过独立后台 API 列出、查看和软删除 Organization，但不代替客户创建、重命名或变更业务状态。
 
-### 3.2 Membership 先保留模型，暂不开放治理
+### 3.2 Membership 模型与邮箱邀请治理
 
 - Membership 是组织访问控制的唯一依据，不用 `owner_hub_user_id` 直接代替成员查询；
 - Organization 创建时自动写入一条 `owner` Membership；
-- 表结构允许未来的 `collaborator`，但当前没有创建 Collaborator 的业务入口；
+- Collaborator 由邮箱邀请产生：接受邀请即写入一条 `collaborator` Membership，邀请本身不能指定其他角色；
+- `GET /api/v1/organizations/{id}/members` 对 Owner 与 Collaborator 同等开放，供前端区分“已是成员”和“可邀请”；
 - Owner Membership 当前不能被修改或软删除；当前不实现 Owner 转让；
 - 一个 Hub User 可以拥有多个 Organization Membership，在同一 Organization 内只能有一个角色。
+
+邀请的完整设计见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。
 
 ### 3.3 Developer Profile 独立于身份
 
@@ -152,7 +159,7 @@ Hub Worker 独占 PostgreSQL 的 `hub` Schema，拥有：
 - Hub 业务审计事件；
 - 后续的任务图、评论和工时模型。
 
-User Worker 继续独占 Hub User 与 Admin User 身份。Hub 表中的 User ID 都是逻辑引用，不建立跨 Schema 外键，也不直接读取 User 表。
+User Worker 继续独占 Hub User 与 Admin User 身份。Hub 表中的 User ID 都是逻辑引用，不建立跨 Schema 外键，也不直接读取 User 表；Hub 只在运行时通过用户服务的内部接口取展示名，不复制、不持久化账号资料。
 
 ### 4.2 调用与身份
 
@@ -164,6 +171,15 @@ User Worker 继续独占 Hub User 与 Admin User 身份。Hub 表中的 User ID 
 - Hub Worker 不直接暴露公网，Docker 网络也只把 Gateway 作为业务入口。
 
 Hub Worker 当前无法读取 User Worker 的账号状态。已由 Gateway 验证且未过期的 Hub User 或 Admin User JWT 在账号刚被禁用后仍可能短暂有效，该限制与现有短期访问令牌模型一致；Access JWT 主动撤销或逐请求状态查询不在本阶段范围。
+
+Hub Worker 会为成员与邀请视图读取账号展示名，链路是 Hub → User Worker 的 `POST /api/v1/internal/hub-users/lookup`：
+
+- 该路由只以服务绑定（Cloudflare）或容器网络（Docker）寻址，不出现在任何对外路由表与 OpenAPI 文档中；
+- 它不设共享密钥，只检查请求是否带 `X-Tenant-ID`：缺失即 `401`。防护完全依赖两条不变量——Gateway 在转发前
+  无条件删除 `X-Tenant-ID` 且从不注入它，以及 User Worker 不直接暴露公网；
+- 响应只含 `id`、`username`、`avatar_uri`，不含邮箱等用户敏感字段，单次最多 100 个 id；
+- 任一条不变量被破坏（例如 Gateway 将来开始注入租户标记），该路由必须立刻升级为共享密钥校验；
+- 跨服务失败、超时或未知 id 一律降级为 `username: null`，成员与邀请列表仍返回 `200`，客户端不得因此渲染内部 ID。
 
 ## 5. 领域模型
 
@@ -205,7 +221,7 @@ OrganizationMembership
 
 - 有效记录中的 `(organizationId, hubUserId)` 唯一；
 - 每个 Organization 最多一个 `owner` Membership；
-- 当前唯一写入路径在 Organization 创建事务中产生 Owner Membership；
+- Owner Membership 在 Organization 创建事务中写入；Collaborator Membership 只能由邀请接受事务写入；
 - 当前不提供会令 Organization 失去 Owner 的操作。
 
 ### 5.3 Developer Profile
@@ -234,7 +250,7 @@ AuditEvent
 ├── actorType: user | admin
 ├── actorId: UUID
 ├── action: string
-├── resourceType: organization | developer_profile | task_group | delivery_request | delivery_request_revision | task_node | task_node_comment | dependency_edge
+├── resourceType: organization | organization_invitation | developer_profile | task_group | delivery_request | delivery_request_revision | task_node | task_node_comment | dependency_edge
 ├── resourceId: UUID
 ├── organizationId: UUID | null
 ├── requestId: string
@@ -389,6 +405,38 @@ Task Node 评论使用扁平时间线，按 `(createdAt, id)` 正序稳定分页
 反应。评论不嵌入 Graph Document，也不直接改变 Delivery Request 修订、状态或 DAG。普通读取排除
 软删除评论；编辑和删除能力仍待后续确认。
 
+### 5.9 Organization Invitation
+
+```text
+OrganizationInvitation
+├── id: UUID
+├── organizationId: UUID（Hub 内部外键，ON DELETE RESTRICT）
+├── role: collaborator（唯一取值）
+├── email: string | null（trim + 小写后最长 320，接受后置空）
+├── tokenHash: string（SHA-256 十六进制 64 位，唯一）
+├── status: pending | accepted | expired | revoked
+├── invitedBy: UUID（发起人 Hub User，逻辑引用）
+├── expiresAt: timestamptz（创建时 now + 7 天）
+├── deliveryStatus: queued | sent | failed
+├── deliveryAttempts: int
+├── sentAt: timestamptz | null
+├── firstOpenedAt: timestamptz | null
+├── acceptedBy: UUID | null
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+```
+
+不变量：
+
+- `token_hash` 全局唯一，明文 token 不落库、不进路径、不进日志；
+- 同一 Organization 内 `LOWER(email)` 在 `status = 'pending'` 时唯一（部分唯一索引）；
+- `accepted`、`expired`、`revoked` 是终态；`expired` 由读取路径惰性判定，本服务不引入定时任务；
+- `status = 'accepted'` 必须带 `accepted_by`；`status = 'pending'` 必须带非空 `email`；
+- 接受邀请与写入 Collaborator Membership 在同一事务内完成。
+
+邀请不是访问凭证的载体之外的一切：邮箱只决定邮件送达对象，能出示 token 即可接受，因此接受后立即消费并清空
+邮箱。详细设计见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。
+
 ## 6. API 契约
 
 Gateway 对外地址以 `/hub` 开头；下表列出 Hub Worker 内部路径。例如，客户端访问 `/hub/api/v1/organizations`，Hub Worker 收到 `/api/v1/organizations`。
@@ -419,12 +467,19 @@ Gateway 对外地址以 `/hub` 开头；下表列出 Hub Worker 内部路径。�
 
 ### 6.1 Hub User Organization API
 
-| 方法    | 内部路径                     | 说明                                               |
-| ------- | ---------------------------- | -------------------------------------------------- |
-| `POST`  | `/api/v1/organizations`      | 创建 Organization；当前 Hub User 自动成为 Owner    |
-| `GET`   | `/api/v1/organizations`      | 分页列出当前 Hub User 具有有效 Membership 的组织   |
-| `GET`   | `/api/v1/organizations/{id}` | Member 读取组织，同时返回当前用户角色              |
-| `PATCH` | `/api/v1/organizations/{id}` | Owner 重命名，或执行允许的暂停、恢复和归档状态转换 |
+| 方法     | 内部路径                                                       | 说明                                               |
+| -------- | -------------------------------------------------------------- | -------------------------------------------------- |
+| `POST`   | `/api/v1/organizations`                                        | 创建 Organization；当前 Hub User 自动成为 Owner    |
+| `GET`    | `/api/v1/organizations`                                        | 分页列出当前 Hub User 具有有效 Membership 的组织   |
+| `GET`    | `/api/v1/organizations/{id}`                                   | Member 读取组织，同时返回当前用户角色              |
+| `GET`    | `/api/v1/organizations/{id}/members`                           | Member 分页列出组织成员，可按角色筛选              |
+| `PATCH`  | `/api/v1/organizations/{id}`                                   | Owner 重命名，或执行允许的暂停、恢复和归档状态转换 |
+| `POST`   | `/api/v1/organizations/{id}/invitations`                       | Member 创建定向邮箱邀请                            |
+| `GET`    | `/api/v1/organizations/{id}/invitations`                       | Member 分页列出邀请，可按状态筛选                  |
+| `POST`   | `/api/v1/organizations/{id}/invitations/{invitationId}/resend` | Owner 或发起人作废旧邀请并重发（返回 `201`）       |
+| `DELETE` | `/api/v1/organizations/{id}/invitations/{invitationId}`        | Owner 或发起人撤销邀请                             |
+| `GET`    | `/api/v1/invitations?token=...`                                | 匿名预览邀请，不消费 token                         |
+| `POST`   | `/api/v1/invitations/accept`                                   | 已登录 Hub User 接受邀请并成为 Collaborator        |
 
 未加入目标 Organization 的 Hub User 统一获得 `404`，不区分资源不存在与无权访问，避免枚举组织。
 
@@ -446,6 +501,10 @@ PATCH 只接受至少一个字段：
 ```
 
 Owner 身份来自当前 Membership，不允许通过 PATCH 修改。Collaborator 调用 PATCH 返回 `403`。
+
+邀请相关的边界：token 由后端生成且只以摘要落库，一律经 query 或 body 传递，不进入路径；邮箱只决定送达对象，
+不构成授权；邀请角色固定为 `collaborator`；24 小时滚动配额为单个发起人 20 条、单个组织 50 条，重发冷却 60 秒，
+超限与冷却都以 `409` 表达。详细规则见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。
 
 ### 6.2 Admin Organization API
 
@@ -541,6 +600,11 @@ Graph Mutation 的 URL `id` 必须等于请求体 `graph_id`。正式提交锁�
 | `420005` | 409  | 状态转换非法或唯一约束冲突                        |
 | `420006` | 400  | 头像对象不存在                                    |
 | `420007` | 503  | 头像存储暂时不可用                                |
+| `422001` | 400  | 邀请邮箱格式或长度不合法                          |
+| `422002` | 409  | 邀请超出 24 小时滚动配额                          |
+| `422003` | 409  | 邀请已过期、已消费或已撤销，不可接受              |
+| `422004` | 409  | 接受者已是组织成员，邀请同时转为 `revoked`        |
+| `422005` | 409  | 距上一次邀请投递不足冷却时间                      |
 | `421001` | 400  | 任务系统请求字段不合法                            |
 | `421002` | 401  | 任务系统接口缺少可信身份                          |
 | `421003` | 403  | 当前身份类型无权执行任务操作                      |
@@ -560,7 +624,11 @@ Graph 错误在统一响应的 `code` 字段使用稳定字符串，例如 `GRAP
 | 读取指定 Organization         | 否   | 只读             | 只读                  | 404                | 后台只读                     |
 | 重命名/变更 Organization 状态 | 否   | 是               | 否                    | 404                | 否                           |
 | 删除 Organization             | 否   | 否               | 否                    | 404                | 后台软删除                   |
-| 管理 Membership               | 否   | 本阶段无 API     | 本阶段无 API          | 否                 | 本阶段无 API                 |
+| 管理 Membership               | 否   | 读成员列表       | 读成员列表            | 404                | 无对外 API                   |
+| 创建/列出邮箱邀请             | 否   | 是               | 是                    | 404                | 否                           |
+| 重发/撤销邮箱邀请             | 否   | 是               | 仅自己发出的邀请      | 404                | 否                           |
+| 预览邮箱邀请                  | 是   | —                | —                     | —                  | —                            |
+| 接受邮箱邀请                  | 否   | 已是成员则 409   | 已是成员则 409        | 成为 Collaborator  | 否                           |
 | 管理普通任务分组              | 否   | 是               | 是                    | 404                | 否                           |
 | 移动 Delivery Request 分组    | 否   | 是               | 是                    | 404                | 否                           |
 | 创建/修订 Delivery Request    | 否   | 是               | 是                    | 404                | 否                           |
@@ -589,13 +657,14 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 
 实际 migration：
 
-| Migration | 内容                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------- |
-| `000002`  | 为 `organizations` 增加 `is_deleted`，并把现有索引调整为只覆盖未删除记录                    |
-| `000003`  | 增加 `organization_memberships`、约束、索引，并为已有 Organization 回填 Owner Membership    |
-| `000004`  | 增加 `developer_profiles`、软删除字段、约束与稳定分页索引                                   |
-| `000005`  | 增加 `audit_events` 与资源、Organization、Actor 查询索引                                    |
-| `000006`  | 增加任务分组、Delivery Request、修订历史、任务图、Graph Mutation 和节点评论，并回填默认分组 |
+| Migration | 内容                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `000002`  | 为 `organizations` 增加 `is_deleted`，并把现有索引调整为只覆盖未删除记录                                                 |
+| `000003`  | 增加 `organization_memberships`、约束、索引，并为已有 Organization 回填 Owner Membership                                 |
+| `000004`  | 增加 `developer_profiles`、软删除字段、约束与稳定分页索引                                                                |
+| `000005`  | 增加 `audit_events` 与资源、Organization、Actor 查询索引                                                                 |
+| `000006`  | 增加任务分组、Delivery Request、修订历史、任务图、Graph Mutation 和节点评论，并回填默认分组                              |
+| `000009`  | 增加 `organization_invitations`、token 摘要与 pending 邮箱唯一约束、邀请分页与配额索引，并扩展审计 `resource_type` CHECK |
 
 关键数据库规则：
 
@@ -612,6 +681,9 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 - Task Node Comment 通过外键归属 Task Node，作者 Hub User ID 仍是 User 上下文逻辑引用；
 - DAG 无环、Summary Node 必须存在、末端汇聚和状态转换不属于数据库强制契约，由对应 domain Module 在事务中校验；
 - Membership 使用独立 UUID 主键；只覆盖未删除记录的部分唯一索引分别保证成员不重复、一个 Organization 最多一个有效 Owner；
+- 邀请只保存 token 的 SHA-256 摘要（全局唯一索引），明文不落库；`(organization_id, LOWER(email))` 在 `status = 'pending'` 时唯一；
+- 邀请接受与 Collaborator Membership、审计事件在同一事务中提交；已有成员场景下的作废写入必须落在主事务之外，否则随异常回滚；
+- 邮件投递在事务提交之后执行，投递结果用 `UPDATE ... RETURNING` 回写，失败不回滚邀请；
 - 所有状态和角色使用 CHECK 约束；
 - 所有时间使用 `TIMESTAMPTZ`；
 - 业务 Repository 默认查询必须显式包含 `is_deleted = FALSE`；
@@ -642,6 +714,7 @@ apps/hub-worker/src/
 ```
 
 - domain 将 Entity 与 Drizzle table 作为同一份数据契约维护，不依赖 Hono、`pg` 或 platform；
+- Organization Module 内的邀请是同一聚合的成员治理用例：domain/app/service/infra/controller 各自扩展文件，不新建并列 Module；
 - 同一 Module 的对外 Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler；
 - Delivery Request、Task Graph 和 Task Discussion 不通过一个聚合 `TaskService` 互相调用；
 - Graph Mutation Module 拥有 revision、幂等、规划、持久化顺序和审计协作；
@@ -690,6 +763,7 @@ apps/hub-worker/src/
 - `000006` 为已有 Organization 回填无名称默认分组，并支持完整 up/down；
 - Delivery Request 状态 CHECK、修订号永久唯一、跨 Delivery Request 连边拒绝和自环拒绝；
 - Task Node 评论的节点外键、非空白正文、软删除过滤和稳定分页；
+- 邀请的 token 摘要唯一、pending 邮箱部分唯一索引、四态 CHECK、投递计数回写与惰性过期落库；
 - 数据库允许暂存尚未通过 DAG 业务校验的结构，不包含递归 DAG trigger/function；
 - 稳定分页不重复、不遗漏。
 
@@ -710,18 +784,18 @@ Adapter 契约和 migration 验证使用独立命令及专用测试库执行，�
 
 ## 11. 实施计划与审批门
 
-| 迭代 | 内容                                                                     | 完成条件                                   | 状态   |
-| ---- | ------------------------------------------------------------------------ | ------------------------------------------ | ------ |
-| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                  | 已完成 |
-| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过  | 已完成 |
-| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过  | 已完成 |
-| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过    | 已完成 |
-| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过     | 已完成 |
-| H5   | 成员治理：邀请、Collaborator、Owner 转让/退出                            | 另行确认权限矩阵和生命周期后启动           | 暂缓   |
-| H6   | 任务系统：分组、需求修订、状态、Graph Mutation、评论和 API               | 领域、事务、API、OpenAPI 和测试通过        | 已完成 |
-| H7   | 扩展客户协作流程                                                         | 评论编辑、删除和附件策略确认               | 暂缓   |
-| H8   | 工时、订阅额度与 MCP                                                     | 各领域规则分别确认                         | 暂缓   |
-| H9   | 本地 Agent API：显式组织上下文、任务/Version/User 审批、评论权限迁移     | Agent CLI SDD、OpenAPI、权限和并发测试通过 | 待实现 |
+| 迭代 | 内容                                                                     | 完成条件                                   | 状态     |
+| ---- | ------------------------------------------------------------------------ | ------------------------------------------ | -------- |
+| H0   | 审批本文，冻结当前范围、API、状态规则和错误码                            | 用户明确批准 `sdd-hub.md`                  | 已完成   |
+| H1   | 完成 Membership migration、事务能力、Organization 领域与 Repository      | up/down、回填、约束和 Repository 测试通过  | 已完成   |
+| H2   | 完成 Organization 对外/后台 Router、共享 Service、后台软删除、权限和审计 | 双 Router、数据范围、软删除、事务测试通过  | 已完成   |
+| H3   | 完成 Developer Profile migration、对外/后台 Router、共享 Service 和审计  | 双 Router、校验、读写权限、分页测试通过    | 已完成   |
+| H4   | 更新 OpenAPI 和文档，执行全仓质量门，修复回归                            | `pnpm check` 及 migration 集成验证通过     | 已完成   |
+| H5   | 成员治理：邮箱邀请与成员列表已实现；Owner 转让/退出/成员移除待确认       | 邀请状态机、配额、权限矩阵和契约测试通过   | 部分完成 |
+| H6   | 任务系统：分组、需求修订、状态、Graph Mutation、评论和 API               | 领域、事务、API、OpenAPI 和测试通过        | 已完成   |
+| H7   | 扩展客户协作流程                                                         | 评论编辑、删除和附件策略确认               | 暂缓     |
+| H8   | 工时、订阅额度与 MCP                                                     | 各领域规则分别确认                         | 暂缓     |
+| H9   | 本地 Agent API：显式组织上下文、任务/Version/User 审批、评论权限迁移     | Agent CLI SDD、OpenAPI、权限和并发测试通过 | 待实现   |
 
 H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设计偏差、验证结果和迭代记录，然后再进入下一迭代。任何会改变已审批资源范围、权限模型、公开 API 或数据库不变量的事项，都要先把提案写入本文并重新请求审批。
 
@@ -743,6 +817,14 @@ H1-H4 每完成一个迭代，都必须同步更新本文的状态、实际设�
 Service、Hub/Admin Router 与 OpenAPI。Hub User 节点评论入口只读；Admin 可以显式指定有效的 Developer
 Profile 创建评论，实际 Admin User 记录在审计中。`000008_task_comment_developer_profile` 会在存在无法自动
 映射的旧 Hub User 评论时中止，避免错误归属。实际工时和扩展评论能力仍未实现。
+
+组织邮箱邀请（H5 的一部分）已经实现：`hub.organization_invitations` 表与 `000009` migration、domain 状态机与
+纯函数、`InvitationService`、组织内邀请 Router 与匿名预览/接受 Router、成员列表入口，以及 port mock、HTTP
+集成和真实 PostgreSQL 契约测试。`InvitationEmailSender` 端口尚未注入实现，邀请停留在
+`delivery_status = 'queued'`；Resend 配置完成后只需在 bootstrap 与 docker 装配，不改动 Service 或 Router。
+分发邀请链接不依赖邮件：创建与重发的 201 响应一次性返回明文 `invite_token`，链接由客户端拼接。成员与邀请视图的
+展示名来自用户服务的内部批量接口，经 KV 缓存装饰，跨服务不可用时降级为 `null`。
+成员移除、Owner 转让和退出组织仍未实现。
 
 ## 13. 当前阶段验收标准
 
@@ -933,3 +1015,24 @@ H4 完成时必须满足：
 - Task System 通过 Organization Access 和 Developer Eligibility 能力协作，不再直接接收 Organization Repository，也不再由 Task Repository 查询 Developer Profile 表；
 - 保持数据库 migration、HTTP 路径、请求响应和错误码不变；
 - 文档版本更新为 0.20。
+
+### 2026-10-24 / H5 组织邮箱邀请
+
+- 新增独立 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)，承载状态机、授权矩阵、配额与 token 处理细节；
+- `000009_organization_invitation` 建表并扩展审计 `resource_type` CHECK，down 迁移在存在邀请审计时拒绝执行；
+- Organization Module 增加 `domain/invitation.ts`、`domain/email-delivery.ts`、`app/invitation-dto.ts`、`service/invitation-service.ts`、PostgreSQL Repository 与两个 Router（组织内邀请、匿名预览与接受）；
+- 邀请角色固定 `collaborator`，token 只存 SHA-256 摘要且经 query/body 传递，接受即消费并清空邮箱；
+- 24 小时滚动配额（发起人 20、组织 50）与 60 秒重发冷却统一以 `409` 表达，新增 `422001`—`422005` 错误码；
+- 补齐 `GET /api/v1/organizations/{id}/members`，Owner 与 Collaborator 同等可读，支持角色筛选与 cursor 分页；
+- Resend 尚未配置：`InvitationEmailSender` 端口未注入实现，邀请停在 `delivery_status = 'queued'`，入口与状态机已可用；
+- 集成测试发现并修复三处实现缺陷：投递结果未回写响应、重发先查重导致自我冲突、已有成员作废被主事务回滚；
+- 质量门通过：格式、Lint、TypeScript、48 个测试文件 232 项测试、OpenAPI 生成与一致性校验，以及真实 PostgreSQL 契约套件 10 项。
+
+### 2026-10-24 / H5 邀请前端契约补齐
+
+- 创建与重发的 201 响应改用 `CreatedOrganizationInvitationView`，一次性返回明文 `invite_token` 供邀请者复制链接；列表、预览、接受、审计与日志均不出现该字段，库内仍只存摘要；
+- 成员视图增加 `username`，邀请视图增加 `invited_by_username` 与 `accepted_by_username`，客户界面从此不需要渲染内部 ID；
+- Organization Module 新增 `UserDirectory` 端口、`HttpUserDirectory`（整页批量、≤100 分片、异常吞掉）与 `CachedUserDirectory`（KV + 60 秒负缓存哨兵），补名在事务之外执行；
+- 依赖装配新增 `HUB_USER_SERVICE`（Cloudflare 服务绑定）与 `HUB_USER_SERVICE_URL`（Docker）以及 `HUB_USER_DIRECTORY_CACHE_TTL_SECONDS`（默认 600），不新增 secret；两者都缺时视图退化为 `username: null`；
+- 配套用户服务内部批量查询路由 `POST /api/v1/internal/hub-users/lookup`，信任边界与失效条件见 §4.2；
+- 质量门通过：格式、Lint、TypeScript、50 个测试文件 253 项测试、OpenAPI 生成与一致性校验，以及真实 PostgreSQL 契约套件（邀请 10 项、任务图 25 项）。
