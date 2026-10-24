@@ -72,10 +72,13 @@ services:
       HUB_AGENT_API_KEY: ${HUB_AGENT_API_KEY:-}
       HUB_OSS_SERVICE_URL: http://oss:8080
       HUB_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
+      HUB_USER_SERVICE_URL: http://user:8080
     depends_on:
       postgres:
         condition: service_healthy
       oss:
+        condition: service_healthy
+      user:
         condition: service_healthy
     healthcheck:
       <<: *healthcheck
