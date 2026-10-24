@@ -169,7 +169,20 @@ Actor Type 是身份种类，不是 Organization Role。
 
 管理员目录与创建接口只接受 Gateway 注入的可信 `X-Admin-ID`。调用者必须存在且状态为 active；Hub User、匿名调用者和 disabled Admin User 均无权管理管理员账号。
 
-### 5.2 运维 API
+### 5.2 内部服务接口
+
+| 方法   | 路径                                | 调用方       | 说明                                          |
+| ------ | ----------------------------------- | ------------ | --------------------------------------------- |
+| `POST` | `/api/v1/internal/hub-users/lookup` | 其他后端服务 | 批量把 Hub User id 换成用户名与头像，不含邮箱 |
+
+请求体 `{ "ids": [<1..100 个 UUID>] }`，成功响应 `data.items` 为 `{ id, username, avatar_uri }`，未知或已软删除
+的 id 直接省略。
+
+**信任模型**：这条路由不做身份鉴权，只检查请求头 `X-Tenant-ID` 是否存在，缺失即 `401 / 410005`。它对外不可达
+依赖两条前提：Gateway 在转发前无条件删除客户端提交的 `X-Tenant-ID`（且从不注入该头），以及用户服务本身不直接
+暴露公网。任何会改动 Gateway 可信头处理、或把某个服务直接挂到公网的变更，都必须把这条路由升级为共享密钥校验。
+
+### 5.3 运维 API
 
 | 方法  | 路径             | 说明                   |
 | ----- | ---------------- | ---------------------- |
@@ -177,7 +190,7 @@ Actor Type 是身份种类，不是 Organization Role。
 | `GET` | `/readyz`        | 检查数据库连接         |
 | `GET` | `/api/v1/health` | 服务状态兼容接口       |
 
-### 5.3 错误码
+### 5.4 错误码
 
 | 错误码   | HTTP    | 含义                       |
 | -------- | ------- | -------------------------- |
@@ -675,3 +688,10 @@ mock。
 - 新增 `POST /api/v1/user/logout`，校验 Access JWT 的可信 Hub User 身份与请求中 Refresh JWT 的主体、Actor Type 一致；
 - Hub User 与 Admin User 共用单 Token 撤销逻辑，撤销表只保存 `jti`、主体、到期时间和撤销时间；
 - 新增 DTO、Service 和 HTTP 回归测试，并更新 OpenAPI 契约。
+
+### 2026-10-24 / U24
+
+- 新增 `POST /api/v1/internal/hub-users/lookup`：单次最多 100 个 Hub User id，返回用户名与头像，供 Hub 的组织成员与邀请视图补显示名；
+- Repository 新增 `findHubUsersByIds`，只投影 `id/username/avatar_uri` 三列，未知与已软删除的 id 直接省略；
+- 该路由不做身份鉴权，只要求 `X-Tenant-ID` 存在，对外不可达依赖 Gateway 剥离该头与服务不直接暴露公网（见 §5.2 信任模型）；
+- 补充批量去重、空集合与超限拒绝、缺失内部头 401、响应不含邮箱的回归测试。

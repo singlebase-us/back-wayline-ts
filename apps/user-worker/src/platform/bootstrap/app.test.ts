@@ -323,6 +323,49 @@ describe("user worker", () => {
     expect(malformed.status).toBe(400);
   });
 
+  it("gates the internal profile lookup on the tenant marker and never returns email", async () => {
+    const { app, service } = fixture();
+    const tenant = "b7c808f9-7979-4cb5-ac33-79b21c5befdb";
+    vi.mocked(service.lookupHubUserProfiles).mockResolvedValue([
+      { id: userId, username: "Alice", avatarUri: null },
+    ]);
+    const lookupRequest = (tenantId: string | null, ids: string[]) =>
+      app.request("http://user/api/v1/internal/hub-users/lookup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(tenantId ? { "X-Tenant-ID": tenantId } : {}),
+        },
+        body: JSON.stringify({ ids }),
+      });
+
+    const anonymous = await lookupRequest(null, [userId]);
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.json()).toEqual({ code: 410005, message: "authentication required" });
+    expect(service.lookupHubUserProfiles).not.toHaveBeenCalled();
+
+    const lookup = await lookupRequest(tenant, [userId]);
+    expect(lookup.status).toBe(200);
+    // 响应只有名字和头像：toEqual 的严格形状保证邮箱与密码散列不会被序列化出去。
+    expect(await lookup.json()).toEqual({
+      code: 0,
+      message: "ok",
+      data: { items: [{ id: userId, username: "Alice", avatar_uri: null }] },
+    });
+    expect(service.lookupHubUserProfiles).toHaveBeenCalledWith([userId]);
+
+    expect((await lookupRequest(tenant, [])).status).toBe(400);
+    expect((await lookupRequest(tenant, ["not-a-uuid"])).status).toBe(400);
+    expect(
+      (
+        await lookupRequest(
+          tenant,
+          Array.from({ length: 101 }, () => userId),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
   it("publishes JWKS and reports readiness independently from service mocks", async () => {
     let pings = 0;
     const { app } = fixture({ check: async () => void (pings += 1) });

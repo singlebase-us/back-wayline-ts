@@ -14,6 +14,7 @@ import {
 import type { JwksProvider } from "../../module/user/app/dto";
 import { createAdminHubUserRouter } from "../../module/user/controller/admin-hub-user-router";
 import { createAdminUserRouter } from "../../module/user/controller/admin-user-router";
+import { createInternalHubUserRouter } from "../../module/user/controller/internal-hub-user-router";
 import { createUserRouter } from "../../module/user/controller/user-router";
 import type { PasswordHasher } from "../../module/user/domain/password-hasher";
 import type { AvatarStorage } from "../../module/user/domain/avatar-storage";
@@ -98,6 +99,7 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
   app.route("/", createCliAuthRouter(dependencies.cliAuth));
   app.route("/", createAdminUserRouter(service));
   app.route("/", createAdminHubUserRouter(service));
+  app.route("/", createInternalHubUserRouter(service));
   return app;
 }
 
