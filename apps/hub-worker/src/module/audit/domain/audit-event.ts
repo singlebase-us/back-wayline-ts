@@ -2,6 +2,7 @@ import { jsonb, pgSchema, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 
 export type AuditResourceType =
   | "organization"
+  | "organization_invitation"
   | "developer_profile"
   | "task_group"
   | "delivery_request"
