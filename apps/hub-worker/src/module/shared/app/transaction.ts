@@ -3,7 +3,10 @@ import type { DeliveryRequestRepository } from "../../delivery-request/domain/re
 import type { DeveloperEligibility } from "../../developer-profile/domain/eligibility";
 import type { DeveloperProfileRepository } from "../../developer-profile/domain/repository";
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
-import type { OrganizationRepository } from "../../organization/domain/repository";
+import type {
+  InvitationRepository,
+  OrganizationRepository,
+} from "../../organization/domain/repository";
 import type { WorkflowStore } from "../../delivery-request/domain/workflow-store";
 import type { TaskExecutionStore } from "../../task-execution/domain/store";
 import type { TaskDiscussionStore } from "../../task-discussion/domain/store";
@@ -18,6 +21,11 @@ interface AuditedRepositories {
 
 export interface OrganizationRepositories extends AuditedRepositories {
   organizations: OrganizationRepository;
+}
+
+export interface InvitationRepositories extends AuditedRepositories {
+  organizations: OrganizationRepository;
+  invitations: InvitationRepository;
 }
 
 export interface DeveloperProfileRepositories extends AuditedRepositories {
@@ -57,6 +65,7 @@ export type DeliveryRequestContextTransaction = Transaction<
 >;
 
 export type HubRepositories = OrganizationRepositories &
+  InvitationRepositories &
   DeveloperProfileRepositories &
   DeliveryRequestRepositories &
   TaskGraphRepositories &
@@ -64,6 +73,7 @@ export type HubRepositories = OrganizationRepositories &
   TaskDiscussionRepositories;
 
 export type OrganizationTransaction = Transaction<OrganizationRepositories>;
+export type InvitationTransaction = Transaction<InvitationRepositories>;
 export type DeveloperProfileTransaction = Transaction<DeveloperProfileRepositories>;
 export type DeliveryRequestTransaction = Transaction<DeliveryRequestRepositories>;
 export type TaskGraphTransaction = Transaction<TaskGraphRepositories>;

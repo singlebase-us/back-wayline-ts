@@ -5,6 +5,7 @@ import { PostgresDeliveryRequestRepository } from "../../module/delivery-request
 import { PostgresDeveloperProfileRepository } from "../../module/developer-profile/infra/postgres-developer-profile-repository";
 import { PostgresDeveloperEligibility } from "../../module/developer-profile/infra/postgres-developer-eligibility";
 import { PostgresOrganizationAccess } from "../../module/organization/infra/postgres-organization-access";
+import { PostgresOrganizationInvitationRepository } from "../../module/organization/infra/postgres-organization-invitation-repository";
 import { PostgresOrganizationRepository } from "../../module/organization/infra/postgres-organization-repository";
 import { PostgresTaskExecutionStore } from "../../module/task-execution/infra/postgres-task-execution-store";
 import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
@@ -30,6 +31,7 @@ export class PostgresHubTransaction implements HubTransaction {
       const workflow = new PostgresWorkflowStore(provider);
       return await operation({
         organizations: new PostgresOrganizationRepository(provider),
+        invitations: new PostgresOrganizationInvitationRepository(provider),
         developerProfiles: new PostgresDeveloperProfileRepository(provider),
         organizationAccess: this.caches.organizationAccess
           ? this.caches.organizationAccess.decorate(organizationAccess)

@@ -9,6 +9,7 @@ import {
 import type {
   OrganizationForUser,
   OrganizationListQuery,
+  OrganizationMemberListQuery,
   OrganizationRepository,
   SoftDeleteOrganizationResult,
 } from "../domain/repository";
@@ -60,6 +61,27 @@ export class PostgresOrganizationRepository implements OrganizationRepository {
         )
         .limit(1);
       return rows[0] ?? null;
+    });
+  }
+
+  async listMembers(
+    organizationId: string,
+    query: OrganizationMemberListQuery,
+  ): Promise<OrganizationMembership[]> {
+    return await this.database.withDatabase(async (database) => {
+      const conditions = [
+        eq(organizationMemberships.organizationId, organizationId),
+        eq(organizationMemberships.isDeleted, false),
+      ];
+      if (query.role) conditions.push(eq(organizationMemberships.role, query.role));
+      const cursorCondition = membershipCursorCondition(query);
+      if (cursorCondition) conditions.push(cursorCondition);
+      return await database
+        .select()
+        .from(organizationMemberships)
+        .where(and(...conditions))
+        .orderBy(desc(organizationMemberships.createdAt), desc(organizationMemberships.id))
+        .limit(query.limit);
     });
   }
 
@@ -140,5 +162,16 @@ function organizationCursorCondition(query: OrganizationListQuery) {
   return or(
     lt(organizations.createdAt, query.cursor.createdAt),
     and(eq(organizations.createdAt, query.cursor.createdAt), lt(organizations.id, query.cursor.id)),
+  );
+}
+
+function membershipCursorCondition(query: OrganizationMemberListQuery) {
+  if (!query.cursor) return undefined;
+  return or(
+    lt(organizationMemberships.createdAt, query.cursor.createdAt),
+    and(
+      eq(organizationMemberships.createdAt, query.cursor.createdAt),
+      lt(organizationMemberships.id, query.cursor.id),
+    ),
   );
 }
