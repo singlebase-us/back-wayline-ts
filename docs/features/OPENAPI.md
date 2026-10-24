@@ -24,6 +24,7 @@ make api-gateway
 make api-user
 make api-hub
 make api-ai
+make api-oss
 ```
 
 生成结果延续原 Go 服务的目录约定：

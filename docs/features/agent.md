@@ -6,7 +6,8 @@
 >
 > Hub CLI API：[Hub CLI API 设计](../sdd/sdd-cli-api.md)
 >
-> CLI 工具设计由 `wayline-cli/docs/sdd-cli-tools.md` 维护。
+> CLI 命令与 Skill 设计由外部仓库 `skill-wayline` 维护（`README.md` 与 `skills/*/SKILL.md`）；
+> 早期 Go CLI 的 `wayline-cli-deprecated/docs/sdd-cli-tools.md` 只作历史参考。
 >
 > **协议前置：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Agent、Skill、CLI 与 Hub 之间所有 Task Graph 通信的权威基础。任何 Agent 接入都必须按 [Task Graph 协议契约](../contracts/task-graph/README.md) 读取和生成任务图，不得自定义平行格式。
 
@@ -102,13 +103,17 @@ changes_requested
 ## 6. 本地 Agent 与 Hub 边界
 
 Agent 宿主保存自己的 Conversation 并在本地分析代码库。Wayline 不复制对话、思考过程或模型运行，
-通过 Hub Agent API 提供 Organization 和执行态只读，以及当前 Hub User 有权执行的任务分组、需求、
-Version 和 User 一侧审批能力。节点评论属于执行态，Agent 不能写入。
+Agent 通过 CLI 走 Gateway 的 CLI 白名单复用 Hub User API，获得 Organization 和执行态只读，以及当前
+Hub User 有权执行的任务分组、需求、Version 和 User 一侧审批能力。节点评论属于执行态，Agent 不能写入。
+旧的 `/internal/v1/...` Hub Agent API 与 `HUB_AGENT_API_KEY` 属于已废弃 AI Worker 接入方案，只为兼容
+暂时保留，当前产品不得使用。
 
 代码库默认不上传 Wayline 服务端；CLI 只传输用户明确提交的最终 Task Graph、必要的业务字段和可选
 代码证据摘要。Agent 宿主的代码访问能力与隔离由客户本地工具控制。
 
 CLI 使用当前 Hub User 明确授权的受限凭证；Agent 不是独立身份，也不是 Organization Member。
-Hub 将 Version 和审计归因到该 Hub User，同时记录 `agent_cli` 调用渠道。Agent 不取得 Edit Lease，
+Hub 将 Version 和审计归因到该 Hub User（`actor_type = user`）并记录 `request_id`；当前
+`hub.audit_events` 没有调用渠道和 CLI Session 字段，`agent_cli` 渠道归因仍属未实现的设计。
+Agent 不取得 Edit Lease，
 提交 Version 时继续使用 `expected_current_version_id` 做乐观并发校验。Version 提交与发起审批是两个
 独立动作；User 与 Admin 都批准精确 Candidate 后，Hub 才自动发布。

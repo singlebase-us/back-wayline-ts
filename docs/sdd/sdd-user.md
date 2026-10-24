@@ -1,10 +1,10 @@
 # User Worker 软件设计说明
 
-> 状态：MVP U23 已完成
+> 状态：MVP U25 已完成
 >
-> 版本：0.23
+> 版本：0.25
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-25
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 
@@ -138,32 +138,42 @@ Actor Type 是身份种类，不是 Organization Role。
 
 ### 5.1 业务 API
 
-| 方法     | 路径                           | 调用方     | 说明                               |
-| -------- | ------------------------------ | ---------- | ---------------------------------- |
-| `POST`   | `/api/v1/user/register`        | 匿名       | 注册 Hub User 并返回两种 JWT       |
-| `POST`   | `/api/v1/user/login`           | 匿名       | Hub User 登录并返回两种 JWT        |
-| `POST`   | `/api/v1/user/oauth/google`    | 匿名       | Google ID Token 登录               |
-| `POST`   | `/api/v1/user/oauth/github`    | 匿名       | GitHub 授权码与 PKCE 登录          |
-| `POST`   | `/api/v1/user/token/refresh`   | 匿名       | 使用 Hub Refresh JWT 换取 Access   |
-| `POST`   | `/api/v1/user/logout`          | Hub User   | 撤销本人提交的 Hub Refresh JWT     |
-| `GET`    | `/api/v1/user/me`              | Hub User   | 根据可信 `X-User-ID` 返回本人资料  |
-| `PATCH`  | `/api/v1/user/me`              | Hub User   | 更新本人昵称                       |
-| `POST`   | `/api/v1/user/contact`         | Hub User   | 完整替换本人的联系方式 JSON        |
-| `POST`   | `/api/v1/user/avatar`          | Hub User   | 上传头像图片，返回 OSS object path |
-| `PATCH`  | `/api/v1/user/avatar`          | Hub User   | 验证并保存头像 OSS object path     |
-| `POST`   | `/api/v1/admin/login`          | 匿名       | Admin User 登录并返回两种 JWT      |
-| `POST`   | `/api/v1/admin/token/refresh`  | 匿名       | 使用 Admin Refresh JWT 换取 Access |
-| `POST`   | `/api/v1/admin/logout`         | Admin User | 撤销当前 Admin Refresh JWT         |
-| `POST`   | `/api/v1/admin/users`          | Admin User | 创建新的 Admin User                |
-| `GET`    | `/api/v1/admin/users`          | Admin User | 分页和状态筛选 Admin User          |
-| `GET`    | `/api/v1/admin/users/{id}`     | Admin User | 获取 Admin User 详情               |
-| `PATCH`  | `/api/v1/admin/users/{id}`     | Admin User | 编辑资料、禁用或启用 Admin User    |
-| `DELETE` | `/api/v1/admin/users/{id}`     | Admin User | 软删除 Admin User                  |
-| `GET`    | `/api/v1/admin/hub-users`      | Admin User | 分页、状态筛选和搜索 Hub User      |
-| `GET`    | `/api/v1/admin/hub-users/{id}` | Admin User | 获取 Hub User 详情                 |
-| `PATCH`  | `/api/v1/admin/hub-users/{id}` | Admin User | 编辑资料、禁用或启用 Hub User      |
-| `DELETE` | `/api/v1/admin/hub-users/{id}` | Admin User | 软删除 Hub User                    |
-| `GET`    | `/.well-known/jwks.json`       | Gateway    | 发布 JWT 验签公钥                  |
+| 方法     | 路径                                              | 调用方             | 说明                                                              |
+| -------- | ------------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
+| `POST`   | `/api/v1/user/register`                           | 匿名               | 注册 Hub User 并返回两种 JWT                                      |
+| `POST`   | `/api/v1/user/login`                              | 匿名               | Hub User 登录并返回两种 JWT                                       |
+| `POST`   | `/api/v1/user/oauth/google`                       | 匿名               | Google ID Token 登录                                              |
+| `POST`   | `/api/v1/user/oauth/github`                       | 匿名               | GitHub 授权码与 PKCE 登录                                         |
+| `POST`   | `/api/v1/user/token/refresh`                      | 匿名               | 使用 Hub Refresh JWT 换取 Access                                  |
+| `POST`   | `/api/v1/user/logout`                             | Hub User           | 撤销本人提交的 Hub Refresh JWT                                    |
+| `GET`    | `/api/v1/user/me`                                 | Hub User           | 根据可信 `X-User-ID` 返回本人资料                                 |
+| `PATCH`  | `/api/v1/user/me`                                 | Hub User           | 更新本人昵称                                                      |
+| `POST`   | `/api/v1/user/contact`                            | Hub User           | 完整替换本人的联系方式 JSON                                       |
+| `POST`   | `/api/v1/user/avatar`                             | Hub User           | 上传头像图片，返回 OSS object path                                |
+| `PATCH`  | `/api/v1/user/avatar`                             | Hub User           | 验证并保存头像 OSS object path                                    |
+| `POST`   | `/api/v1/admin/login`                             | 匿名               | Admin User 登录并返回两种 JWT                                     |
+| `POST`   | `/api/v1/admin/token/refresh`                     | 匿名               | 使用 Admin Refresh JWT 换取 Access                                |
+| `POST`   | `/api/v1/admin/logout`                            | Admin User         | 撤销当前 Admin Refresh JWT                                        |
+| `POST`   | `/api/v1/admin/users`                             | Admin User         | 创建新的 Admin User                                               |
+| `GET`    | `/api/v1/admin/users`                             | Admin User         | 分页和状态筛选 Admin User                                         |
+| `GET`    | `/api/v1/admin/users/{id}`                        | Admin User         | 获取 Admin User 详情                                              |
+| `PATCH`  | `/api/v1/admin/users/{id}`                        | Admin User         | 编辑资料、禁用或启用 Admin User                                   |
+| `DELETE` | `/api/v1/admin/users/{id}`                        | Admin User         | 软删除 Admin User                                                 |
+| `GET`    | `/api/v1/admin/hub-users`                         | Admin User         | 分页、状态筛选和搜索 Hub User                                     |
+| `GET`    | `/api/v1/admin/hub-users/{id}`                    | Admin User         | 获取 Hub User 详情                                                |
+| `PATCH`  | `/api/v1/admin/hub-users/{id}`                    | Admin User         | 编辑资料、禁用或启用 Hub User                                     |
+| `DELETE` | `/api/v1/admin/hub-users/{id}`                    | Admin User         | 软删除 Hub User                                                   |
+| `GET`    | `/.well-known/jwks.json`                          | Gateway            | 发布 JWT 验签公钥                                                 |
+| `POST`   | `/api/v1/user/cli/device-authorizations`          | CLI（匿名）        | 创建设备授权请求，返回 user_code、device_code 与 verification URI |
+| `POST`   | `/api/v1/user/cli/device-authorizations/inspect`  | Hub User（浏览器） | 按 `user_code` 查看待确认的授权请求                               |
+| `POST`   | `/api/v1/user/cli/device-authorizations/decision` | Hub User（浏览器） | 批准或拒绝该授权请求                                              |
+| `POST`   | `/api/v1/user/cli/token`                          | CLI（匿名）        | 用 `device_code` 换取 CLI Token，或用 `refresh_token` 原子轮换    |
+| `GET`    | `/api/v1/user/cli/session`                        | CLI                | 读取当前 CLI Session                                              |
+| `DELETE` | `/api/v1/user/cli/session`                        | CLI                | 撤销当前 CLI Session                                              |
+
+CLI 设备授权链路的完整设计见 [CLI 设备授权与会话](./sdd-agent-cli-auth.md)；`/cli/activate`
+激活页由前端仓库实现，User Worker 只提供 `inspect`/`decision` 接口。Gateway 只对
+`azp=wayline-cli` 的 CLI Access JWT 放行额外的 method/path 白名单。
 
 明确不提供 `/api/v1/admin/register`。
 
@@ -258,7 +268,8 @@ Actor Type 是身份种类，不是 Organization Role。
 
 - 算法：RS256；
 - Header：`alg`、`kid`；
-- Claims：`sub`、`actor_type`、`token_use`、`iss`、`aud`、`jti`、`iat`、`exp`；
+- Claims：`sub`、`actor_type`、`token_use`、`iss`、`aud`、`jti`、`iat`、`exp`；CLI Access JWT
+  额外携带 `azp`（client id）与 `sid`（CLI Session id），浏览器签发的 Access JWT 不含这两项；
 - 私钥只从运行时 Secret 或只读 Secret 文件加载；
 - JWKS 只发布 RSA 公钥参数，不返回私钥信息。
 
@@ -339,6 +350,8 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 | `user.admin_user`               | Admin User 身份和凭据                    |
 | `user.hub_user_identity`        | Google/GitHub 外部身份与 Hub User 的绑定 |
 | `user.refresh_token_revocation` | 已撤销 Hub/Admin Refresh JWT 的 `jti`    |
+| `user.cli_device_authorization` | CLI 设备授权请求：code、状态、过期时间   |
+| `user.cli_session`              | 已批准的 CLI 会话、Refresh 链与撤销状态  |
 
 约束：
 
@@ -695,3 +708,9 @@ mock。
 - Repository 新增 `findHubUsersByIds`，只投影 `id/username/avatar_uri` 三列，未知与已软删除的 id 直接省略；
 - 该路由不做身份鉴权，只要求 `X-Tenant-ID` 存在，对外不可达依赖 Gateway 剥离该头与服务不直接暴露公网（见 §5.2 信任模型）；
 - 补充批量去重、空集合与超限拒绝、缺失内部头 401、响应不含邮箱的回归测试。
+
+### 2026-10-25 / U25
+
+- 文档同步：CLI 设备授权与会话链路纳入 §5.1 路由表、§6.5 Claims 与 §7 表清单；
+- `user.cli_device_authorization` 与 `user.cli_session` 由 `migrations/user/000006_add-cli-auth.up.sql` 引入；
+- CLI Access JWT 补充 `azp` 与 `sid` 两项 Claim，Gateway 据此识别 CLI 调用并施加白名单。

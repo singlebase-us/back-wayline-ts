@@ -1,12 +1,13 @@
 # Hub CLI API 设计
 
-> 状态：设计稿
+> 状态：User CLI API 已实现；Admin CLI API 仍是设计稿
 >
-> 版本：0.1
+> 版本：0.2
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-25
 >
-> CLI 命令与能力边界由 `wayline-cli/docs/sdd-cli-tools.md` 维护。
+> CLI 命令与能力边界由外部仓库 `skill-wayline` 维护（`README.md` 与 `skills/*/SKILL.md`）；
+> 早期 Go CLI 的 `wayline-cli-deprecated/docs/sdd-cli-tools.md` 只作历史参考。
 >
 > 鉴权设计：[Agent CLI 接入与鉴权](./sdd-agent-cli-auth.md)
 >
@@ -86,16 +87,17 @@ interface OrganizationBoundary {
 
 ### 4.1 WorkflowService
 
-`WorkflowService` 保留一个类，但拆分两类公开用例：
+`WorkflowService` 保留一个类，但拆分两类公开用例（下列即落地后的方法名）：
 
 ```ts
-saveInteractive(context, requestId, inputWithLease)
-restoreInteractive(context, requestId, versionId, inputWithLease)
+save(actor, id, inputWithLease, requestId)
+restore(actor, id, versionId, inputWithLease, requestId)
 
-submitVersion(context, requestId, submission, boundary?)
+submitVersion(actor, id, submission, requestId, boundary?)
 ```
 
-三者在完成各自前置校验后调用同一个私有 `appendVersionInTransaction`，统一完成：
+在线入口在完成前置校验后进入私有 `saveInTransaction`，离线提交在比较 expected Current 后走同样的
+持久化步骤，统一完成：
 
 1. 规范化和校验 Version Payload；
 2. 计算内容 hash；
@@ -104,18 +106,22 @@ submitVersion(context, requestId, submission, boundary?)
 5. 更新 `current_version_id` 和 `lock_version`；
 6. 写入审计。
 
-区别仅在前置条件：
+区别仅在前置条件与审计动作：
 
-- `saveInteractive` / `restoreInteractive`：验证在线编辑 Lease，再比较 expected Current；
-- `submitVersion`：不读取 Lease，直接比较 expected Current；
-- 两类入口都必须锁定 Delivery Request，并且都不得跳过 expected Current。
+- `save` / `restore`：验证在线编辑 Lease，再比较 expected Current，审计记录
+  `delivery_request.version_saved`；
+- `submitVersion`：不读取 Lease，直接比较 expected Current，`is_autosaved` 固定为 `false`，审计记录
+  `delivery_request.version_submitted`；
+- 两类入口都必须锁定 Delivery Request，并且都不得跳过 expected Current；
+- `submitVersion` 明确拒绝 `actor.type === "agent"`，Agent 内部身份不能走离线提交。
 
-旧的 `actor.type = agent` 和 `source_agent_analysis_id` 不进入新 API。User CLI 使用真实 Hub User Actor；
-Admin CLI 使用真实 Admin User Actor。
+旧的 `actor.type = agent` 和 `source_agent_analysis_id` 不进入新 API，仅留在已废弃的内部 Router 中。
+User CLI 使用真实 Hub User Actor；Admin CLI 使用真实 Admin User Actor。
 
 ### 4.2 CLI Version 提交 DTO
 
-请求 body 使用一个共享基础 Schema：
+User CLI 已落地的请求体是 `app/workflow-dto.ts` 中的 `offlineVersionSubmissionSchema`：`.strict()`，
+`source` 只接受 `type = "payload"`。请求 body 使用一个共享基础 Schema：
 
 ```json
 {
@@ -132,7 +138,8 @@ Admin CLI 使用真实 Admin User Actor。
 }
 ```
 
-Admin CLI 的 `version restore` 复用同一 Service，并允许另一种 source：
+下列 `type = "version"` source 属于尚未实现的 Admin CLI 离线恢复，User CLI 提交会因 `.strict()`
+判别联合直接拒绝：
 
 ```json
 {
@@ -195,6 +202,9 @@ Admin API 或直接发布接口。普通浏览器 Access JWT 不受 CLI 白名�
 
 ## 6. Admin CLI API
 
+下表是尚未实现的设计：Hub 目前只在 User 前缀注册 `/context` 与 `/version-submissions`
+（`createOfflineWorkflowRouter` 使用完整绝对路径），Admin 前缀没有对应入口。
+
 Admin CLI 复用现有 `/api/v1/admin` API，不复制只读和执行态端点。仅新增一个与在线保存语义不同的
 Version Submission 入口：
 
@@ -225,18 +235,20 @@ Admin CLI 的命令白名单用于缩小 Agent 工具面，不是降低 Admin To
 ### 7.1 文件边界
 
 ```text
-module/<domain>/app/dto.ts             # 领域请求和响应 Schema
-module/delivery-request/app/workflow-dto.ts
-module/delivery-request/app/context-dto.ts
-module/<domain>/controller/<domain>-http.ts  # Presenter
-module/<domain>/controller/*-router.ts       # 只声明 Route 和调用 Service
-module/shared/app/cli-context.ts             # 可信 CLI Context 类型
-module/shared/controller/cli-http.ts         # 从可信 Header 提取 CLI Context
+module/<domain>/app/dto.ts                    # 领域请求和响应 Schema
+module/delivery-request/app/workflow-dto.ts    # 已落地：保存、离线提交、Change 输入 Schema
+module/<domain>/controller/<domain>-http.ts    # Presenter
+module/<domain>/controller/*-router.ts         # 声明 Route 和调用 Service
+module/shared/app/context.ts                   # 已落地：OrganizationBoundary
+module/shared/controller/http.ts               # 已落地：actorFromRequest 与错误响应 Schema
 ```
 
-当前定义在 `workflow-router.ts` 内的 `versionSchema`、`changeSchema`、`leaseSchema` 和 `diffSchema` 应移到
-`workflow-dto.ts`；`presentVersion`、`presentChange`、`presentLease` 和 `presentDiff` 应移到
-`workflow-http.ts`。这样 Web、Agent 和 Admin Router 可以直接复用，且 OpenAPI 只有一组稳定 Schema ID。
+输入 Schema 已收敛到 `app/workflow-dto.ts`（`saveVersionSchema`、`agentSaveVersionSchema`、
+`offlineVersionSubmissionSchema`、`restoreVersionSchema`、`leaseTokenSchema`、`createChangeSchema`、
+`changeCommandSchema`）。仍待移动的是响应侧：`versionSchema`、`changeSchema`、`diffSchema` 以及
+`presentVersion`、`presentLease`、`presentChange` 目前定义在 `workflow-router.ts`，`contextSchema`
+定义在 `offline-workflow-router.ts`，应移入 `app/workflow-dto.ts` 与独立的 `workflow-http.ts`，
+让 Web、Agent 和 Admin Router 直接复用，且 OpenAPI 只有一组稳定 Schema ID。
 
 ### 7.2 组合规则
 
@@ -251,15 +263,17 @@ module/shared/controller/cli-http.ts         # 从可信 Header 提取 CLI Conte
 
 ## 8. `delivery-request context`
 
-两个 CLI 共用 `DeliveryRequestContextQuery`。它必须通过单条聚合查询或可重复读的只读事务，在同一一致性
-快照内返回：
+两个 CLI 共用 `DeliveryRequestContextQuery`（Admin 一侧尚未实现，Query 当前只接受 Hub User Actor）。
+它在一个事务内依次读取 Organization、Membership、锁定 Delivery Request、Current、Published 和开放
+Change，因此返回的是一致性快照，同时也会与并发写入互相排队：
 
 - Organization ID、名称，以及 User CLI 当前 Membership role；
 - Delivery Request 当前字段与 `lock_version`；
 - Current 完整 Version；
-- Published 与 Current 不同时的 Published Version；
+- Published 与 Current 不同时的 Published Version（两者相同时 `published_version` 复用 Current 的
+  读取结果，响应中不再重复）；
 - 当前开放 Change、双方确认状态及 `lock_version`；
-- 服务端支持的 Task Graph 和 CLI API Schema 版本。
+- 服务端支持的 Task Graph 和 CLI API Schema 版本（`task-graph-version/v1` 与 `graph-document/v3`）。
 
 不嵌入无界数据：Version 历史、全部评论、完整 Developer Profile 列表和 Audit Event 必须通过独立分页
 端点读取。
@@ -313,13 +327,16 @@ Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接�
 
 ## 12. 实施顺序
 
-1. 仅重构 DTO 和 Presenter 位置，保持现有 HTTP 行为不变；
-2. 增加 `HubCallContext`、CLI Context 提取和可选 Organization boundary；
-3. 增加 `DeliveryRequestContextQuery`，供两个 CLI 使用；
-4. 实现 Agent Organization、Task Group、Delivery Request 和只读上下文；
-5. 实现共享 `WorkflowService.submitVersion`、Version Submission DTO、幂等存储和并发测试；
-6. 接入 User Agent Version/Change API；
+1. **部分完成：**输入 DTO 已集中到 `app/workflow-dto.ts`；响应 Schema 与 Presenter 仍在 Router 内，
+   待继续迁移；
+2. **已完成：**可信 Header 提取（`shared/controller/http.ts`）与 `OrganizationBoundary`
+   （`shared/app/context.ts`）；
+3. **已完成：**`DeliveryRequestContextQuery`，当前只服务 User CLI；
+4. **已完成：**User CLI 的 Organization 只读、Task Group、Delivery Request 与 context；
+5. **已完成：**共享 `WorkflowService.submitVersion`、Version Submission DTO 与并发校验，不增加幂等
+   存储；
+6. **已完成：**User CLI 的 Version/Change API 接入；
 7. 接入 Admin 无 Lease Version Submission，并回归在线 Lease 保存；
-8. 补齐 Task Graph、Execution、Developer Profile 和 Discussion 路由；
-9. 生成 Agent OpenAPI 子集，在真实 Cloudflare Dev 环境验证后再实现对应 CLI 命令；
+8. **已完成：**Task Graph、Execution、Developer Profile 和 Discussion 只读路由进入 CLI 白名单；
+9. **已完成：**CLI 复用 Hub 完整 OpenAPI，不生成 Agent 子集文档；
 10. 新链路稳定后移除旧 Internal Agent API、共享密钥和 `source_agent_analysis_id`。

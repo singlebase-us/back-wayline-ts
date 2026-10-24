@@ -36,7 +36,11 @@ make up
 3. 校验 Compose 模型；
 4. 构建包含五个 Node.js bundle 的共享镜像；
 5. 启动 PostgreSQL、User、Hub、AI、OSS、Gateway，并等待健康检查通过；
-6. 使用 `golang-migrate` 执行 User 与 Hub 数据库 migration。
+6. 使用 `golang-migrate` 依次执行 User、Hub、AI 数据库 migration。
+
+健康检查探针是各容器的 `GET /readyz`，`interval 5s`、`timeout 3s`、`retries 20`、
+`start_period 5s`。启动顺序由 `depends_on: service_healthy` 约束：User 依赖 PostgreSQL 与 OSS，
+Hub 依赖 PostgreSQL、OSS 与 User（Hub 需要经 User 解析成员资料），Gateway 依赖全部四个下游服务。
 
 可以先修改 `.env.compose` 中的端口、数据库密码、JWT contract 或超时参数。Compose
 通过 `env_file` 将这些配置直接加载到对应容器；`compose.yaml` 只覆盖容器内部服务地址、
@@ -49,18 +53,35 @@ OSS Worker 的健康检查不会访问外部存储。需要在 Compose 中实际
 
 ## 数据库 migration
 
-`make up` 等待 PostgreSQL 与各服务就绪后，会自动执行 `make db-migrate user docker` 和
-`make db-migrate hub docker`。也可以随时手工执行其中一个命令；每次只执行指定文件夹内
-尚未应用的 `*.up.sql`，当前包括：
-
-- `migrations/user/000001_init-user-model.up.sql`
-- `migrations/hub/000001_init-organization-model.up.sql`
+`make up` 等待 PostgreSQL 与各服务就绪后，会自动依次执行 `make db-migrate user docker`、
+`make db-migrate hub docker` 和 `make db-migrate ai docker`（AI 为遗留服务，仍在部署链路中）。
+也可以随时手工执行其中一个命令；每次只应用指定 `migrations/<folder>/` 内尚未应用的
+`*.up.sql`，按文件名顺序逐个执行，不在文档里枚举具体文件。
 
 迁移由 `golang-migrate` 执行，每个文件夹分别使用
 `public.schema_migrations_<folder>` 记录版本和 dirty 状态。已经发布的 migration 文件不得
 原地修改，后续数据库变化必须新增 migration。连接信息来自 `.env.compose` 的
 `POSTGRES_*` 配置。`make clean` 会删除本地 PostgreSQL 数据卷，下次 `make up` 将重新创建
 数据库并执行全部 migration。
+
+## 组织邀请邮件
+
+Hub 的邀请邮件投递由三项配置共同决定，缺一即视为未启用：
+
+```dotenv
+RESEND_API_KEY="re_..."
+HUB_RESEND_FROM_EMAIL="Wayline <invites@example.com>"
+HUB_INVITE_BASE_URL="http://localhost:5173"
+```
+
+`.env.compose` 提供源值，`compose.yaml` 把 `RESEND_API_KEY` 改名为容器内的
+`HUB_RESEND_API_KEY`，连同 `HUB_RESEND_FROM_EMAIL`、`HUB_INVITE_BASE_URL` 注入 Hub，
+由 `apps/hub-worker/src/docker.ts` 消费。三项未同时配齐时 Hub 不发信，邀请的
+`delivery_status` 停留在 `queued`，创建者仍会一次性拿到邀请链接自行分发；接受邀请等其余
+流程不受影响。`HUB_INVITE_BASE_URL` 是前端来源，用于拼出 `{origin}/invite?token=...`。
+
+Resend 沙箱地址 `onboarding@resend.dev` 只接受注册到你本人账号的收件人，向其他人发送邀请
+必须先在 Resend 验证发信域名。
 
 ## 验证
 

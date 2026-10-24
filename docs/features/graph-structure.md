@@ -53,8 +53,10 @@
 - `graph.nodes` 保存稳定 ref、节点类型及结构字段；
 - `graph.edges` 保存 ref、source、target；
 - 执行状态、优先级、负责人、排期和 metadata 不属于 Version，严格 Schema 拒绝这些字段；
-- 浏览器等在线编辑器保存快照需要有效 Edit Lease 和 `expected_current_version_id`；User/Admin CLI
-  都不取得 Edit Lease，只使用 `expected_current_version_id` 乐观提交；
+- 浏览器等在线编辑器保存快照需要有效 Edit Lease 和 `expected_current_version_id`；User CLI
+  不取得 Edit Lease，改用无租约的 `POST /api/v1/delivery-requests/{id}/version-submissions`
+  乐观提交，只依赖 `expected_current_version_id` 冲突检测。Admin CLI 的离线提交入口尚未实现，
+  Admin 只能走带 Edit Lease 的 `/api/v1/admin/delivery-requests/{id}/*` 工作流路由写入；
 - 保存时为第一次出现的 ref 注册永久 Node Identity，因此未发布节点也可以维护执行态。
 
 Delivery Request 标题和需求描述独立更新，不进入图 Version。Web User 使用
@@ -86,3 +88,53 @@ PATCH /api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}
 执行更新不需要 Graph Edit Lease、不创建 Version、不改变 Current、Candidate 或 Published，也不参与审批。Apply、恢复和发布旧于 Current 的 Candidate 都不会写执行表。
 
 旧路径 `/task-nodes/{nodeRef}/execution` 已删除并返回 404。
+
+## 版本工作流与评论路由
+
+User 与 Admin 使用同一组工作流路由，只差 `/api/v1/admin` 前缀：
+
+```text
+GET    /delivery-requests/{id}/workspace
+POST   /delivery-requests/{id}/edit-lease
+PUT    /delivery-requests/{id}/edit-lease
+DELETE /delivery-requests/{id}/edit-lease
+POST   /delivery-requests/{id}/versions          # 保存快照
+GET    /delivery-requests/{id}/versions
+GET    /delivery-requests/{id}/versions/{versionId}
+POST   /delivery-requests/{id}/versions/{versionId}/restore
+GET    /delivery-requests/{id}/version-diff
+POST   /delivery-requests/{id}/changes           # 提交审批
+GET    /delivery-requests/{id}/changes
+GET    /delivery-requests/{id}/changes/{changeId}
+POST   /delivery-requests/{id}/changes/{changeId}/commands   # 确认/驳回/撤回
+```
+
+Change 状态为 `waiting_review`、`changes_requested`、`applied`、`withdrawn`，双确认由
+`user_confirmed_version_id` 与 `admin_confirmed_version_id` 记录，发布时两者必须指向同一
+Version。Version 携带 `source_agent_analysis_id`，标记由 Agent 或 CLI 链路写入。
+
+节点评论是非版本化讨论，路径挂在 Graph 之下：
+
+```text
+GET  /api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
+GET  /api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
+POST /api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
+```
+
+User 侧只读评论，尚不提供创建入口；评论创建目前仅 Admin 可用。
+
+## CLI 专用入口
+
+User CLI 经 Gateway method/path 白名单访问，读取上下文与提交版本各一个：
+
+```text
+GET  /api/v1/delivery-requests/{id}/context
+POST /api/v1/delivery-requests/{id}/version-submissions
+```
+
+`context` 返回组织视图、Delivery Request、`current_version`、可空的 `published_version`、
+可空的 `open_change` 以及 `supported_schemas`（`task-graph-version/v1` 与
+`graph-document/v3`）。`version-submissions` 只创建一个 Version 并将其设为 Current，同时登记
+节点执行态，不创建 Change——离线链路的审批仍走 `POST /changes`。缺少
+`expected_current_version_id` 或与 Current 不一致时返回 409。两者都要求请求带
+`organization_id`，且 Organization、Delivery Request 归属与当前 Membership 必须一致。

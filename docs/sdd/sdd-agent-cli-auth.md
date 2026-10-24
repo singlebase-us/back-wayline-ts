@@ -2,20 +2,23 @@
 
 > 状态：当前设计
 >
-> 版本：0.2
+> 版本：0.3
 >
-> 最后更新：2026-10-23
+> 最后更新：2026-10-25
 >
 > Task Graph 协议：[Task Graph 协议契约](../contracts/task-graph/README.md)
 >
-> CLI 工具设计由 `wayline-cli/docs/sdd-cli-tools.md` 维护。
+> CLI 命令与 Skill 设计由外部仓库 `skill-wayline` 维护（`README.md` 与 `skills/*/SKILL.md`）。
+> 早期 Go CLI 的设计文档已随该实现一起移入 `wayline-cli-deprecated/docs/sdd-cli-tools.md`，只作历史参考。
 >
 > Hub CLI API 设计：[Hub CLI API](./sdd-cli-api.md)
 
 > 实现状态：User Worker 的 Device Authorization、CLI Session、opaque Refresh Token 轮换，
-> Gateway 的 CLI JWT claim 校验和可信 Header 注入，以及独立 CLI 仓库中的 User/Admin 认证骨架、
+> Gateway 的 CLI JWT claim 校验和可信 Header 注入，以及 `skill-wayline` 中的登录、
 > `~/.wayline` 凭证存储与主动刷新、Hub User API 的 CLI 白名单、Organization boundary、context、
-> 无 Lease Version 提交及 User CLI 业务命令已经落地。浏览器正式激活页仍待实现。
+> 无 Lease Version 提交及 User CLI 业务命令已经落地。浏览器设备授权激活页也已由前端仓库
+> `front-wayline-user` 的 `/cli/activate` 路由提供（`verification_uri` 即指向该页面）。
+> Admin CLI 的离线提交链路仍未实现。
 
 ## 1. 设计结论
 
@@ -208,18 +211,22 @@ Refresh Token，旧 Refresh Token 立即失效。
 CLI 状态统一保存在当前操作系统用户目录的 `~/.wayline`：
 
 - `credentials/user-<api-hash>.json` 保存 Access Token、轮换式 Refresh Token 和本地过期时间；
-- `credentials/admin-<api-hash>.json` 保存 Admin Access/Refresh Token 和本地过期时间；
-- `locks/user-<api-hash>.lock` 串行化多个 User CLI 进程的 Refresh Token 轮换；
-- `preferences.json` 预留给默认 Organization 等非敏感偏好。
+- `credentials/admin-<api-hash>.json` 保存 Admin Access/Refresh Token 和本地过期时间（属于尚未实现的
+  Admin CLI 边界）；
+- `locks/user-<api-hash>.v2.lock` 串行化多个 User CLI 进程的 Refresh Token 轮换；
+- `preferences.json` 预留给默认 Organization 等非敏感偏好，当前实现尚未创建该文件。
 
-目录权限为 `0700`，凭证和锁文件权限为 `0600`。凭证使用临时文件、`fsync` 和原子替换写入，
+目录权限为 `0700`，凭证和锁文件权限为 `0600`。凭证使用临时文件加原子 `rename` 写入，落盘前显式
+`chmod 0600`（当前实现不执行 `fsync`），
 不依赖 Keychain、Credential Manager、Secret Service 或 DBus。Token 不得写入项目目录、`.env`、
 Shell history、stdout、stderr、日志或遥测；正常 Skill 只能调用 CLI，不应读取或输出凭证文件。
 
 执行非登录操作时，Access Token 未过期且距离上次获取不足其生命周期 `1/3` 则直接使用；达到
-`1/3` 后，CLI 使用当前 Access Token 执行业务请求，同时在 goroutine 中刷新，并在进程退出前等待
-刷新结果落盘；Access Token 已过期或旧凭证没有缓存 Access Token 时同步刷新。后台刷新失败不推翻
-已经成功的前台操作。User Refresh Token 每次刷新都会轮换，因此刷新持有凭证级文件锁，并在取得锁
+`1/3` 后，CLI 使用当前 Access Token 执行业务请求，同时在后台 Promise 中刷新，并在进程退出前等待
+刷新结果落盘；Access Token 已过期或旧凭证没有缓存 Access Token 时同步刷新。后台刷新失败只打印
+warning，不推翻
+已经成功的前台操作。User Refresh Token 每次刷新都会轮换，因此刷新持有凭证级文件锁（锁文件超过
+120 秒未更新视为陈旧并抢占），并在取得锁
 后重新读取最新凭证；Admin Refresh Token 不轮换。`auth logout` 不启动后台刷新。
 
 `wayline-cli auth status` 只显示用户、Session 和到期状态；`wayline-cli auth logout` 撤销当前
@@ -231,6 +238,8 @@ CLI Session 并删除本地凭证。Web 端后续提供 CLI Session 列表和单
 服务端路由约束、短期 Access Token、Refresh Token 轮换和 Session 撤销。
 
 ### 4.4 User/Admin 二进制边界
+
+当前 `skill-wayline` 只交付 Hub User 命令树与 `user-*` 凭证文件，Admin CLI 仍是下述未实现的边界设计：
 
 - `wayline-cli` 面向客户 Hub User，提供 Device Flow 和白名单内的 User API 命令；
 - `wayline-cli-admin` 面向 Wayline 内部 Admin User，使用邮箱密码登录和 Admin Refresh Token；
@@ -291,8 +300,8 @@ CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，�
 
 CLI 通过 Gateway 的 `/hub` 路由调用 Hub 已有 `/api/v1` User API，不建立 `/api/v1/agent`
 命名空间，也不接受 `X-Internal-API-Key`。CLI 与 Web 使用相同 Actor、Service、DTO 和领域权限；
-差异仅是 Gateway 对 CLI JWT 应用更小的 method/path 白名单。具体工具与路由以 CLI 项目的
-`docs/sdd-cli-tools.md` 为准。
+差异仅是 Gateway 对 CLI JWT 应用更小的 method/path 白名单。具体工具与路由以 `skill-wayline`
+仓库的 `README.md` 与 `skills/*/SKILL.md` 为准。
 
 每次请求依次验证：
 
@@ -375,12 +384,13 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 1. **已完成：**User Worker 增加 Device Authorization、CLI Session 和旋转 Refresh Token；
 2. **已完成：**Gateway 扩展 JWT Claims、可信授权上下文和 CLI/Web 路由隔离；
 3. **已完成：**CLI 实现双二进制、`~/.wayline` 私有文件存储、登录、缓存刷新和注销；
-4. **待实现：**User Web 增加最小设备授权激活页；
+4. **已完成：**User Web（`front-wayline-user`）提供 `/cli/activate` 设备授权激活页；
 5. **已完成：**Gateway 为 CLI JWT 增加 User API method/path 白名单，Hub 对子资源校验显式 Organization boundary；
 6. **已完成：**Hub 增加 context 与无 Lease、expected Current 提交用例，不增加幂等表；
 7. **已完成：**CLI 使用显式 Organization 参数调用 User API；
-8. **待实现：**Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；
-9. 新链路完成回归后，下线旧 `/internal/v1/...` 与 `HUB_AGENT_API_KEY`。
+8. **已完成：**Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；
+9. **待实现：**Admin CLI 的离线 Version 提交入口；
+10. 新链路完成回归后，下线旧 `/internal/v1/...` 与 `HUB_AGENT_API_KEY`。
 
 旧内部接口和字段在新链路实现前可以保留兼容，但当前产品不得依赖它们。
 

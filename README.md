@@ -7,9 +7,12 @@ Wayline 后端 TypeScript/Hono 微服务 monorepo。
 ## 服务
 
 - `gateway-worker`：唯一公网入口、JWT 身份解析和 Service Binding 路由；
-- `user-worker`：Hub/Admin 用户、密码与 Google/GitHub OAuth 认证、RS256 JWT 和 JWKS；
-- `hub-worker`：Hub 组织领域边界；
-- `ai-worker`：已废弃的 AI 服务边界；源码暂时保留，当前产品不使用，也不承载新功能；
+- `user-worker`：Hub/Admin 用户、密码与 Google/GitHub OAuth 认证、RS256 JWT 和 JWKS、CLI
+  设备授权与会话；
+- `hub-worker`：Hub 组织、成员与邀请、Developer Profile、审计，以及交付需求与 Task Graph
+  版本/执行/评论工作流；
+- `ai-worker`：已废弃的 AI 服务边界；源码暂时保留，产品流程不再依赖，也不承载新功能，但仍
+  随 `make deploy` 部署、随 `make db-migrate ai` 迁移，直到正式下线；
 - `oss-worker`：Supabase Storage 防腐层、对象路径授权和签名 URL。
 
 ## 本地质量检查
@@ -23,18 +26,23 @@ pnpm check
 服务 port 上使用按用例配置的 mock，不维护通用 In-Memory Repository，也不连接真实
 PostgreSQL、Cloudflare 或 Supabase。
 
-AI Worker 的真实 PostgreSQL 契约必须使用独立测试库执行：
+真实 PostgreSQL 契约测试（`*.postgres.test.ts`）覆盖 AI Worker 的仓库契约与 Hub Worker 的邀请、
+工作流契约，必须使用独立测试库执行：
 
 ```bash
 AI_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_ai_test \
+HUB_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_hub_test \
   pnpm test:postgres-contract
 ```
 
-数据库名必须以 `_test` 结尾。该命令会删除并重建测试库中的对应 schema，缺少连接配置时
-会直接失败，不会静默跳过。
+两个变量分别被各自服务的用例读取，数据库名必须以 `_test` 结尾。该命令会删除并重建测试库中的
+对应 schema，缺少连接配置时会直接失败，不会静默跳过；只配置其中一个时，另一个服务的用例仍会
+失败而不是跳过。
 
 产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
-[User Worker 软件设计说明](./docs/sdd/sdd-user.md)。
+[User Worker 软件设计说明](./docs/sdd/sdd-user.md)。Hub Worker 的领域与装配见
+[Hub 软件设计说明](./docs/sdd/sdd-hub.md) 与 [Hub API 契约](./docs/sdd/api-hub.md)，交付需求的
+图与版本契约见 [Task Graph 契约](./docs/features/graph-structure.md)。
 
 Cloudflare 的 DEV/PROD 环境、Supabase、Hyperdrive 和部署步骤见
 [Cloudflare 与 Supabase 环境](./docs/features/CLOUDFLARE.md)。
@@ -88,7 +96,8 @@ Gateway 默认监听 `http://localhost:8080`。完整拓扑、初始化和管理
 
 - `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI、OSS 配置均关闭
   `workers.dev` 与预览 URL，只允许通过 Service Binding 访问。
-- DEV/PROD Hyperdrive ID 初始为全零占位符，创建资源后写入对应 `.env`；`wrangler.jsonc`
+- DEV/PROD Hyperdrive ID 与 `HUB_KV_NAMESPACE_ID` 初始为全零占位符，创建资源后写入对应
+  `.env`；`wrangler.jsonc`
   由模板和 `.env` 动态生成且不进入仓库，JWT 私钥也不进入仓库。
 - 管理员初始化工具默认拒绝写数据库，必须提供完整配置与显式写入确认才会运行。
 - 本仓库的默认测试和构建命令不会访问 Cloudflare 或 Supabase。

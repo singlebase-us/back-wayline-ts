@@ -1,181 +1,188 @@
 # Task System 软件设计说明
 
-> 状态：历史实现说明；旧 Revision、Mutation 和 Draft 代码已删除，当前实现及接口以 [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md) 为准
+> 状态：当前实现说明（Version / Edit Lease / Change 模型）
 >
-> 版本：0.1
+> 版本：0.2
 >
-> 最后更新：2026-10-19
+> 最后更新：2026-10-25
 >
 > 上层设计：[Hub Worker 软件设计说明](./sdd-hub.md)
 >
 > 需求来源：[Wayline 工作台 PRD](../prd/prd.md)
 >
-> 图数据契约：[Task Graph JSON Structure](../features/graph-structure.md)
+> 图数据契约：[Task Graph JSON Structure](../features/graph-structure.md)、[Task Graph 协议契约](../contracts/task-graph/README.md)
+>
+> 演进说明：本文 0.1 描述的 Delivery Request Revision、整数 Graph Revision、Graph Mutation 与
+> Admin 私有 Draft 的运行时代码已全部删除，只在 §11 保留一段历史概述。当前工作流的业务叙述另见
+> [N8N-like Delivery Request 工作流](./sdd-n8n-like-workflow.md)。
 
 ## 1. 目标
 
-Task System 承载客户交付需求、正式任务图和围绕任务节点的协作。设计目标是：
+Task System 承载客户交付需求、正式任务图以及围绕任务节点的协作。设计目标是：
 
-- 客户需求可以持续追加、修订，并完整回溯历史；
-- 客户需求与内部正式任务图分离；
-- Graph Mutation 在并发、幂等、校验、持久化和审计方面保持原子性；
-- 数据库承担结构约束，DAG 完整性由业务层控制；
-- Delivery Request、Task Graph 与 Task Discussion 按变化原因拆成独立 Module；
-- Task System 通过语义化能力与 Organization、Developer Profile 和 Audit 协作，不直接依赖其他 Module 的 Repository。
+- 需求内容（标题/描述）与任务图内容分离：前者用乐观锁直改，后者只能落成新的不可变 Version；
+- 任务图的每次变更是一个完整快照，可回溯、可比较、可恢复，不做增量 Patch；
+- 图的正式发布必须经过 User 与 Admin 双确认，且发布时的校验强度高于保存；
+- 节点执行态（状态、优先级、排期、负责人）与图版本解耦，改执行态不产生新版本、不参与审批；
+- 数据库只承担结构约束，DAG 完整性和业务规则全部在 domain/service 的事务内完成；
+- Task System 通过语义化端口与 Organization、Developer Profile、Audit 协作，不直接依赖其他
+  Module 的 Repository。
 
 ## 2. 范围与非目标
 
 ### 2.1 当前范围
 
-- Task Group 创建、查询、重命名和删除；
-- 删除普通分组时将其中 Delivery Request 移回默认分组；
-- Delivery Request 创建、查询、移动、完整快照修订和历史查询；
-- Admin User 手动更新 Delivery Request 状态；
-- Graph Document 查询；
-- Graph Mutation 预览、提交、结果查询、revision 乐观锁和幂等重放；
-- Task Node 评论创建和分页查询；
-- PostgreSQL Adapter 与按用例配置的 port mock；
+- Task Group 创建、列出、重命名、删除，以及删除时把需求迁回默认分组；
+- Delivery Request 创建、分页列出、读取、移动分组、标题与描述更新、Admin 状态变更；
+- Version 保存（需 Edit Lease）、列出、读取、差异比较、历史恢复；
+- Edit Lease 的获取、续期、释放；
+- Change 的发起、列出、读取，以及确认、要求修改、替换候选、撤回四种命令；
+- 双确认通过后自动发布 Candidate，并把 `planning` 推进为 `developing`；
+- Task Graph 只读投影（`graph-document/v3`）与节点身份登记；
+- Task Node 执行态读取与 Admin 更新；
+- 节点评论的读取（User/Admin/CLI）与 Admin 代 Developer Profile 创建；
+- User CLI 的离线上下文读取与无租约版本提交；
+- Agent 内部的上下文读取与带 `source_agent_analysis_id` 的幂等版本保存；
 - 所有写入与 Audit Event 同事务提交。
 
 ### 2.2 当前不提供
 
-- AI/Agent 自动分析和自动状态流转；
-- 评论编辑、删除、回复树、附件、提及和 Admin 评论；
-- Task Graph 历史快照和执行中改图审批；
-- 实际工时、订阅、额度、通知和前端页面。
+- AI/Agent 自动状态流转（状态只有 Admin 一个手动写入口）；
+- 评论编辑、删除、回复树、附件、提及，以及 User 侧评论创建；
+- Admin 离线提交入口（Admin 写入必须持有 Edit Lease）；
+- 图的局部并发合并：同一时间整张图只有一个持有租约的编辑者；
+- 实际工时统计、订阅、额度、通知和前端页面。
 
 ## 3. 领域语言
 
-### 3.1 Delivery Request
+| 术语               | 含义                                                                     |
+| ------------------ | ------------------------------------------------------------------------ |
+| Delivery Request   | 客户提交的交付需求，保存当前标题、描述、状态与两个版本指针               |
+| Version            | 任务图的不可变完整快照，`task-graph-version/v1` JSONB，带 `content_hash` |
+| Current Version    | 最近一次保存的 Version，`current_version_id`，可能尚未发布               |
+| Published Version  | 对外生效的 Version，`published_version_id`，Graph 投影的唯一读取源       |
+| Edit Lease         | 60 秒的编辑独占租约，按 Delivery Request 唯一                            |
+| Change             | 从 Published 到 Candidate 的审批流水，双确认后 `applied`                 |
+| Task Node Identity | 节点 `ref` 的永久身份登记表，与版本无关，承载评论计数                    |
+| Execution State    | 节点执行态（状态/优先级/排期/负责人），按节点身份存储                    |
+| Task Node Comment  | 挂在 `nodeRef` 上的扁平评论时间线，作者是 Developer Profile              |
 
-Hub User 提交的、可迭代且可回溯的交付需求。`delivery_requests` 保存当前快照，`delivery_request_revisions` 保存不可变的完整历史快照。
-
-Delivery Request 不等同于任务或工单，也不等同于已经确认的 Task Graph。
-
-### 3.2 Task Graph
-
-针对一个 Delivery Request 的正式执行计划。图由 Task Node、唯一 Summary Node 和 Dependency Edge 构成，对外 JSON 使用稳定 `ref`，不暴露数据库 UUID。
-
-### 3.3 Graph Mutation
-
-针对一张 Task Graph 的、带 revision 检查和幂等键的原子操作批次。系统先在内存中构造最终图并完成校验，再持久化整批变更。
-
-Graph Mutation 不是 JSON Patch，也不是整图覆盖。
-
-### 3.4 Task Discussion
-
-围绕 Task Node 的协作时间线。当前只包含 Hub User 创建的纯文本评论。评论正文不属于 Graph
-Document，但节点会携带只读的 `metadata.comment_count` 投影；评论变化不改变 Delivery Request
-revision、Graph revision 或状态。
+Delivery Request 不等同于任务或工单，也不等同于已经确认的 Task Graph。Version 不等同于
+Published：允许存在尚未发布、甚至永远不会发布的自动保存快照。
 
 ## 4. Module 划分
 
+Task System 按变化原因拆成四个并列 Module，全部位于 `apps/hub-worker/src/module/`：
+
 ```text
-apps/hub-worker/src/module/
-├── delivery-request/
-│   ├── app/
-│   │   └── dto.ts
-│   ├── controller/
-│   ├── domain/
-│   ├── infra/
-│   └── service/
-│       └── delivery-request-service.ts
-├── task-graph/
-│   ├── app/
-│   │   └── dto.ts
-│   ├── controller/
-│   ├── domain/
-│   │   ├── graph.ts
-│   │   ├── persistence-plan.ts
-│   │   ├── store.ts
-│   │   └── task-graph.ts
-│   ├── infra/
-│   └── service/
-│       └── graph-mutation-service.ts
-└── task-discussion/
-    ├── app/
-    ├── controller/
-    ├── domain/
-    ├── infra/
-    └── service/
-        └── task-discussion-service.ts
+delivery-request/
+├── app/dto.ts                          分组、需求、内容更新契约
+├── app/workflow-dto.ts                 保存版本、租约、Change 与命令契约
+├── domain/delivery-request.ts          聚合、Task Group、状态枚举
+├── domain/version-payload.ts           task-graph-version/v1 Schema、规范化、发布校验
+├── domain/workflow.ts                  Version / Change / EditLease 实体
+├── domain/repository.ts                需求与分组持久化端口
+├── domain/workflow-store.ts            工作流持久化端口
+├── infra/postgres-delivery-request-repository.ts
+├── infra/postgres-workflow-store.ts
+├── infra/cached-workflow-store.ts      KV 缓存 Published 载荷
+├── service/delivery-request-service.ts
+├── service/delivery-request-context-query.ts
+├── service/workflow-service.ts
+└── controller/
+    ├── delivery-request-router.ts / admin-delivery-request-router.ts
+    ├── delivery-request-http.ts
+    ├── workflow-router.ts              同一 factory 按 ActorType 生成 User 与 Admin 两组路由
+    ├── offline-workflow-router.ts      CLI 的 context 与 version-submissions
+    └── agent-workflow-router.ts        /internal/v1 的 Agent 入口
+
+task-graph/
+├── app/dto.ts                          graph-document/v3 读取投影
+├── domain/ref.ts                       n_ / e_ 引用格式
+├── service/task-graph-service.ts       Published → Graph Document 投影
+└── controller/task-graph-router.ts / admin-task-graph-router.ts
+
+task-execution/
+├── domain/task-execution.ts + store.ts + error.ts
+├── infra/postgres-task-execution-store.ts
+├── service/task-execution-service.ts
+└── controller/task-execution-router.ts / admin-task-execution-router.ts
+
+task-discussion/
+├── domain/task-node-comment.ts + store.ts + error.ts
+├── infra/postgres-task-discussion-store.ts
+├── service/task-discussion-service.ts
+└── controller/task-discussion-router.ts / admin-task-discussion-router.ts
 ```
 
-每个顶层目录本身是一个业务 Module。`app/` 只放 API 输入输出契约和 DTO；用例、事务与跨领域端口编排放在 `service/`，避免把架构上的 Module 概念误映射为 `app/*-module.ts` 类。
+每个顶层目录本身是一个业务 Module。`app/` 只放 API 输入输出契约和 DTO；用例、事务与跨领域端口
+编排放在 `service/`，避免把架构上的 Module 概念误映射为 `app/*-module.ts` 类。同一 Module 的对外
+Router 与 Admin Router 是两个文件，不能互相注册路由或共享 HTTP handler。
 
 ### 4.1 Delivery Request Module
 
-拥有：
+拥有 Task Group、Delivery Request 聚合、Version、Edit Lease 与 Change，以及内容更新和状态变更的
+事务规则。
 
-- Task Group；
-- Delivery Request 当前快照；
-- Delivery Request Revision；
-- Delivery Request 状态；
-- 分组删除与需求迁移的事务规则。
-
-Task Group 与 Delivery Request 保持在同一 Module，因为删除分组、锁定默认分组和迁移需求是一个原子业务操作。为了表面上的 CRUD 对称性单独建立 Task Group Module 会暴露更多事务顺序，不能增加 Interface 的深度。
+Task Group 与 Delivery Request 保持在同一 Module，因为删除分组、锁定默认分组和迁移需求是一个原子
+业务操作；为表面上的 CRUD 对称性单独建 Module 只会暴露更多事务顺序。版本工作流与聚合放在一起也是
+同一理由：保存版本、发起审批、发布都必须先锁定同一个 Delivery Request 行。
 
 ### 4.2 Task Graph Module
 
-拥有：
+只做读取投影，不拥有写路径：解析 `nodeRef`、把 Published 载荷投影成 `graph-document/v3`、附加
+`metadata.comment_count`。这是 Task System 中的 deep Module——调用方不了解 Version JSONB 的内部
+结构，也不读节点表、边表或 SQL 写入顺序。
 
-- Task Node、Summary Node 和 Dependency Edge；
-- Graph Document 序列化；
-- Graph Mutation 规划和最终状态校验；
-- revision 乐观锁；
-- `mutation_id` 幂等协议；
-- 锁定、写入顺序、mutation result 持久化和审计协作。
+图规则的落点在 `delivery-request/domain/version-payload.ts`：校验发生在保存与发布 Version 的事务里，
+而不是投影里。
 
-这是 Task System 中的 deep Module。调用方只发起图读取、预览、提交或结果查询，不了解节点表、边表、锁顺序或 SQL 写入顺序。
+### 4.3 Task Execution Module
 
-### 4.3 Task Discussion Module
+拥有节点身份登记与执行态。身份在版本保存时按 `ref` 首次出现登记（`registerNodes`），因此未发布
+节点也能维护执行态。执行态更新不加图租约、不创建 Version、不改变 Current/Published、不参与审批；
+Apply、恢复与发布旧于 Current 的 Candidate 都不写执行表。
 
-拥有：
+### 4.4 Task Discussion Module
 
-- Task Node 评论；
-- 评论创建；
-- 正序游标分页；
-- 评论与节点、Organization 的定位协作。
-
-Task Discussion 不拥有 Task Node。其持久化 Adapter 通过 `(deliveryRequestId, nodeRef)` 定位节点，并只向应用层返回评论所需的 `taskNodeId` 和 `organizationId`。
+不拥有 Task Node。其持久化 Adapter 通过 `(deliveryRequestId, nodeRef)` 定位节点身份，只向应用层
+返回评论所需的 `taskNodeId` 和 `organizationId`。评论正文不进 Graph，评论变化不改变 Version、
+状态或执行态。
 
 ## 5. Module 协作与依赖
 
 ```text
 Delivery Request Module ──→ Organization Access
-
-Task Graph Module ────────→ Organization Access
-                      └───→ Developer Eligibility
                       └───→ Audit Repository
+                      └───→ Graph Version Cache（Hub KV）
 
-Task Discussion Module ───→ Organization Access
+Task Graph Module ────→ Delivery Request 的 Published 读取端口
+
+Task Execution Module ──→ Organization Access
+                     └───→ Developer Eligibility
+                     └───→ Audit Repository
+
+Task Discussion Module ──→ Organization Access
                       └───→ Audit Repository
 ```
 
 ### 5.1 Organization Access
 
-Organization Module 提供：
-
-- Organization 是否存在；
-- Hub User 是否具有有效 Membership。
-
-Task System 不接收 `OrganizationRepository`，也不知道 Membership 表的查询方式。无权限的 Hub User 与不存在资源统一返回 404，避免泄漏资源存在性。
+Organization Module 提供 Organization 是否存在、Hub User 是否具有有效 Membership。Task System 不
+接收 `OrganizationRepository`，也不知道 Membership 表的查询方式。无权限的 Hub User 与不存在资源
+统一返回 404，避免泄漏资源存在性。
 
 ### 5.2 Developer Eligibility
 
-Developer Profile Module 提供批量“是否都可分配”的能力。Task Graph Repository 不得直接查询 Developer Profile 表。
-
-当前“可分配”只表示 Developer Profile 存在且未软删除。后续增加可用状态、组织范围或排期规则时，只扩展 Developer Profile 提供的能力，不修改 Graph Mutation 的持久化 Adapter。
+Developer Profile Module 提供批量“是否都可分配”的能力，执行态 Adapter 不得直接查询 Developer
+Profile 表。当前“可分配”只表示存在且未软删除；后续加入可用状态、组织范围或排期规则时只扩展该端口，
+不修改执行态持久化 Adapter。
 
 ### 5.3 Audit 协作
 
-每个写 Module 在自己的事务内追加 Audit Event：
-
-- Delivery Request Module 记录分组、需求、修订和状态变化；
-- Task Graph Module 每个成功 Mutation 记录一条 `task_graph.mutated`；
-- Task Discussion Module 记录评论创建。
-
-Audit 失败时整个业务写入回滚。
+每个写 Module 在自己的事务内追加 Audit Event，`resource_type` 取 `task_group`、
+`delivery_request`、`delivery_request_version`、`delivery_request_change`、`task_node`、
+`task_node_comment`；动作例如 `delivery_request.version_submitted`。Audit 失败时整个业务写入回滚。
 
 ## 6. 领域模型与规则
 
@@ -192,323 +199,286 @@ TaskGroup
 └── updatedAt: timestamptz
 ```
 
-- 每个有效 Organization 有且只有一个有效默认分组；
-- 默认分组以 `isDefault = true` 标识，`name = null`；
-- 前端根据 `isDefault` 展示本地化的“默认分组”；
-- 默认分组不能重命名或删除；
-- 删除普通分组时，锁定该分组和默认分组，将需求迁移后再软删除。
-- 创建或移动 Delivery Request 时先锁定目标分组，避免与分组删除并发后引用已软删除分组；移动操作保持“分组后、需求前”的锁顺序。
+- 每个有效 Organization 有且只有一个有效默认分组，默认分组 `name = null`，显示文案由前端本地化；
+- 默认分组不能重命名、删除或转换为普通分组；
+- 删除普通分组时，锁定该分组与默认分组，在同一事务内把组内全部 Delivery Request 的
+  `task_group_id` 改为默认分组，再软删除目标分组并写审计，因此外键继续使用 `RESTRICT`；
+- 创建或移动需求时先锁定目标分组，避免与分组删除并发后引用已软删除分组；锁顺序固定为「分组在前、
+  需求在后」。
 
-### 6.2 Delivery Request 与 Revision
+### 6.2 Delivery Request
 
 ```text
 DeliveryRequest
 ├── id: UUID
 ├── organizationId: UUID
-├── taskGroupId: UUID
-├── title: string
-├── description: string
-├── status: DeliveryRequestStatus
-├── currentRevisionNumber: positive integer
-├── graphRevision: non-negative integer
-├── userId: UUID
-├── isDeleted: boolean
-├── createdAt: timestamptz
-└── updatedAt: timestamptz
-
-DeliveryRequestRevision
-├── id: UUID
-├── deliveryRequestId: UUID
-├── revisionNumber: positive integer
-├── title: string
-├── description: string
-├── changeSummary: string | null
-├── userId: UUID
+├── taskGroupId: UUID（必须属于同一 Organization）
+├── title: string（trim 后 1..255，非空白）
+├── description: string（≤20000）
+├── status: planning | developing | completed
+├── userId: UUID（创建者，来自 Gateway 注入的可信 Hub User ID，请求体不能指定）
+├── currentVersionId: UUID
+├── publishedVersionId: UUID
+├── lockVersion: integer（标题/描述与状态变更的乐观锁）
 ├── isDeleted: boolean
 ├── createdAt: timestamptz
 └── updatedAt: timestamptz
 ```
 
-- 只能由目标 Organization Member 创建和修订；
-- 创建时同时写入 `revisionNumber = 1` 的初始完整快照；
-- 追加修订必须携带 `base_revision_number`；
-- 当前快照和新 Revision 在同一事务中写入；
-- 既有 Revision 内容不更新，历史版本号不复用；
-- Admin User 不能代替 Hub User 创建或修订客户需求。
+- 只有目标 Organization Member 可以创建需求；Admin 不能代替客户创建；
+- 创建时 Service 在同一事务内生成一个初始 Version，并让 Current 与 Published 同时指向它，因此两个
+  指针都是 `NOT NULL`；未指定 `task_group_id` 时锁定默认分组；
+- 标题与描述经 `PATCH .../content` 独立更新，提交 `expected_lock_version`，不产生 Version；
+- 状态含义：`planning` 需求收集与图编排（默认值）、`developing` 已确认交付计划并进入开发、
+  `completed` 交付已完成。数据库 CHECK 只限制取值，不表达状态机；
+- Admin 经 `PATCH /api/v1/admin/delivery-requests/{id}` 可在三种状态间任意切换（含把
+  `completed` 重新打开），重复设置当前状态按幂等成功处理、不重复写审计；`completed` 不要求其他节点
+  全部完成，也不由节点状态自动进入。Hub User 与 Agent 没有状态写入口；
+- Apply 发布 Candidate 时，若状态仍是 `planning`，Service 把它推进为 `developing`。
 
-### 6.3 Delivery Request 状态
+### 6.3 Version 与载荷校验
 
-| 状态               | 含义                         |
-| ------------------ | ---------------------------- |
-| `pending_analysis` | 等待 Agent 分析              |
-| `agent_analyzing`  | Agent 正在分析               |
-| `analysis_failed`  | Agent 出错，分析未完成       |
-| `needs_revision`   | 等待客户补充或调整需求       |
-| `confirming`       | 开发者正在确认需求与执行计划 |
-| `developing`       | 正式计划已确认并进入开发     |
-| `completed`        | 交付工作已完成               |
-
-- MVP 不建立状态跳转图；
-- Admin User 可以在七种状态之间手动切换；
-- 重复设置当前状态幂等成功，不重复写审计；
-- `completed` 不要求其他普通节点全部完成；
-- `completed` 不根据节点状态自动进入，并允许重新打开。
-
-### 6.4 Task Graph
+`hub.delivery_request_versions` 保存 `version_payload JSONB`、`content_hash`、可选 `name` 与
+`description`、`is_autosaved`、`source_agent_analysis_id`、`created_by_type`
+（`user`/`admin`/`agent`/`system`）与 `created_by_id`。载荷 Schema：
 
 ```text
-TaskNode
-├── id: UUID
-├── deliveryRequestId: UUID
-├── nodeRef: stable string
-├── nodeType: task | summary
-├── title: string
-├── description: string（task 非空且最大 20000；summary 内部为空）
-├── status: not_started | designing | implementing | completed | null
-├── priority: low | medium | high | urgent | null
-├── assigneeDeveloperProfileIds: UUID[]
-├── plannedStartAt: timestamptz | null
-├── estimatedMinutes: integer | null
-├── estimateSource: manual | ai | null
-├── isDeleted: boolean
-├── createdAt: timestamptz
-└── updatedAt: timestamptz
-
-TaskNodeDeveloperAssignment
-├── taskNodeId: UUID
-├── developerProfileId: UUID
-└── createdAt: timestamptz
-
-DependencyEdge
-├── id: UUID
-├── deliveryRequestId: UUID
-├── edgeRef: stable string
-├── predecessorTaskNodeId: UUID
-├── successorTaskNodeId: UUID
-├── isDeleted: boolean
-├── createdAt: timestamptz
-└── updatedAt: timestamptz
+task-graph-version/v1（自外向内一律 .strict()）
+└── graph
+    ├── nodes[]（≤2000）
+    │   ├── ref: ^n_[A-Z0-9]{6,61}$
+    │   ├── type: task | summary
+    │   └── attributes（task）   : title ≤255 / description ≤20000
+    │                             estimated_minutes int 0..2147483647 | null
+    │                             estimate_source manual | ai | null
+    │       attributes（summary）: title ≤255
+    └── edges[]（≤10000）: ref ^e_[A-Z0-9]{6,61}$ + source + target
 ```
 
-- 每张正式图必须恰好存在一个 Summary Node；
-- 普通 Task Node 必须包含非空描述；Summary Node 不暴露描述属性；
-- 负责人通过关联表存储；每个普通节点最多 20 人，列表不可重复，清空时提交空数组；
-- Summary Node 没有出边；
-- 图必须无环；
-- 所有普通节点最终可达 Summary Node；
-- 所有末端普通节点直接连接 Summary Node；
-- 删除节点必须在同一 Mutation 中显式删除全部关联边；
-- 节点和边软删除后，其持久 `ref` 不得复用；
-- DAG 完整性是业务层规则，不使用 PostgreSQL 递归函数或触发器实现。
+保存路径只做 `canonicalPayload()` 加上述 Schema：字段缺失、多余键、超长、`ref` 形态非法在保存时即
+被拒。引用完整性、DAG、Summary 唯一性等更严的规则延后到 `validatePublishable()`，它在发起 Change、
+替换候选、Apply 三处调用：
 
-### 6.5 Task Node Comment
+- 恰好一个 Summary Node；
+- 每个节点 `title` 非空白；task 节点 `description` 非空白；
+- `estimated_minutes` 与 `estimate_source` 必须同时为空或同时非空；
+- 边的两端必须存在、禁止自环、禁止重复 `(source, target)`；
+- Summary 出度为 0，每个 task 出度不为 0（末端节点直接汇聚到 Summary）；
+- Kahn 拓扑排序必须覆盖全部节点，即整图无环——有限 DAG 且唯一汇点，等价于所有节点可达 Summary。
 
-- 评论通过 Task Node 数据库 ID 持久化，通过 `nodeRef` 暴露；
-- 只允许目标 Organization Member 创建和读取；
-- 当前是纯文本扁平时间线；
-- 按 `(createdAt, id)` 正序稳定分页；
-- 节点软删除后评论作为历史记录保留；
-- 评论正文不嵌入 Graph Document；节点只返回非删除评论数量的只读投影；
-- 创建评论与递增 `task_nodes.comment_count` 在同一事务中完成；
-- 草稿新建节点的评论数为 `0`，既有节点沿用正式节点的投影值。
+历史遗留的 `delivery-request-version/v1` 载荷（内含 `request.title/description`）在读入时由
+`normalizeVersionPayload()` 归一化为当前 Schema，只保留 `graph` 部分。
 
-## 7. Graph Mutation 一致性协议
+并发与幂等：
 
-### 7.1 预览
+- 浏览器与 Admin 保存要求有效 Edit Lease 与 `expected_current_version_id`，Current 不匹配返回 409；
+- Agent 保存不取租约，但必须携带 `source_agent_analysis_id`；同一 analysis 且 `content_hash`、
+  创建者都相同时重放首次 Version（重试绝不把 Current 回退），任一不同则 409；载荷缺少该字段按
+  非法输入拒绝，非 Agent 携带该字段按 forbidden 拒绝；
+- `restore` 以历史版本内容生成一个新 Version 并设为 Current，同样需要租约；
+- 保存时按 `ref` 首次出现登记节点身份，未发布节点因此也能挂执行态与评论。
+
+### 6.4 Edit Lease
 
 ```text
-校验 Admin 身份与 graph_id
-→ 加载当前图
-→ 验证 Organization 存在
-→ 检查 base_revision
-→ 构造最终内存图
-→ 校验操作冲突、引用、属性和 DAG
-→ 校验 Developer Profile 可分配
-→ 返回 diff 和 resulting_revision
+delivery_request_edit_leases
+├── delivery_request_id: UUID PRIMARY KEY
+├── editor_type: user | admin | agent
+├── editor_id: UUID
+├── lease_token: UUID UNIQUE
+├── expires_at: timestamptz
+└── acquired_at / updated_at: timestamptz
 ```
 
-预览不加持久化锁，不分配正式 `ref`，不写数据库和审计。
+- 一张图同时只有一个租约行，被他人持有且未过期时获取返回 409；
+- TTL 固定 60 秒，`PUT` 续期、`DELETE` 释放；
+- 过期租约不主动清理，由下一次获取覆盖；`expires_at` 建索引便于运维排查。
 
-### 7.2 正式提交
+### 6.5 Change 与双确认
 
 ```text
-校验 Admin 身份与 graph_id
-→ 加载可见图并验证 Organization
-→ 第一次查询 mutation_id
-→ 锁定 Delivery Request
-→ 第二次查询 mutation_id
-→ 检查 base_revision
-→ 构造并校验最终内存图
-→ 校验 Developer Profile 可分配
-→ 持久化 mutation plan
-→ graph_revision + 1
-→ 保存首次请求和结果
-→ 追加 Audit Event
-→ 提交事务
+delivery_request_changes
+├── baseline_version_id（发起时的 Published）
+├── candidate_version_id
+├── status: waiting_review | changes_requested | applied | withdrawn
+├── user_confirmed_version_id / user_confirmed_at
+├── admin_confirmed_version_id / admin_confirmed_by / admin_confirmed_at
+├── feedback: text | null
+├── lock_version: integer（命令的乐观锁）
+├── applied_at / withdrawn_at
+└── created_by_type / created_by_id / updated_by_type / updated_by_id
 ```
 
-锁前、锁后两次幂等查询用于处理相同 `mutation_id` 的并发请求。相同 ID 和相同规范化请求体返回首次结果；相同 ID 对应不同请求体返回 `GRAPH_MUTATION_ID_CONFLICT`。
+- 发起条件：`expected_published_version_id` 与当前 Published 一致、该需求没有在途 Change、
+  Candidate 通过 `validatePublishable()` 且不等于 Published；`baseline` 固定取 Published；
+- 四种命令 `confirm` / `request_changes` / `replace_candidate` / `withdraw` 都带
+  `expected_lock_version`；
+- `confirm` 必须提供 `candidate_version_id` 且等于 Change 当前候选，否则 409；User 调用写
+  `user_confirmed_*`，Admin 调用写 `admin_confirmed_*` 并记录 `admin_confirmed_by`；
+- 两侧确认列都等于当前 Candidate 时自动 Apply：再校验 Published 仍等于 `baseline`、重跑
+  `validatePublishable()`，然后 Published 指向 Candidate、需求 `lock_version + 1`、Change 状态
+  `applied` 并写 `applied_at`；
+- `request_changes` 与 `replace_candidate` 都清空双方确认列；替换候选要求新版本既不等于 Published
+  也不等于当前候选，替换后状态回到 `waiting_review`；`withdraw` 只由发起人执行，其他 Actor forbidden；
+- 不引入独立状态机表，状态全部由上述列与命令在单事务内决定。
 
-### 7.3 持久化顺序
+### 6.6 节点身份与执行态
 
-Graph Mutation Store 在内部执行：
+```text
+task_node_identities
+├── id: UUID
+├── delivery_request_id + node_ref（^n_[A-Z0-9]{6,61}$，需求内唯一，永久不复用）
+├── node_type: task | summary
+├── comment_count: integer（≥0）
+└── created_at / updated_at
 
-1. 软删除 Dependency Edge；
-2. 软删除 Task Node；
-3. 更新既有 Task Node；
-4. 创建 Task Node；
-5. 创建 Dependency Edge；
-6. 更新 `graph_revision`；
-7. 保存 Graph Mutation 请求和结果。
+task_node_execution_states
+├── task_node_id: UUID PRIMARY KEY（指向身份表）
+├── status: not_started | designing | implementing | completed
+├── priority: low | medium | high | urgent
+├── planned_start_at: timestamptz | null
+├── assignee_developer_profile_ids: UUID[]（≤20，服务端去重并规范排序）
+├── lock_version: integer
+└── created_at / updated_at
+```
 
-该顺序属于 Store 的 Implementation，不属于调用方 Interface。应用层不直接执行节点级 Repository CRUD。
+- `ref` 跨所有 Version 稳定，同一 `ref` 的节点类型不得改变；
+- 执行态更新只经 `PATCH /api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}`，
+  必须带 `expected_lock_version`，可改 `status`、`priority`、`planned_start_at`、
+  `assignee_developer_profile_ids`；
+- 负责人以 `UUID[]` 保存，不再有独立关联表；清空负责人提交空数组；
+- Graph Document 的 attributes 与执行态互不覆盖：前者随 Version 走，后者随节点身份走。
+
+### 6.7 节点评论
+
+评论按 `(createdAt, id)` 正序稳定分页，作者是 Developer Profile，实际操作者只进入审计事件。第一版
+只表达纯文本正文，不含父评论、附件、提及、反应。创建评论与递增 `comment_count` 在同一事务完成；
+计数作为非版本化 metadata 出现在 Graph Document 投影里，投影只读计数字段而不扫描评论正文。User
+与 CLI 只读，Admin 代表 Developer Profile 创建。编辑与删除能力仍未确认。
+
+## 7. 三条写入链路
+
+| 链路     | 身份来源                  | Edit Lease | 入口                                                   |
+| -------- | ------------------------- | ---------- | ------------------------------------------------------ |
+| 浏览器   | Gateway JWT（User/Admin） | 必须持有   | `POST .../versions` → `POST .../changes` → 命令        |
+| User CLI | `azp=wayline-cli` JWT     | 不需要     | `GET .../context` + `POST .../version-submissions`     |
+| Agent    | `X-Internal-API-Key`      | 不需要     | `GET /internal/v1/.../workspace` + `POST .../versions` |
+
+CLI 的 `version-submissions` 只创建 Version 并设为 Current，同时登记节点身份，不创建 Change；审批
+仍需在 `POST .../changes` 发起。Agent 不能调用 `version-submissions`（`actor.type === "agent"`
+直接 forbidden），其幂等键是 `source_agent_analysis_id`。
+
+CLI 请求经 Gateway method/path 白名单约束，且必须带 `organization_id`；Organization、Delivery
+Request 归属与当前 Membership 必须一致。完整路由清单见 [Task Graph 契约](../features/graph-structure.md)、
+[Hub API](./api-hub.md)、[Hub SDD §6.5/§6.6](./sdd-hub.md) 与 [CLI API](./sdd-cli-api.md)。
 
 ## 8. 数据库职责
 
-数据库负责：
+`migrations/hub/` 中与 Task System 相关的部分：
 
-- 主键、外键和复合外键；
-- Delivery Request 与 Task Group 属于同一 Organization；
-- Dependency Edge 两端属于同一 Delivery Request；
-- 禁止自环；
-- 有效重复边限制；
-- 枚举取值和局部唯一性；
-- Revision、节点 `ref`、边 `ref` 和 Mutation ID 的永久唯一性；
-- 每张图至多一个有效 Summary Node。
+| Migration | 内容                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `000003`  | `task_groups`、`delivery_requests`、`delivery_request_versions`、`delivery_request_edit_leases`、`delivery_request_changes` |
+| `000004`  | 早期关系表方案：`task_nodes`、`task_node_developer_assignments`、`dependency_edges`、`task_node_comments`                   |
+| `000005`  | `audit_events` 与资源、Organization、Actor 索引                                                                             |
+| `000006`  | 拆分执行态：新增 `task_node_identities` 与 `task_node_execution_states`，回填后删除 `000004` 的三张关系表                   |
+| `000007`  | 为已保存但从未投影的 Current 版本节点补登记身份                                                                             |
+| `000008`  | 评论作者列 `user_id` 改名 `developer_profile_id`，存在历史评论时拒绝执行                                                    |
 
-数据库不负责：
+数据库负责：主键、外键与复合外键（需求与分组同 Organization、身份与评论同 Delivery Request）；枚举
+取值（状态、节点类型、执行状态、优先级、审计 `resource_type`）与 `node_ref` 形态 CHECK；默认分组
+唯一、`lease_token` 唯一、租约按需求主键唯一；负责人数组长度 ≤20、`comment_count ≥0`、
+`lock_version ≥0`；软删除与覆盖未删除记录的部分唯一索引。
 
-- DAG 无环；
-- 必须存在 Summary Node；
-- 所有节点汇聚到 Summary Node；
-- 删除节点前显式删除边；
-- Delivery Request 状态机；
-- Admin 手动完成时检查普通节点状态。
+数据库不负责：DAG 无环、必须存在 Summary Node、所有节点汇聚到 Summary、禁止自环与重复边、状态机、
+Admin 手动完成时检查节点状态——全部由 domain/service 在单事务内校验，不使用 PostgreSQL 递归函数或
+触发器。
 
-基础任务图模型由 `000006_add-task-graph-model` migration 建立。`000009_add-task-graph-draft`
-增加 `task_graph_drafts`：以 `delivery_request_id` 为主键，因此每张图最多只有一份管理员草稿；
-草稿只保存当前净 `Graph Mutation` 和它基于的正式图 revision，不保存完整图、副本 revision 或独立审计历史。
+事务与 Adapter：平台提供同一个物理 PostgreSQL 事务，但每个 Module 只接收收窄后的事务 Interface，
+例如 Delivery Request 用例收到 `organizationAccess`、`deliveryRequests`、`workflow`、
+`taskExecutions`、`audits`。运行时只提供 PostgreSQL Adapter，绑定同一事务连接；不再为测试维护平行
+内存事务或跨模块的大型 Hub Transaction 契约测试。
 
-打开编辑页只读取正式 Task Graph 和可选草稿，不会自动创建草稿。管理员首次保存时通过 upsert
-创建草稿，后续保存覆盖同一份草稿。预览会把草稿 Mutation 应用到当前正式图并执行完整领域校验；
-发布会校验 `base_graph_revision`，在同一事务中写入正式 Graph Mutation、增加正式图 revision、
-写入既有 Mutation 审计并删除草稿。
+Published 版本载荷经 `infra/cached-workflow-store.ts` 写入 Hub KV，TTL 取
+`HUB_GRAPH_VERSION_CACHE_TTL_SECONDS`（默认 86400）；Current、Change、执行态与评论不缓存，缓存读
+失败一律回源数据库。
 
-`000010_add-task-node-comment-count` 在 `task_nodes` 增加 `comment_count`，并从已有评论回填
-初始值。该字段是 Task Discussion 维护的派生投影，不属于 Graph Mutation 可编辑属性。
-Task Graph 将其输出为 `metadata.comment_count`；计数变化不修改节点业务 `updated_at` 或
-`graph_revision`。
+## 9. 测试策略
 
-`000011_add-task-node-developer-assignments` 新增 `task_node_developer_assignments` 关联表，
-把已有单负责人数据回填后移除 `task_nodes.assignee_developer_profile_id`。负责人变更继续作为
-节点属性通过 Graph Mutation 整体替换，不新增独立指派接口。
+- `delivery-request/domain/version-payload.test.ts`：Schema 严格性、规范化、legacy 归一化，以及
+  `validatePublishable()` 的全部分支（缺 Summary、成环、未汇聚、非法属性、非法引用、重复边）；
+- `delivery-request/service/delivery-request-service.test.ts`：分组迁移、锁顺序、状态幂等，
+  domain port 上使用按用例配置的 mock，不实现另一套有状态 Repository；
+- `delivery-request/controller/workflow-router.test.ts`：经 bootstrap 注入替换用例层，验证身份、
+  租约、乐观锁、错误映射与 Presenter；Hub User 与 Admin User 路由身份不可互换；
+- `delivery-request/infra/cached-workflow-store.test.ts`：KV 命中、未命中、异常回源与 TTL；
+- `task-discussion/task-discussion-service.test.ts`：分页、计数回写与授权；
+- `platform/database/workflow.postgres.test.ts`：真实 PostgreSQL 下的 Version/Lease/Change 与执行态
+  契约，需要 `HUB_TEST_DATABASE_URL`，库名以 `_test` 结尾，不进入默认 `pnpm test`。
 
-## 9. 事务与 Adapter
+Graph Document 不暴露数据库 UUID、OpenAPI 契约可读性由 `make api-check` 与上述测试共同保证。
 
-平台提供同一个物理 PostgreSQL 事务，但每个 Module 只接收收窄后的事务 Interface：
+## 10. 已确认决策与演进约束
 
-- Delivery Request：`organizationAccess`、`deliveryRequests`、`audits`；
-- Task Graph：`organizationAccess`、`developerEligibility`、`taskGraphs`、`audits`；
-- Task Discussion：`organizationAccess`、`taskDiscussions`、`audits`。
-
-运行时只提供 PostgreSQL Adapter，并使用绑定到同一事务连接的数据库 Provider。Service 测试
-按场景 mock 所需 port，HTTP 测试注入 mock Service；不再为测试维护平行的内存事务和完整
-Repository 实现，也不维护跨模块的大型 Hub Transaction 契约测试。
-
-## 10. HTTP 接口
-
-Module 拆分不改变公开接口。
-
-### 10.1 Hub User
-
-| 方法             | 路径                                                                 | 能力                        |
-| ---------------- | -------------------------------------------------------------------- | --------------------------- |
-| `GET` / `POST`   | `/api/v1/organizations/{id}/task-groups`                             | 查询或创建普通分组          |
-| `PATCH`/`DELETE` | `/api/v1/task-groups/{id}`                                           | 重命名或删除普通分组        |
-| `GET` / `POST`   | `/api/v1/organizations/{id}/delivery-requests`                       | 查询或创建 Delivery Request |
-| `GET`            | `/api/v1/delivery-requests/{id}`                                     | 读取当前快照                |
-| `PUT`            | `/api/v1/delivery-requests/{id}/task-group`                          | 移动分组                    |
-| `GET` / `POST`   | `/api/v1/delivery-requests/{id}/revisions`                           | 查询或追加 Revision         |
-| `GET`            | `/api/v1/delivery-requests/{id}/revisions/{revisionNumber}`          | 读取指定 Revision           |
-| `GET`            | `/api/v1/delivery-requests/{id}/task-graph`                          | 读取当前 Task Graph         |
-| `GET` / `POST`   | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | 查询或创建节点评论          |
-
-### 10.2 Admin User
-
-| 方法     | 路径                                                                     | 能力                                                       |
-| -------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/delivery-requests`                                        | 查询全部 Delivery Request；支持按任务 ID、用户 ID 精确筛选 |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}`                                   | 读取当前快照                                               |
-| `PATCH`  | `/api/v1/admin/delivery-requests/{id}`                                   | 手动更新状态                                               |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}/revisions`                         | 查询 Revision 历史                                         |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}/revisions/{revisionNumber}`        | 读取指定 Revision                                          |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph`                        | 读取 Task Graph                                            |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 读取当前管理员草稿；不存在时返回 404                       |
-| `PUT`    | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 首次保存时创建草稿，之后覆盖当前草稿                       |
-| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/draft/preview`          | 预览草稿应用后的有效 Task Graph                            |
-| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/draft/apply`            | 原子发布草稿并删除草稿                                     |
-| `DELETE` | `/api/v1/admin/delivery-requests/{id}/task-graph/draft`                  | 放弃当前草稿                                               |
-| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutation-previews`      | 预览 Graph Mutation                                        |
-| `POST`   | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations`              | 提交 Graph Mutation                                        |
-| `GET`    | `/api/v1/admin/delivery-requests/{id}/task-graph/mutations/{mutationId}` | 查询首次执行结果                                           |
-
-## 11. 测试策略
-
-### 11.1 Domain
-
-- 初始图缺少唯一 Summary Node；
-- 同一实体出现冲突操作；
-- 删除节点但未显式删除关联边；
-- 环路、未汇聚节点、非法 Summary 属性和非法引用。
-
-### 11.2 Graph Mutation Module
-
-- 预览不写数据库；
-- 首次提交只增加一次 revision；
-- 相同 `mutation_id` 和相同请求体重放首次结果；
-- 相同 `mutation_id` 和不同请求体冲突；
-- 过期 `base_revision` 冲突；
-- 不存在或已删除 Developer Profile 被拒绝；
-- 打开编辑页不会创建草稿，首次保存才 upsert 草稿；
-- 草稿预览返回应用 Mutation 后的完整有效图；
-- 草稿基于过期 revision 时预览和发布均冲突；
-- 草稿发布、正式 Mutation、审计和草稿删除处于同一事务；
-- 持久化或审计失败时整次事务回滚。
-
-### 11.3 HTTP 与契约
-
-- Hub User 与 Admin User 路由身份不能互换；
-- Delivery Request 创建、修订和读取历史；
-- 删除分组后需求回到默认分组；
-- Admin 手动完成无需普通节点全部完成；
-- Graph Document 不暴露数据库 UUID；
-- 评论权限和正序分页；
-- 评论创建与计数投影原子更新，任务图读取投影而不扫描评论正文；
-- OpenAPI 在 Module 拆分前后保持兼容。
-
-## 12. 后续演进约束
-
+- 图内容以完整快照 Version 存储，不提供 JSON Patch 或增量 Mutation；
+- 发布必须 User 与 Admin 双确认，且发布时重新校验 Published 仍是 Change 的 baseline；
+- 执行态与评论脱离版本，节点身份表是二者的唯一挂载点；
+- 编辑并发用整图租约解决，不做三方合并或自动冲突解决；
+- CLI 与 Agent 都不取租约，分别用 `expected_current_version_id` 和 `source_agent_analysis_id`
+  承担乐观与幂等；
+- Module 按变化原因拆分，读写路径可以不同（Task Graph 只读，写校验在 Delivery Request）；
 - Agent 自动分析必须调用 Delivery Request Module 的状态能力，不能直接更新表；
-- Agent 生成候选图仍通过 Graph Mutation Module 提交；
-- 执行中改图审批应包围 Graph Mutation Interface，不复制其持久化流程；
-- Developer Profile 分配规则只扩展 Developer Eligibility；
-- 评论附件、回复和提及只扩展 Task Discussion Module；
+- Developer Profile 分配规则只扩展 Developer Eligibility；评论附件、回复和提及只扩展 Task
+  Discussion Module；
 - 不重新建立聚合所有能力的 `TaskService` 或宽 `TaskRepository`。
 
-## 13. 迭代记录
+## 11. 历史方案概述
+
+0.1 版本描述的方案已在 2026-10 被整体替换，运行时代码与相关 migration 均已删除。此处只保留一段概述，
+用于解释旧提交信息与其他文档中的残留术语，**不得作为新实现依据**：
+
+- **Delivery Request Revision**：`delivery_request_revisions` 表加 `currentRevisionNumber` 整数
+  版本号，每次需求变更追加完整快照、历史版本号不复用。现由 `delivery_requests` 内容列加
+  `expected_lock_version` 取代，历史回溯交给 Version；
+- **Graph Revision 与 Graph Mutation**：整数 `graphRevision` 乐观锁；Admin 提交带 `mutation_id`
+  幂等键的原子操作批次（`task-graph/mutation-previews`、`task-graph/mutations`、
+  `mutations/{mutationId}`），服务端分配持久 `ref`，Store 按「软删边→软删节点→改节点→建节点→建边→
+  增 revision→存请求与结果」的顺序持久化。现由 Version + Edit Lease + Change 取代，`ref` 改由请求方
+  提供、服务端只登记身份；
+- **Admin 私有 Draft**：5 个 `task-graph/draft*` 路由与 `task_graph_drafts` 表（以
+  `delivery_request_id` 为主键，每图最多一份草稿）。相关 migration
+  `000006_add-task-graph-model`、`000009_add-task-graph-draft`、`000010_add-task-node-comment-count`、
+  `000011_add-task-node-developer-assignments` 只存在于 `tmp/sql-backup-20261021-172526/` 的历史
+  备份，当前 `migrations/hub/` 链中没有这些文件；
+- **七种需求状态**：`pending_analysis`、`agent_analyzing`、`analysis_failed`、`needs_revision`、
+  `confirming` 从未落地，现存 `planning` / `developing` / `completed` 三种；
+- **关系表任务图**：`task_nodes`、`dependency_edges`、`task_node_developer_assignments` 由
+  `000006_split_task_execution` 删除。
+
+上述旧接口现在一律返回 404，不要在新实现中恢复它们。
+
+## 12. 迭代记录
 
 ### 2026-10-19 / 数据库驱动 MVP
 
-- 建立 Task Group、Delivery Request、Revision、Task Node、Dependency Edge、Graph Mutation 和 Task Node Comment；
-- 实现 Hub/Admin API、OpenAPI、PostgreSQL Adapter 和测试用 port mock；
-- 实现 Graph Mutation revision、幂等、预览和事务审计。
+- 建立 Task Group、Delivery Request、Revision、Task Node、Dependency Edge、Graph Mutation 和
+  Task Node Comment；
+- 实现 Hub/Admin API、OpenAPI、PostgreSQL Adapter 和测试用 port mock。
 
 ### 2026-10-19 / Module 深化
 
 - 将宽 `TaskService` 拆成 Delivery Request、Task Graph 和 Task Discussion 三个并列 Module；
-- Graph Mutation Module 接管规划、revision、幂等、持久化顺序和审计协作；
-- 将节点级写入收口为接收完整 mutation plan 的 Graph Mutation Store；
 - 用 Organization Access 替代 Task System 对 `OrganizationRepository` 的直接依赖；
-- 用 Developer Eligibility 替代 Task Repository 对 Developer Profile 表的查询；
-- 为三个 Module 提供收窄的事务 Interface；
-- 保持数据库 migration、HTTP 路径、请求响应和错误码不变。
+- 用 Developer Eligibility 替代 Task Repository 对 Developer Profile 表的查询。
+
+### 2026-10-21 / 版本工作流替换
+
+- 以 Version / Edit Lease / Change 取代 Revision 与 Graph Mutation，删除 Draft 与 Mutation 代码；
+- `000006_split_task_execution` 把执行态拆到 `task_node_identities` 与
+  `task_node_execution_states`，删除三张图关系表，新增 Task Execution Module。
+
+### 2026-10-25 / 文档与代码对齐
+
+- 本文按当前实现重写，旧方案压缩为 §11 概述；
+- 补充 `000007`、`000008` 迁移、KV Published 缓存、CLI 与 Agent 链路，以及
+  `validatePublishable()` 的三处调用点。

@@ -1,10 +1,10 @@
 # N8N-like Delivery Request 版本与审批工作流
 
-> 状态：在线工作流已实现；本地 User/Admin CLI 的 Hub API 尚待实现
+> 状态：在线工作流与 User CLI 无租约提交已实现；Admin CLI 离线提交尚待实现
 >
-> 版本：1.6
+> 版本：1.7
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-25
 >
 > 适用迁移：`migrations/hub/000003_delivery_request.*.sql`
 >
@@ -240,7 +240,14 @@ Hub User/Admin 在线交互编辑流程：
 → 提交
 ```
 
-自动保存允许记录尚未完成的中间工作状态，例如暂时缺少 Summary Node 或暂时没有连接完所有边。保存时只校验 Payload 可解析、Schema Version、资源边界和引用格式；必填字段、引用完整性和最终 DAG 在 Version 被固定为 Change Candidate 时校验，并在发布事务中再次校验。无实际内容变化时，应用可以跳过创建 Version。
+自动保存允许记录尚未完成的中间工作状态，例如暂时缺少 Summary Node 或暂时没有连接完所有边。保存时
+`versionPayloadSchema` 已经生效：`schema_version` 必须是 `task-graph-version/v1`，节点和边只允许契约
+声明的字段，`ref` 形态与数量上限受检，普通节点必须同时携带 `title`、`description`、
+`estimated_minutes`、`estimate_source` 四个键（后两者可以为 `null`），Summary 节点只允许 `title`；
+`canonicalPayload` 还会拒绝同一 `ref` 重复出现。留到 Version 被固定为 Change Candidate 时才校验的是
+语义规则：恰好一个 Summary、标题与描述非空白、`estimated_minutes` 与 `estimate_source` 同时为空或
+同时非空、边的两端引用存在、禁止自环和重复边、Summary 无出边、每个普通节点至少一条出边、整图无环；
+发布事务中再次执行同一校验。无实际内容变化时，应用可以跳过创建 Version。
 
 同一在线编辑者的多个浏览器标签页也必须携带 `expected_current_version_id`，避免晚到请求覆盖新内容。
 
@@ -326,7 +333,9 @@ Run 或思考过程。Hub User API 通过 CLI 白名单提供 Organization 只�
 Request、工作区、Version、Change 和执行态只读能力，并接收最终 `task-graph-version/v1`。
 
 CLI 使用当前 Hub User 明确授权的受限凭证。Agent 不是独立身份，也不是 Organization Member；
-Hub 将写入归因到发起操作的 Hub User，并记录 `agent_cli` 渠道和 CLI Session。Agent 不建立独立
+Hub 将写入归因到发起操作的 Hub User（审计 `actor_type = user`，并记录 `request_id`）。当前
+`hub.audit_events` 没有调用渠道与 CLI Session 字段，`agent_cli` 渠道归因仍属未实现的设计。
+Agent 不建立独立
 分支，也不取得 Edit Lease；写入共享工作区时使用 `expected_current_version_id` 做乐观并发校验，
 过期结果返回 409。
 
@@ -386,17 +395,19 @@ Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；T
 
 User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin/delivery-requests/{id}`：
 
-| 方法                | 后缀                                   | 行为                                                          |
-| ------------------- | -------------------------------------- | ------------------------------------------------------------- |
-| GET                 | `/workspace`                           | Current、Published、开放 Change 与租约持有者                  |
-| POST / PUT / DELETE | `/edit-lease`                          | 获取、续租、释放租约                                          |
-| POST / GET          | `/versions`                            | 保存完整快照、分页历史                                        |
-| GET                 | `/versions/{versionId}`                | 不可变版本详情                                                |
-| POST                | `/versions/{versionId}/restore`        | 复制历史快照为新的 Current                                    |
-| GET                 | `/version-diff?before=UUID&after=UUID` | 比较节点和边                                                  |
-| POST / GET          | `/changes`                             | 发起审批、分页审批历史                                        |
-| GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                            |
-| POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw` |
+| 方法                | 后缀                                   | 行为                                                                              |
+| ------------------- | -------------------------------------- | --------------------------------------------------------------------------------- |
+| GET                 | `/workspace`                           | Current、Published、开放 Change 与租约持有者                                      |
+| GET                 | `/context`                             | CLI 专用一致性上下文：组织、需求、Current、Published、开放 Change 与支持的 Schema |
+| POST / PUT / DELETE | `/edit-lease`                          | 获取、续租、释放租约                                                              |
+| POST / GET          | `/versions`                            | 保存完整快照、分页历史                                                            |
+| POST                | `/version-submissions`                 | CLI 专用无租约提交，只创建 Version 并推进 Current                                 |
+| GET                 | `/versions/{versionId}`                | 不可变版本详情                                                                    |
+| POST                | `/versions/{versionId}/restore`        | 复制历史快照为新的 Current                                                        |
+| GET                 | `/version-diff?before=UUID&after=UUID` | 比较节点和边                                                                      |
+| POST / GET          | `/changes`                             | 发起审批、分页审批历史                                                            |
+| GET                 | `/changes/{changeId}`                  | 审批详情及 Baseline/Candidate Diff                                                |
+| POST                | `/changes/{changeId}/commands`         | `confirm`、`request_changes`、`replace_candidate`、`withdraw`                     |
 
 浏览器等在线编辑入口的 Hub User 和 Admin 保存、恢复都需要 `lease_token` 与
 `expected_current_version_id`。所有 CLI Version 提交入口只接受身份上下文和
@@ -407,7 +418,8 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 必须同时携带精确的 `candidate_version_id`。并发或过期请求返回 409。重复确认已应用的同一
 Candidate 返回原 Change，不重复发布。
 
-上表描述浏览器 User 与 Admin API。浏览器 User 可以通过 Lease 保存和恢复 Version；User API 也允许
+上表描述浏览器 User 与 Admin API。`/context` 与 `/version-submissions` 是例外：它们只在 User 前缀
+注册（`createOfflineWorkflowRouter` 使用完整绝对路径），Admin 没有对应的离线入口。浏览器 User 可以通过 Lease 保存和恢复 Version；User API 也允许
 `replace_candidate`。CLI 通过 Gateway 白名单复用 User API，使用 `expected_current_version_id` 无 Lease
 提交新 Version，并可对开放 Change 执行 User 一侧的 `replace_candidate`；CLI 白名单不包含 Lease、
 特殊恢复接口或 Admin 确认。
@@ -423,9 +435,9 @@ Delivery Request 当时最新的标题和描述。
 组织成员可查看工作区、版本和差异，提交已有版本审批、代表 User 批准或要求修改，以及撤回本人提交
 的审批。`request_changes.feedback` 是审批状态命令的原因，不是评论。Agent 使用受限 CLI Session 代表
 当前 Hub User 执行同一组 User 审批能力，并可离线生成、乐观提交 Version；Version 提交与发起审批是
-两个独立事务。Hub User 和管理员的在线编辑器保留租约，但对应 CLI 一律不使用租约。具体 Hub User、
-CLI Session 和调用渠道记录在审计
-事件中。撤回仅限原始提交者。所有 Agent Delivery Request 路由显式携带 Organization ID；资源及
+两个独立事务。Hub User 和管理员的在线编辑器保留租约，但对应 CLI 一律不使用租约。审计记录归因的
+Hub User、动作、资源和
+请求 ID；调用渠道与 CLI Session 尚未进入 `hub.audit_events` 表结构。撤回仅限原始提交者。所有 Agent Delivery Request 路由显式携带 Organization ID；资源及
 版本必须属于该 Organization 和当前请求，非成员及跨组织/跨请求引用返回 404。
 
 正式图读取保持 `GET .../task-graph` 路径，返回纯结构 `graph-document/v3`。服务直接读取 `published_version_id` 对应的不可变 Version，并按稳定 ref 合并评论计数；不读取节点或边 Projection。

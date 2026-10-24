@@ -4,7 +4,9 @@
 
 ```text
 src/
-├── index.ts
+├── index.ts          # Cloudflare Worker 入口
+├── docker.ts         # Docker Node 入口
+├── openapi.ts        # `make api-<service>` 的文档生成入口
 ├── module/
 │   └── <domain-name>/
 │       ├── domain/
@@ -13,14 +15,18 @@ src/
 │       ├── controller/
 │       └── infra/
 └── platform/
-    ├── bootstrap/
-    ├── database/
-    ├── cloudflare/
-    └── http/
+    ├── bootstrap/    # 组装 module 与依赖注入（必需）
+    ├── database/     # pg / Drizzle 连接（按需）
+    ├── cache/        # KV 等缓存 adapter（按需）
+    ├── cloudflare/   # Worker 侧运行时专用 adapter（按需）
+    ├── node/         # Docker 侧运行时专用 adapter（按需）
+    └── http/         # 跨 module 的 HTTP 传输机制（按需）
 ```
 
-没有职责的目录不创建空壳。例如 Hub Organization 暂无已确认的 HTTP 用例，因此当前只有
-`domain` 与 `infra`；AI 暂无已确认业务领域，因此只有 Health module。
+没有职责的目录不创建空壳，`platform` 下除 `bootstrap` 外都是按需出现：Gateway 才有
+`cloudflare`、`node`、`http`（双运行时的传输差异都在这里）；Hub 用 `cache` 承载 KV 缓存；
+OSS、User、AI 只有 `bootstrap` 加 `database`（OSS 连 `database` 也不建）。module 同样只保留
+有实现的层：`shared` 没有 `service`，OSS 的 `health` 没有 `infra`。
 
 ## 各层职责
 
@@ -112,7 +118,9 @@ ESLint 会检查最关键的 domain、app 和 service 反向依赖。测试跟�
 - Repository 的普通查询和更新必须包含 `is_deleted = FALSE`，删除操作只能将
   `is_deleted` 更新为 `TRUE`，不得执行物理 `DELETE`。
 - 业务唯一约束使用 `WHERE is_deleted = FALSE` 的部分唯一索引，避免已软删除记录占用唯一值。
-- 业务表外键不得使用会物理删除数据的 `ON DELETE CASCADE`。
+- 业务表外键不得使用会物理删除数据的 `ON DELETE CASCADE`。历史上 `migrations/user/000001`
+  曾对 `hub_user_identity` 使用 CASCADE，已由 `000002_add-soft-delete` 改为 RESTRICT 并重建
+  部分唯一索引；后续新增 migration 不得再引入 CASCADE。
 
 ## 对象存储边界
 

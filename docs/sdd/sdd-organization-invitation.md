@@ -1,10 +1,10 @@
 # Organization 邮箱邀请设计
 
-> 状态：MVP 已实现（邮件投递端口待接线）
+> 状态：MVP 已实现（含 Resend 邮件投递）
 >
-> 版本：0.1
+> 版本：0.2
 >
-> 最后更新：2026-10-24
+> 最后更新：2026-10-25
 >
 > 设计依据：[Hub Worker 软件设计说明](./sdd-hub.md)、[Hub Worker RESTful API](./api-hub.md)
 >
@@ -173,16 +173,30 @@ interface InvitationEmailSender {
 `create` 与 `resend` 在事务提交后调用端口，并把结果用 `recordDelivery()` 以 `UPDATE ... RETURNING` 写回，
 返回刷新后的行——这样响应里的 `delivery_status` 反映真实投递结果，而不是插入时的 `queued`。
 
-**当前状态**：Resend 尚未配置，`platform/bootstrap/app.ts` 与 `docker.ts` 不注入 `emailSender`，
-`deliver()` 直接返回 `null`，邀请停留在 `delivery_status = 'queued'`。入口、状态机、审计、配额已经全部可用，
-补上端口实现即可接通，不需要改动 Service 或 Route。
+**当前状态**：`infra/resend-email-sender.ts` 已经实现该端口，`platform/bootstrap/app.ts`（Cloudflare）与
+`docker.ts`（compose）都经 `createResendEmailSender()` 装配。三项配置
+`HUB_RESEND_API_KEY`、`HUB_RESEND_FROM_EMAIL`、`HUB_INVITE_BASE_URL` 必须一起出现：全部缺失时工厂返回
+`undefined`，邀请退回「只复制链接」；只配一部分则在构造 app 时抛错——那是漏配，不是禁用。
 
-因此投递接通之前，唯一的分发方式是让发起人复制 201 响应里的邀请链接。前端文案不得声称“邮件已发送”，
-只能说邀请已创建并可复制链接；`delivery_status` 保持 `queued` 是预期状态，不是错误。
+启用步骤见 `.env.example` 的 Resend 区块：Cloudflare 需把 `HUB_RESEND_API_KEY` 追加进 `HUB_REQUIRED_SECRETS`，
+再以 `HUB_RESEND_API_KEY=RESEND_API_KEY` 推送一次 secret；Docker 由 compose 从 `RESEND_API_KEY` 插值。
+`HUB_INVITE_BASE_URL` 是前端 origin，链接形态 `{origin}/invite?token=...`——Hub 不知道前端部署在哪，也不从
+API 流量里推断它。
+
+正文由 `infra/invitation-email-template.ts` 渲染：英文文案、table 布局 + 内联样式（邮件客户端对 CSS 的支持
+面极窄），配一份纯文本备选；组织名与邀请人展示名一律 HTML 转义，token 只出现在 `href` 与纯文本链接里，
+失效时间写成绝对 UTC。邀请人展示名经 `UserDirectory` 解析，跨服务读不到时正文退化成不带名字的写法，
+绝不降级成内部 Hub User id。
+
+未配置发信时 `deliver()` 直接返回 `null`，邀请停留在 `delivery_status = 'queued'`——这是预期状态，不是错误。
+配置齐后才会出现 `sent` / `failed`。因此前端文案只能按响应里的 `delivery_status` 判断能否声称「邮件已发送」，
+不能只看邀请是否创建成功；分发邀请链接始终不依赖邮件：创建与重发的 201 响应一次性返回明文 `invite_token`，
+链接由客户端拼接。
 
 设计约束：
 
 - 发信失败不回滚邀请（邀请记录与邮件不共享事务边界），只把 `delivery_status` 记为 `failed`；
+- 对 Resend 的调用有 5 秒超时，任何异常都收敛成 `failed`；API 密钥与明文 token 既不进日志，也不进错误信息；
 - 由发起人手动重发，不做自动重试；
 - 审计事件记录 `organization_invitation.created | resent | revoked | accepted`，`changes` 里带 token_hash 之外的
   字段。
@@ -269,6 +283,8 @@ module/organization/
 ├── app/invitation-dto.ts         Zod 请求/响应 Schema 与结果类型
 ├── service/invitation-service.ts 用例编排：授权、配额、事务、投递、缓存失效
 ├── infra/postgres-organization-invitation-repository.ts
+├── infra/invitation-email-template.ts  邮件正文渲染（英文 HTML + 纯文本，转义用户内容）
+├── infra/resend-email-sender.ts        InvitationEmailSender 的 Resend 适配器与配置工厂
 ├── infra/http-user-directory.ts  用户服务内部批量查询适配器（分片、超时吞掉）
 ├── infra/cached-user-directory.ts KV 缓存装饰器与负缓存哨兵
 ├── controller/organization-invitation-router.ts  组织内邀请路由
@@ -289,7 +305,9 @@ module/organization/
 | DTO      | `app/invitation-dto.test.ts`                    | token 边界、strict body、基础视图剥离 token、created 视图携带 token、视图无内部资料 |
 | Infra    | `infra/http-user-directory.test.ts`             | 单次批量、`X-Tenant-ID`、分片上限、非 2xx/坏结构/传输失败退化为空表                 |
 | Infra    | `infra/cached-user-directory.test.ts`           | 命中不再穿透、负缓存哨兵与其更短 TTL、KV 故障不阻断读取                             |
-| HTTP     | `platform/bootstrap/app.test.ts`                | 成员列表与邀请入口的响应形状、201 一次性携带 token、其余响应不泄漏                  |
+| Infra    | `infra/invitation-email-template.test.ts`       | 链接来自配置 origin、token 只出现在链接里、组织名与邀请人转义、绝对 UTC 失效时间    |
+| Infra    | `infra/resend-email-sender.test.ts`             | 请求形状与鉴权头、非 2xx/异常退化为 `failed`、三项配置缺一即抛错、正文不含密钥      |
+| HTTP     | `platform/bootstrap/app.test.ts`                | 成员列表与邀请入口的响应形状、201 一次性携带 token、其余响应不泄漏、发信装配贯通    |
 | Postgres | `platform/database/invitation.postgres.test.ts` | 真库跑迁移，验证约束、部分唯一索引、并发消费、分页、审计行、整行不含明文 token      |
 
 Postgres 契约套件用 `HUB_TEST_DATABASE_URL` 门控，要求数据库名含 `test` 且没有已存在的 `hub` schema；明文
@@ -297,8 +315,8 @@ token 通过假投递端口记录的 `InvitationEmailMessage` 反查回收。
 
 ## 15. 后续工作
 
-- 接入 Resend：实现 `InvitationEmailSender`，在 `bootstrap` 与 `docker` 注入；在此之前邀请链接由创建者从 201 响应
-  复制后自行分发，UI 不得声称已发送邮件；
+- 前端提示文案按 `delivery_status` 分支：`queued` 只说邀请已创建、`sent` 才说已发送邮件、`failed` 引导重发；
+  后端已能在配置齐时回写真实状态，UI 侧仍是固定文案；
 - 成员移除与退出组织；
 - Owner 直接添加已注册用户（跳过邮件）；
 - 若未来引入通知或队列，可把过期 `pending` 的落库从惰性判定改为主动回收。

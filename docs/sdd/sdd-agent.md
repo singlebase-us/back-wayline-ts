@@ -2,9 +2,9 @@
 
 > 状态：已废弃（历史方案，不作为实现依据）
 >
-> 版本：0.3
+> 版本：0.4
 >
-> 最后更新：2026-10-22
+> 最后更新：2026-10-25
 >
 > **废弃说明：**Agent 的 Conversation、推理、并发执行与代码库分析已经移动到客户本地的
 > Agent 宿主，通过 Skill 编排并调用 Wayline CLI。Wayline 当前不保存 Analysis、Model Run 或
@@ -90,7 +90,11 @@ User Message
 
 AI 不直接写 Hub 数据库。调用失败时由 AI 应用任务以 Analysis ID 重试。系统不使用 Outbox/Inbox，因此接受没有事务级提交后必达保证，以换取更简单的基础设施。
 
-Hub 的 Agent 内部工作区接口已实现，使用独立的 `HUB_AGENT_API_KEY` 鉴权，具体端点见工作流 SDD 第 14 节。AI 对话、Analysis 队列和模型调用的运行时编排不属于本次 Hub 工作流实现。
+Hub 的 Agent 内部工作区接口已实现，使用独立的 `HUB_AGENT_API_KEY` 鉴权，具体端点见工作流 SDD 第 14 节。
+该内部接口属于已废弃的 AI Worker 接入方案，正被 CLI 链路取代：第一版 Agent 通过 `skill-wayline`
+CLI 复用 Hub User API（`GET .../context` 与 `POST .../version-submissions`），不再调用
+`/internal/v1/...`。新链路完成回归后内部接口与共享密钥会被移除，当前产品不得依赖。AI 对话、Analysis
+队列和模型调用的运行时编排不属于本次 Hub 工作流实现。
 
 旧 `agent-analysis-results` CRUD 代码和接口已移除，AI migration `000004` 删除该旧表；Prompt 版本管理继续保留。该迁移的 down 仅恢复旧表结构，不恢复历史数据。
 

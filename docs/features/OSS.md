@@ -52,6 +52,9 @@ OSS_MAX_SIGNED_URL_TTL_SECONDS="86400"
 `service_role` Key。新版 Key 只通过 `apikey` Header 发送，旧版 Key 才同时使用
 `Authorization: Bearer`。
 
+`OSS_INTERNAL_API_KEY` 在 Worker 启动时被强制校验：去除首尾空白后长度不足 32 字符直接抛错，
+服务不会带着弱密钥启动。
+
 Wrangler 生成器根据 `.env.example` 自动识别 `OSS_INTERNAL_API_KEY`，并要求每个环境提供非空
 值；其他非空敏感配置也会被自动识别为 Secret。生成结果只声明 Secret 名称，不会把 `.env`
 中的值写入 `wrangler.jsonc`，因此不需要额外维护 `OSS_REQUIRED_SECRETS`。
@@ -102,7 +105,8 @@ compress_image=true
 upsert=true
 ```
 
-`file` 最大 10 MiB。`compress_image` 可省略，默认不压缩；设为 `true` 时，OSS 将可解码图片
+`file` 最大 10 MiB。`business_code` 必填，`object_name` 可选，规则与下文创建上传 URL 相同。
+`compress_image` 可省略，默认不压缩；设为 `true` 时，OSS 将可解码图片
 按比例缩放到最长边不超过 512px、透明区域铺白，并以质量 82 输出 JPEG。响应只返回最终
 `object.bucket`、`object.path` 和 `object.filename`。压缩后的文件扩展名为 `.jpg`，不会附加
 `_preview`。`upsert` 可省略，默认禁止覆盖；设为 `true` 时允许同一路径重复上传。OSS 上传到
@@ -153,6 +157,14 @@ await fetch(data.upload_url, {
 - `GET /oss/api/v1/objects/content/<path>`：无需 Key，重定向到对象内容，`path` 可包含多级目录；
 - `GET /oss/api/v1/objects/metadata?path=...`：读取对象大小、MIME、ETag 和时间；
 - `DELETE /api/v1/objects`：内部写接口，必须携带 `X-Internal-API-Key`。
+
+`download-url` 的 `expires_in` 可选（秒），省略时取 `OSS_SIGNED_URL_TTL_SECONDS`；无论是否提供，
+实际有效期都会被裁剪到 `min(expires_in, OSS_MAX_SIGNED_URL_TTL_SECONDS)`，响应中的 `expires_at`
+为裁剪后的绝对时间。
+
+写接口示例使用 Worker 相对路径，因为它们只供 Service Binding 内部调用；读接口示例使用经
+Gateway 的 `/oss` 前缀路径。经 Gateway 访问内部写接口并不被允许：Gateway 会删除外部请求携带的
+`X-Internal-API-Key`。
 
 例如修改头像时，客户端先调用 `POST /user/api/v1/user/avatar`，以 multipart 的 `file` 字段
 上传图片。User 校验登录身份、文件大小、声明 MIME 与文件魔数后，通过 Service Binding 把图片

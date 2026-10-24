@@ -12,6 +12,7 @@
 - Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`USER_CLI_TOKEN_HMAC_SECRET`、
   `USER_OSS_API_KEY`、`HUB_OSS_API_KEY`、
   `OSS_SUPABASE_SECRET_KEY` 与 `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
+  启用组织邀请邮件时还要追加 `HUB_RESEND_API_KEY`（源值 `RESEND_API_KEY`，见下文）；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
 ## 命名规则
@@ -20,7 +21,7 @@
 微服务，`E` 是配置语义。例如：
 
 - User：`USER_JWT_ISSUER`、`USER_DATABASE`、`USER_JWT_PRIVATE_KEY_PEM`；
-- Hub：`HUB_DATABASE`、`HUB_OSS_SERVICE`、`HUB_OSS_API_KEY`；
+- Hub：`HUB_DATABASE`、`HUB_OSS_SERVICE`、`HUB_OSS_API_KEY`、`HUB_CACHE`；
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
 - OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_INTERNAL_API_KEY`、`OSS_BUCKET`、
   `OSS_OBJECT_CACHE_MAX_AGE_SECONDS`。
@@ -38,6 +39,8 @@ Supabase migration、PostgreSQL 和 Compose 等平台或工具级变量不属于
 资源，不会作为普通变量输出：
 
 - `_HYPERDRIVE_ID`：生成 `<SERVICE>_DATABASE` Hyperdrive Binding；
+- `_KV_NAMESPACE_ID`：生成 `<SERVICE>_CACHE` KV Namespace Binding（当前只有 Hub 使用，
+  缓存成员显示名、组织访问与图版本）；
 - `_SERVICE_BINDINGS`：逗号分隔目标服务，`*` 表示模板中的所有其他服务；
 - `_REQUIRED_SECRETS`：仅用于值不保存在 `.env` 中的 Secret，例如文件形式的 JWT 私钥；
 - `_WORKERS_DEV`、`_CUSTOM_DOMAIN`：控制公开入口。
@@ -63,7 +66,7 @@ make cf-config
 `make deploy dev|prod` 会在部署前自动执行同一生成步骤。生成器同时读取模板、`.env.dev`
 和 `.env.prod`，生成以下内容：
 
-- User/Hub Hyperdrive ID；
+- User/Hub/AI Hyperdrive ID 与 Hub KV Namespace ID；
 - Gateway 是否开放 `workers.dev` 及可选 Custom Domain；
 - JWT issuer、Access/Refresh audience、key ID、Access/Hub Refresh/Admin Refresh TTL，以及 CLI
   verification URI 与各项 TTL；
@@ -114,10 +117,11 @@ Prod 不允许复用 DEV Project、密码或 Cloudflare token。
 ```bash
 make db-migrate user dev
 make db-migrate hub dev
+make db-migrate ai dev   # AI Worker 已废弃，但迁移链仍保留
 ```
 
 迁移由固定版本的 `golang-migrate` 执行。每个文件夹分别使用
-`public.schema_migrations_<folder>` 记录版本和 dirty 状态，因此 User 与 Hub 可以拥有独立
+`public.schema_migrations_<folder>` 记录版本和 dirty 状态，因此 User、Hub 与 AI 可以拥有独立
 版本序列。
 
 ### 3. 人工创建 Hyperdrive
@@ -126,7 +130,9 @@ Hyperdrive 只能由操作者在 Cloudflare Dashboard 中人工创建，仓库�
 **Hyperdrive → Create configuration**，分别创建：
 
 - `back-wayline-user-db-dev`：连接 User 数据库；
-- `back-wayline-hub-db-dev`：连接 Hub 数据库。
+- `back-wayline-hub-db-dev`：连接 Hub 数据库；
+- `back-wayline-ai-db-dev`：连接 AI 数据库（AI Worker 已废弃但仍保留部署与迁移链路，
+  `.env.example` 声明了 `AI_HYPERDRIVE_ID`）。
 
 两项配置都必须使用 Supabase **Direct connection** URL，不要使用 Session/Transaction
 pooler，也不要在 Hyperdrive 前再叠加 Supavisor。关闭 Query caching，因为身份、权限和
@@ -137,6 +143,11 @@ pooler，也不要在 Hyperdrive 前再叠加 Supavisor。关闭 Query caching�
 
 - `USER_HYPERDRIVE_ID`；
 - `HUB_HYPERDRIVE_ID`。
+
+Hub 还需要一个 KV Namespace 承载 `HUB_CACHE` Binding（成员资料目录、组织访问与图版本缓存），
+在 **Workers & Pages → KV** 人工创建后把 namespace ID 写入 `HUB_KV_NAMESPACE_ID`。
+`.env.example` 里的全零值只是占位符，部署 Hub 前必须替换为真实 namespace ID，与 Hyperdrive ID
+一样不能沿用。
 
 Prod 按相同方式人工创建 `back-wayline-user-db-prod` 和 `back-wayline-hub-db-prod`，并将 ID
 写入 `.env.prod`。DEV 和 PROD 不得共用 Hyperdrive 配置或数据库凭证。
@@ -258,7 +269,37 @@ node --import tsx scripts/deploy-worker-with-env-secrets.ts \
   oss dev OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
 ```
 
-### 6. 部署
+### 6. 启用组织邀请邮件（可选）
+
+Hub 通过 Resend 投递邀请邮件，三项配置必须成套出现，缺一即视为未启用，邀请退回「只返回链接」
+的分发方式，`delivery_status` 停留在 `queued`：
+
+```dotenv
+RESEND_API_KEY="re_..."
+HUB_RESEND_FROM_EMAIL="Wayline <invites@example.com>"
+HUB_INVITE_BASE_URL="https://app.example.com"
+```
+
+`HUB_RESEND_FROM_EMAIL` 与 `HUB_INVITE_BASE_URL` 是普通 vars（`HUB_*` 前缀会自动进入
+`vars`），`RESEND_API_KEY` 是敏感值。生成器会把名称含 `API_KEY` 的非空服务配置识别为 Secret，
+但 `RESEND_API_KEY` 不带 `HUB_` 前缀，因此启用时还需把它追加进 `HUB_REQUIRED_SECRETS`：
+
+```dotenv
+HUB_REQUIRED_SECRETS="HUB_OSS_API_KEY,HUB_RESEND_API_KEY"
+```
+
+再随代码上传一次：
+
+```bash
+node --import tsx scripts/deploy-worker-with-env-secrets.ts \
+  hub dev HUB_RESEND_API_KEY=RESEND_API_KEY
+```
+
+`HUB_INVITE_BASE_URL` 是前端来源，Hub 用它拼出 `{origin}/invite?token=...`，不会从 API 流量
+推断。发信地址必须使用你在 Resend 已验证的域名；沙箱地址 `onboarding@resend.dev` 只接受
+注册到本人账号的收件人。Docker 侧的同类配置见 [Docker Compose 部署](./DOCKER.md)。
+
+### 7. 部署
 
 部署顺序固定为 User、Hub、AI、OSS、Gateway：
 
@@ -270,8 +311,10 @@ make deploy dev
 OSS Worker，最后执行 `make deploy dev` 完成全量部署。后续直接运行 `make deploy dev` 即可。
 
 DEV Gateway 开启 `workers.dev`，首次部署后可直接使用 Wrangler 输出的 URL 测试。User、
-Hub、AI、OSS 均关闭 `workers.dev` 和预览 URL。Prod Gateway 默认也关闭 `workers.dev`，接入
-正式 Custom Domain 后再发布：
+Hub、AI、OSS 均关闭 `workers.dev` 和预览 URL。`GATEWAY_WORKERS_DEV` 在 `.env.example` 中默认
+为 `true`，因此 PROD 必须手工在 `.env.prod` 中改为 `false` 并重新生成配置，接入正式 Custom
+Domain 后再发布。本机若还没有编辑过的 `.env.prod`，生成出的 prod 段会沿用示例值，看起来与
+文档约定不一致，属于预期现象：
 
 ```bash
 make db-migrate user prod
