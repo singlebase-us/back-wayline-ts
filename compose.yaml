@@ -73,6 +73,10 @@ services:
       HUB_OSS_SERVICE_URL: http://oss:8080
       HUB_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
       HUB_USER_SERVICE_URL: http://user:8080
+      # 未同时配齐这三项时 hub 不发信，邀请退回「只复制链接」的分发方式。
+      HUB_RESEND_API_KEY: ${RESEND_API_KEY:-}
+      HUB_RESEND_FROM_EMAIL: ${HUB_RESEND_FROM_EMAIL:-}
+      HUB_INVITE_BASE_URL: ${HUB_INVITE_BASE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
