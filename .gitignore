@@ -13,3 +13,4 @@ openapi/
 .env.prod
 apps/*/wrangler.jsonc
 tmp/
+.state/

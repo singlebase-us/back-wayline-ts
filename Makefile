@@ -190,10 +190,8 @@ cloud-key:
 
 cloud-secret: cf-config
 	@test -s "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" || { printf '%s\n' "missing $(USER_CLOUD_JWT_PRIVATE_KEY_FILE); run make cloud-key first"; exit 1; }
-	$(CLOUD_WRANGLER) secret put USER_JWT_PRIVATE_KEY_PEM --config apps/user-worker/wrangler.jsonc --env $(WAYLINE_CLOUD_ENV) < "$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)"
-	node --import tsx scripts/put-wrangler-secret.ts user USER_CLI_TOKEN_HMAC_SECRET $(WAYLINE_CLOUD_ENV) USER_CLI_TOKEN_HMAC_SECRET
-	node --import tsx scripts/put-wrangler-secret.ts user USER_OSS_API_KEY $(WAYLINE_CLOUD_ENV) OSS_INTERNAL_API_KEY
-	node --import tsx scripts/put-wrangler-secret.ts hub HUB_OSS_API_KEY $(WAYLINE_CLOUD_ENV) OSS_INTERNAL_API_KEY
+	USER_CLOUD_JWT_PRIVATE_KEY_FILE="$(USER_CLOUD_JWT_PRIVATE_KEY_FILE)" node --import tsx scripts/put-wrangler-secret.ts user sync $(WAYLINE_CLOUD_ENV)
+	node --import tsx scripts/put-wrangler-secret.ts hub sync $(WAYLINE_CLOUD_ENV)
 
 cloud-deploy-user: $(USER_WRANGLER_CONFIG)
 	$(DEPLOY_WORKER) user $(WAYLINE_CLOUD_ENV)
