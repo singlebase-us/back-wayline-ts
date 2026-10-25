@@ -1,5 +1,10 @@
 import type { PageCursor } from "@wayline/common/pagination";
-import type { DeliveryRequestVersion, DeliveryRequestChange, EditLease } from "./workflow";
+import type {
+  DeliveryRequestVersion,
+  DeliveryRequestVersionSummary,
+  DeliveryRequestChange,
+  EditLease,
+} from "./workflow";
 import type { DeliveryRequest } from "./delivery-request";
 export interface WorkflowStore {
   now(): Promise<Date>;
@@ -9,7 +14,7 @@ export interface WorkflowStore {
   listVersions(
     requestId: string,
     query: { limit: number; cursor?: PageCursor },
-  ): Promise<DeliveryRequestVersion[]>;
+  ): Promise<DeliveryRequestVersionSummary[]>;
   updateRequest(request: DeliveryRequest): Promise<void>;
   findLease(requestId: string): Promise<EditLease | null>;
   saveLease(lease: EditLease): Promise<void>;

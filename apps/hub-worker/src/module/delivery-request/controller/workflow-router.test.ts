@@ -12,6 +12,7 @@ import type { OrganizationService } from "../../organization/service/organizatio
 import type { InvitationService } from "../../organization/service/invitation-service";
 import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
 import type { DeliveryRequestContextQuery } from "../service/delivery-request-context-query";
+import type { WorkflowRepositories } from "../../shared/app/transaction";
 import { createHubOpenApiDocument } from "../../../openapi";
 const id = "10000000-0000-4000-8000-000000000001";
 const versionId = "20000000-0000-4000-8000-000000000001";
@@ -596,5 +597,100 @@ describe("workflow HTTP contracts", () => {
     );
 
     expect(missingSummaries).toEqual([]);
+  });
+  it("lists versions as metadata rows without graph payloads", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.workflow.listVersions).mockResolvedValue({
+      items: [
+        {
+          id: versionId,
+          deliveryRequestId: id,
+          contentHash: "ab".repeat(32),
+          name: null,
+          description: null,
+          isAutosaved: false,
+          sourceAgentAnalysisId: null,
+          createdByType: "user",
+          createdById: id,
+          createdAt: new Date("2026-10-25T00:00:00Z"),
+        },
+      ],
+      nextCursor: null,
+    });
+    const response = await app.request(`/api/v1/delivery-requests/${id}/versions`, {
+      headers: { "X-User-ID": id },
+    });
+    expect(response.status).toBe(200);
+    const listed = await response.json<{ data: { items: Record<string, unknown>[] } }>();
+    expect(listed.data.items[0]).not.toHaveProperty("version_payload");
+    expect(listed.data.items[0]).toMatchObject({
+      id: versionId,
+      content_hash: "ab".repeat(32),
+      is_autosaved: false,
+    });
+  });
+  it("serves workflow reads without the Delivery Request row lock but keeps it for commands", async () => {
+    const at = new Date("2026-10-25T00:00:00Z");
+    const request = {
+      id,
+      organizationId,
+      taskGroupId: versionId,
+      title: "T",
+      description: "",
+      status: "planning" as const,
+      currentVersionId: versionId,
+      publishedVersionId: versionId,
+      lockVersion: 0,
+      userId: id,
+      isDeleted: false,
+      createdAt: at,
+      updatedAt: at,
+    };
+    const version = {
+      id: versionId,
+      deliveryRequestId: id,
+      versionPayload: payload,
+      contentHash: "ab".repeat(32),
+      name: null,
+      description: null,
+      isAutosaved: false,
+      sourceAgentAnalysisId: null,
+      createdByType: "user" as const,
+      createdById: id,
+      createdAt: at,
+    };
+    const repos = {
+      deliveryRequests: {
+        findDeliveryRequest: vi.fn().mockResolvedValue(request),
+        lockDeliveryRequest: vi.fn().mockResolvedValue(request),
+      },
+      organizationAccess: {
+        exists: vi.fn().mockResolvedValue(true),
+        hasMembership: vi.fn().mockResolvedValue(true),
+      },
+      workflow: {
+        now: vi.fn().mockResolvedValue(at),
+        findVersion: vi.fn().mockResolvedValue(version),
+        findLease: vi.fn().mockResolvedValue(null),
+        saveLease: vi.fn(),
+        findOpenChange: vi.fn().mockResolvedValue(null),
+        listVersions: vi.fn().mockResolvedValue([version]),
+        listChanges: vi.fn().mockResolvedValue([]),
+      },
+    };
+    const service = new WorkflowService({
+      run: async <T>(operation: (repositories: WorkflowRepositories) => Promise<T>) =>
+        operation(repos as unknown as WorkflowRepositories),
+    });
+    const actor = { type: "user" as const, id };
+    await service.workspace(actor, id);
+    await service.getVersion(actor, id, versionId);
+    await service.listVersions(actor, id, { limit: 10 });
+    await service.diff(actor, id, versionId, versionId);
+    await service.listChanges(actor, id, { limit: 10 });
+    expect(repos.deliveryRequests.findDeliveryRequest).toHaveBeenCalledTimes(5);
+    expect(repos.deliveryRequests.lockDeliveryRequest).not.toHaveBeenCalled();
+    await service.acquireLease(actor, id);
+    expect(repos.deliveryRequests.lockDeliveryRequest).toHaveBeenCalledTimes(1);
   });
 });

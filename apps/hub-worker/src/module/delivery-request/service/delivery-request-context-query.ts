@@ -14,7 +14,7 @@ export class DeliveryRequestContextQuery {
       const organization = await organizations.findById(organizationId);
       const membership = await organizations.findMembership(organizationId, actor.id);
       if (!organization || !membership) throw errors.notFound;
-      const request = await deliveryRequests.lockDeliveryRequest(deliveryRequestId);
+      const request = await deliveryRequests.findDeliveryRequest(deliveryRequestId);
       if (!request || request.organizationId !== organizationId) throw errors.notFound;
       const current = await workflow.findVersion(deliveryRequestId, request.currentVersionId);
       if (!current) throw errors.notFound;

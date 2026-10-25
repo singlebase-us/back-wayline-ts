@@ -18,6 +18,7 @@ import type { DeliveryRequest } from "../domain/delivery-request";
 import type {
   WorkflowActor,
   DeliveryRequestVersion,
+  DeliveryRequestVersionSummary,
   DeliveryRequestChange,
 } from "../domain/workflow";
 import { deliveryRequestErrors as errors } from "../domain/error";
@@ -46,6 +47,46 @@ export class WorkflowService {
     ) => Promise<T>,
     boundary: OrganizationBoundary = {},
   ): Promise<T> {
+    // Every aggregate command locks this row first; change and lease rows cannot race or deadlock each other.
+    return this.withRequest(
+      actor,
+      id,
+      boundary,
+      (repos) => repos.deliveryRequests.lockDeliveryRequest(id),
+      operation,
+    );
+  }
+  private async readAccess<T>(
+    actor: WorkflowActor | null,
+    id: string,
+    operation: (
+      repos: WorkflowRepositories,
+      request: DeliveryRequest,
+      actor: WorkflowActor,
+    ) => Promise<T>,
+    boundary: OrganizationBoundary = {},
+  ): Promise<T> {
+    // Reads rely on optimistic concurrency instead of a row lock; snapshot tearing across concurrent
+    // writes is acceptable because every read result is re-derivable from the next poll.
+    return this.withRequest(
+      actor,
+      id,
+      boundary,
+      (repos) => repos.deliveryRequests.findDeliveryRequest(id),
+      operation,
+    );
+  }
+  private async withRequest<T>(
+    actor: WorkflowActor | null,
+    id: string,
+    boundary: OrganizationBoundary,
+    load: (repos: WorkflowRepositories) => Promise<DeliveryRequest | null>,
+    operation: (
+      repos: WorkflowRepositories,
+      request: DeliveryRequest,
+      actor: WorkflowActor,
+    ) => Promise<T>,
+  ): Promise<T> {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
     if (
       !isUuid(id) ||
@@ -53,8 +94,7 @@ export class WorkflowService {
     )
       throw errors.invalidInput;
     return this.transaction.run(async (repos) => {
-      // Every aggregate command takes this lock first; change and lease rows cannot race or deadlock each other.
-      const request = await repos.deliveryRequests.lockDeliveryRequest(id);
+      const request = await load(repos);
       if (
         !request ||
         (boundary.expectedOrganizationId &&
@@ -71,17 +111,19 @@ export class WorkflowService {
     });
   }
   async workspace(actor: WorkflowActor | null, id: string) {
-    return this.access(actor, id, async (repos, request) => {
+    return this.readAccess(actor, id, async (repos, request) => {
       const current = await this.version(repos, id, request.currentVersionId);
-      const published = await this.version(repos, id, request.publishedVersionId);
+      const published =
+        request.publishedVersionId === request.currentVersionId
+          ? current
+          : await this.version(repos, id, request.publishedVersionId);
       const lease = await repos.workflow.findLease(id);
-      const now = await repos.workflow.now();
       return {
         current,
         published,
         change: await repos.workflow.findOpenChange(id),
         lease:
-          lease && lease.expiresAt > now
+          lease && lease.expiresAt > (await repos.workflow.now())
             ? { editorType: lease.editorType, editorId: lease.editorId, expiresAt: lease.expiresAt }
             : null,
       };
@@ -229,7 +271,7 @@ export class WorkflowService {
     versionId: string,
     boundary: OrganizationBoundary = {},
   ) {
-    return this.access(actor, id, (repos) => this.version(repos, id, versionId), boundary);
+    return this.readAccess(actor, id, (repos) => this.version(repos, id, versionId), boundary);
   }
   async listVersions(
     actor: WorkflowActor | null,
@@ -237,7 +279,7 @@ export class WorkflowService {
     input: { limit: number; cursor?: string | undefined },
     boundary: OrganizationBoundary = {},
   ) {
-    return this.access(
+    return this.readAccess(
       actor,
       id,
       (repos) =>
@@ -245,7 +287,10 @@ export class WorkflowService {
           request: input,
           invalidInput: errors.invalidInput,
           load: (query) => repos.workflow.listVersions(id, query),
-          cursorOf: (item: DeliveryRequestVersion) => ({ createdAt: item.createdAt, id: item.id }),
+          cursorOf: (item: DeliveryRequestVersionSummary) => ({
+            createdAt: item.createdAt,
+            id: item.id,
+          }),
         }),
       boundary,
     );
@@ -257,7 +302,7 @@ export class WorkflowService {
     afterId: string,
     boundary: OrganizationBoundary = {},
   ) {
-    return this.access(
+    return this.readAccess(
       actor,
       id,
       async (repos) =>
@@ -274,7 +319,7 @@ export class WorkflowService {
     input: { limit: number; cursor?: string | undefined },
     boundary: OrganizationBoundary = {},
   ) {
-    return this.access(
+    return this.readAccess(
       actor,
       id,
       (repos) =>
@@ -293,7 +338,7 @@ export class WorkflowService {
     changeId: string,
     boundary: OrganizationBoundary = {},
   ) {
-    return this.access(
+    return this.readAccess(
       actor,
       id,
       async (repos) => {

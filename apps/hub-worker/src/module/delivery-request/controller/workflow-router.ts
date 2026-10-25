@@ -20,7 +20,12 @@ import {
 } from "../app/workflow-dto";
 import { deliveryRequestErrors } from "../domain/error";
 import { versionPayloadSchema } from "../domain/version-payload";
-import type { DeliveryRequestVersion, DeliveryRequestChange, EditLease } from "../domain/workflow";
+import type {
+  DeliveryRequestVersion,
+  DeliveryRequestVersionSummary,
+  DeliveryRequestChange,
+  EditLease,
+} from "../domain/workflow";
 import type { WorkflowService } from "../service/workflow-service";
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -39,6 +44,9 @@ export const versionSchema = z
     created_at: timestamp,
   })
   .meta({ id: "DeliveryRequestVersion" });
+export const versionSummarySchema = versionSchema
+  .omit({ version_payload: true })
+  .meta({ id: "DeliveryRequestVersionSummary" });
 export const changeSchema = z
   .object({
     id: z.uuid(),
@@ -274,7 +282,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       summary: summaryPrefix + "列出交付版本",
       request: { params: path, query: pageQuery },
       responses: {
-        200: jsonResponse("版本历史", pageSchema(label + "Versions", versionSchema)),
+        200: jsonResponse("版本历史", pageSchema(label + "Versions", versionSummarySchema)),
         ...errors,
       },
     }),
@@ -286,7 +294,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         { limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) },
         boundary(query.organization_id),
       );
-      return c.json(pageBody(page.items.map(presentVersion), page.nextCursor), 200);
+      return c.json(pageBody(page.items.map(presentVersionSummary), page.nextCursor), 200);
     },
   );
   router.openapi(
@@ -500,6 +508,20 @@ export function presentVersion(v: DeliveryRequestVersion) {
     id: v.id,
     delivery_request_id: v.deliveryRequestId,
     version_payload: v.versionPayload,
+    content_hash: v.contentHash,
+    name: v.name,
+    description: v.description,
+    is_autosaved: v.isAutosaved,
+    source_agent_analysis_id: v.sourceAgentAnalysisId,
+    created_by_type: v.createdByType,
+    created_by_id: v.createdById,
+    created_at: v.createdAt.toISOString(),
+  };
+}
+export function presentVersionSummary(v: DeliveryRequestVersionSummary) {
+  return {
+    id: v.id,
+    delivery_request_id: v.deliveryRequestId,
     content_hash: v.contentHash,
     name: v.name,
     description: v.description,

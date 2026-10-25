@@ -77,5 +77,6 @@ export const deliveryRequestChanges = hub.table("delivery_request_changes", {
   updatedAt: date("updated_at").notNull(),
 });
 export type DeliveryRequestVersion = typeof deliveryRequestVersions.$inferSelect;
+export type DeliveryRequestVersionSummary = Omit<DeliveryRequestVersion, "versionPayload">;
 export type EditLease = typeof deliveryRequestEditLeases.$inferSelect;
 export type DeliveryRequestChange = typeof deliveryRequestChanges.$inferSelect;

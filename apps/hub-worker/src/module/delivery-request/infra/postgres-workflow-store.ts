@@ -51,8 +51,19 @@ export class PostgresWorkflowStore implements WorkflowStore {
   }
   async listVersions(requestId: string, query: { limit: number; cursor?: PageCursor }) {
     return this.provider.withDatabase(async (db) => {
-      const result = await db
-        .select()
+      return db
+        .select({
+          id: versions.id,
+          deliveryRequestId: versions.deliveryRequestId,
+          contentHash: versions.contentHash,
+          name: versions.name,
+          description: versions.description,
+          isAutosaved: versions.isAutosaved,
+          sourceAgentAnalysisId: versions.sourceAgentAnalysisId,
+          createdByType: versions.createdByType,
+          createdById: versions.createdById,
+          createdAt: versions.createdAt,
+        })
         .from(versions)
         .where(
           and(
@@ -70,7 +81,6 @@ export class PostgresWorkflowStore implements WorkflowStore {
         )
         .orderBy(desc(versions.createdAt), desc(versions.id))
         .limit(query.limit);
-      return Promise.all(result.map(normalizeVersion));
     });
   }
   async updateRequest(request: DeliveryRequest): Promise<void> {
@@ -175,6 +185,10 @@ export class PostgresWorkflowStore implements WorkflowStore {
 }
 
 async function normalizeVersion(version: DeliveryRequestVersion): Promise<DeliveryRequestVersion> {
+  const raw = version.versionPayload as unknown as { schema_version?: unknown };
   const versionPayload = normalizeVersionPayload(version.versionPayload);
+  // Rows already stored in the current format keep their persisted hash; only legacy payloads that
+  // normalize into a different byte form need a recompute.
+  if (raw.schema_version === "task-graph-version/v1") return { ...version, versionPayload };
   return { ...version, versionPayload, contentHash: await payloadHash(versionPayload) };
 }
