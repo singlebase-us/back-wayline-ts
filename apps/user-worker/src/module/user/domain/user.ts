@@ -6,12 +6,15 @@ import {
   pgSchema,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
 
 export type UserStatus = "active" | "disabled";
 export type ContactInfo = Record<string, string>;
+export type PasswordResetStatus = "pending" | "consumed" | "expired" | "revoked";
+export type PasswordResetDeliveryStatus = "queued" | "sent" | "failed";
 
 export function createUserTables(schemaName = "user") {
   assertPostgresIdentifier(schemaName);
@@ -87,6 +90,34 @@ export function createUserTables(schemaName = "user") {
         .defaultNow(),
     }),
     cliDeviceAuthorization,
+    passwordResetToken: schema.table(
+      "password_reset_tokens",
+      {
+        id: uuid("id").primaryKey(),
+        hubUserId: uuid("hub_user_id")
+          .notNull()
+          .references(() => hubUser.id, { onDelete: "restrict" }),
+        tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+        status: varchar("status", { length: 32 })
+          .$type<PasswordResetStatus>()
+          .notNull()
+          .default("pending"),
+        expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+        consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+        deliveryStatus: varchar("delivery_status", { length: 32 })
+          .$type<PasswordResetDeliveryStatus>()
+          .notNull()
+          .default("queued"),
+        deliveryAttempts: integer("delivery_attempts").notNull().default(0),
+        createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+          .notNull()
+          .defaultNow(),
+        updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+          .notNull()
+          .defaultNow(),
+      },
+      (table) => [uniqueIndex("password_reset_tokens_token_hash_unique").on(table.tokenHash)],
+    ),
     cliSession: schema.table("cli_session", {
       id: uuid("id").primaryKey(),
       hubUserId: uuid("hub_user_id")
@@ -123,6 +154,9 @@ export type CliDeviceAuthorization = ReturnType<
   typeof createUserTables
 >["cliDeviceAuthorization"]["$inferSelect"];
 export type CliSession = ReturnType<typeof createUserTables>["cliSession"]["$inferSelect"];
+export type PasswordResetToken = ReturnType<
+  typeof createUserTables
+>["passwordResetToken"]["$inferSelect"];
 
 function assertPostgresIdentifier(value: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(value)) {

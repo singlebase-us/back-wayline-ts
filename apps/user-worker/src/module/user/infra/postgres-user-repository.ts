@@ -1,9 +1,17 @@
 import { ActorType } from "@wayline/common/identity";
-import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { PostgresClient } from "../../../platform/database/postgres-client";
 import { userErrors } from "../domain/error";
 import type { OAuthIdentity } from "../domain/oauth";
 import type { UserRepository } from "../domain/repository";
+import type { PasswordResetCreation } from "../domain/repository";
+import {
+  buildPasswordResetToken,
+  passwordResetRateLimited,
+  passwordResetWindowSeconds,
+  type PasswordResetTokenRecord,
+} from "../domain/password-reset";
+import { refreshClockToleranceSeconds, sessionWatermarkId } from "../domain/session-watermark";
 import type {
   AdminUserListQuery,
   AdminUserPatch,
@@ -183,14 +191,24 @@ export class PostgresUserRepository implements UserRepository {
     at: Date,
   ): Promise<User | null> {
     try {
-      return await this.database.withDatabase(async (database) => {
-        const rows = await database
-          .update(table)
-          .set({ ...patch, updatedAt: at })
-          .where(and(eq(table.id, id), eq(table.isDeleted, false)))
-          .returning();
-        return rows[0] ?? null;
-      });
+      return await this.database.withDatabase(
+        async (database) =>
+          await database.transaction(async (transaction) => {
+            const rows = await transaction
+              .update(table)
+              .set({ ...patch, updatedAt: at })
+              .where(and(eq(table.id, id), eq(table.isDeleted, false)))
+              .returning();
+            if (rows[0] && table === this.tables.hubUser && patch.email !== undefined) {
+              const resets = this.tables.passwordResetToken;
+              await transaction
+                .update(resets)
+                .set({ status: "revoked", updatedAt: at })
+                .where(and(eq(resets.hubUserId, id), eq(resets.status, "pending")));
+            }
+            return rows[0] ?? null;
+          }),
+      );
     } catch (error) {
       if (isPostgresError(error, "23505")) throw userErrors.emailAlreadyExists;
       throw error;
@@ -305,6 +323,223 @@ export class PostgresUserRepository implements UserRepository {
         .limit(1);
       return rows.length > 0;
     });
+  }
+
+  async findSessionRevokedAt(actorType: ActorType, actorId: string): Promise<Date | null> {
+    return await this.database.withDatabase(async (database) => {
+      const table = this.tables.refreshTokenRevocation;
+      const rows = await database
+        .select({ at: table.revokedAt })
+        .from(table)
+        .where(eq(table.tokenId, sessionWatermarkId(actorType, actorId)))
+        .limit(1);
+      return rows[0]?.at ?? null;
+    });
+  }
+
+  async findPasswordResetRequestsSince(hubUserId: string, since: Date): Promise<Date[]> {
+    return await this.database.withDatabase(async (database) => {
+      const table = this.tables.passwordResetToken;
+      const rows = await database
+        .select({ at: table.createdAt })
+        .from(table)
+        .where(and(eq(table.hubUserId, hubUserId), gt(table.createdAt, since)));
+      return rows.map((row) => row.at);
+    });
+  }
+
+  async createPasswordReset(
+    hubUserId: string,
+    email: string,
+    tokenHash: string,
+  ): Promise<PasswordResetCreation> {
+    return await this.database.withDatabase(
+      async (database) =>
+        await database.transaction(async (transaction) => {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`password-reset:${hubUserId}`}, 0))`,
+          );
+          const users = await transaction
+            .select()
+            .from(this.tables.hubUser)
+            .where(eq(this.tables.hubUser.id, hubUserId))
+            .for("update");
+          const user = users[0];
+          if (
+            !user ||
+            user.isDeleted ||
+            user.status !== "active" ||
+            !user.passwordHash ||
+            user.email.toLowerCase() !== email
+          )
+            return { outcome: "unavailable" };
+          const clock = await transaction.execute<{ now: string }>(
+            sql`select clock_timestamp() as now`,
+          );
+          const now = new Date(clock.rows[0]!.now);
+          const table = this.tables.passwordResetToken;
+          const requests = await transaction
+            .select({ at: table.createdAt })
+            .from(table)
+            .where(
+              and(
+                eq(table.hubUserId, hubUserId),
+                gt(table.createdAt, new Date(now.getTime() - passwordResetWindowSeconds * 1000)),
+              ),
+            );
+          if (
+            passwordResetRateLimited(
+              requests.map((row) => row.at),
+              now,
+            )
+          )
+            return { outcome: "limited" };
+          await transaction
+            .update(table)
+            .set({ status: "revoked", updatedAt: now })
+            .where(and(eq(table.hubUserId, hubUserId), eq(table.status, "pending")));
+          const token = buildPasswordResetToken(
+            { id: crypto.randomUUID(), hubUserId, tokenHash },
+            now,
+          );
+          await transaction.insert(table).values(token);
+          return { outcome: "created", token };
+        }),
+    );
+  }
+
+  async recordPasswordResetDelivery(
+    id: string,
+    result: "sent" | "failed",
+    at: Date,
+  ): Promise<void> {
+    await this.database.withDatabase(async (database) => {
+      const table = this.tables.passwordResetToken;
+      await database
+        .update(table)
+        .set({
+          deliveryStatus: result,
+          deliveryAttempts: sql`${table.deliveryAttempts} + 1`,
+          updatedAt: at,
+        })
+        .where(eq(table.id, id));
+    });
+  }
+
+  async findUsablePasswordReset(
+    tokenHash: string,
+    now: Date,
+  ): Promise<PasswordResetTokenRecord | null> {
+    return await this.database.withDatabase(async (database) => {
+      const table = this.tables.passwordResetToken;
+      const user = this.tables.hubUser;
+      const rows = await database
+        .select({ token: table })
+        .from(table)
+        .innerJoin(user, eq(table.hubUserId, user.id))
+        .where(
+          and(
+            eq(table.tokenHash, tokenHash),
+            eq(table.status, "pending"),
+            gt(table.expiresAt, now),
+            eq(user.status, "active"),
+            eq(user.isDeleted, false),
+            isNotNull(user.passwordHash),
+          ),
+        )
+        .limit(1);
+      return rows[0]?.token ?? null;
+    });
+  }
+
+  async consumePasswordReset(
+    tokenHash: string,
+    passwordHash: string,
+    refreshTtlSeconds: number,
+  ): Promise<boolean> {
+    return await this.database.withDatabase(
+      async (database) =>
+        await database.transaction(async (transaction) => {
+          const table = this.tables.passwordResetToken;
+          const candidates = await transaction
+            .select({ hubUserId: table.hubUserId })
+            .from(table)
+            .where(eq(table.tokenHash, tokenHash))
+            .limit(1);
+          const hubUserId = candidates[0]?.hubUserId;
+          if (!hubUserId) return false;
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`password-reset:${hubUserId}`}, 0))`,
+          );
+          const users = await transaction
+            .select()
+            .from(this.tables.hubUser)
+            .where(eq(this.tables.hubUser.id, hubUserId))
+            .for("update");
+          const user = users[0];
+          if (!user || user.isDeleted || user.status !== "active" || !user.passwordHash)
+            return false;
+          const clock = await transaction.execute<{ now: string }>(
+            sql`select clock_timestamp() as now`,
+          );
+          const now = new Date(clock.rows[0]!.now);
+          const consumed = await transaction
+            .update(table)
+            .set({ status: "consumed", consumedAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(table.tokenHash, tokenHash),
+                eq(table.status, "pending"),
+                gt(table.expiresAt, now),
+              ),
+            )
+            .returning({ id: table.id });
+          if (!consumed[0]) return false;
+          await transaction
+            .update(this.tables.hubUser)
+            .set({ passwordHash, updatedAt: now })
+            .where(eq(this.tables.hubUser.id, hubUserId));
+          const watermark = this.tables.refreshTokenRevocation;
+          const previous = await transaction
+            .select({ at: watermark.revokedAt })
+            .from(watermark)
+            .where(eq(watermark.tokenId, sessionWatermarkId(ActorType.HubUser, hubUserId)))
+            .limit(1);
+          // 同秒再次重置也必须覆盖上次水印之后签发的整秒 iat。
+          const revokedAt = new Date(
+            Math.max(now.getTime(), previous[0] ? previous[0].at.getTime() + 1000 : 0),
+          );
+          await transaction
+            .insert(watermark)
+            .values({
+              tokenId: sessionWatermarkId(ActorType.HubUser, hubUserId),
+              actorType: ActorType.HubUser,
+              actorId: hubUserId,
+              revokedAt,
+              expiresAt: new Date(
+                revokedAt.getTime() + (refreshTtlSeconds + refreshClockToleranceSeconds + 1) * 1000,
+              ),
+            })
+            .onConflictDoUpdate({
+              target: watermark.tokenId,
+              set: {
+                revokedAt: sql`greatest(${watermark.revokedAt}, excluded.revoked_at)`,
+                expiresAt: sql`greatest(${watermark.expiresAt}, excluded.expires_at)`,
+              },
+            });
+          const sessions = this.tables.cliSession;
+          await transaction
+            .update(sessions)
+            .set({
+              status: "revoked",
+              revokedAt: now,
+              revokeReason: "password_reset",
+              updatedAt: now,
+            })
+            .where(and(eq(sessions.hubUserId, hubUserId), eq(sessions.status, "active")));
+          return true;
+        }),
+    );
   }
 
   private async create(table: UserTable, user: User): Promise<void> {

@@ -45,6 +45,9 @@ services:
       USER_CLI_VERIFICATION_URI: ${USER_CLI_VERIFICATION_URI:-http://localhost:5173/cli/activate}
       USER_OSS_SERVICE_URL: http://oss:8080
       USER_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
+      USER_RESEND_API_KEY: ${USER_RESEND_API_KEY:-}
+      USER_RESEND_FROM_EMAIL: ${USER_RESEND_FROM_EMAIL:-}
+      USER_RESET_BASE_URL: ${USER_RESET_BASE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy

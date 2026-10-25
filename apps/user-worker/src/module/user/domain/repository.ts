@@ -1,6 +1,7 @@
 import type { ActorType } from "@wayline/common/identity";
 import type { PageCursor } from "@wayline/common/pagination";
 import type { OAuthIdentity } from "./oauth";
+import type { PasswordResetTokenRecord } from "./password-reset";
 import type { ContactInfo, RefreshTokenRevocation, User, UserStatus } from "./user";
 
 export interface HubUserListQuery {
@@ -34,6 +35,9 @@ export interface HubUserDirectoryEntry {
   avatarUri: string | null;
 }
 
+export type PasswordResetCreation =
+  { outcome: "created"; token: PasswordResetTokenRecord } | { outcome: "limited" | "unavailable" };
+
 export interface UserRepository {
   createHubUser(user: User): Promise<void>;
   createAdminUser(user: User): Promise<void>;
@@ -54,4 +58,19 @@ export interface UserRepository {
   recordLogin(actorType: ActorType, id: string, at: Date, ip: string): Promise<void>;
   revokeRefreshToken(revocation: RefreshTokenRevocation): Promise<void>;
   isRefreshTokenRevoked(tokenId: string): Promise<boolean>;
+  findSessionRevokedAt(actorType: ActorType, actorId: string): Promise<Date | null>;
+  findPasswordResetRequestsSince(hubUserId: string, since: Date): Promise<Date[]>;
+  createPasswordReset(
+    hubUserId: string,
+    email: string,
+    tokenHash: string,
+  ): Promise<PasswordResetCreation>;
+  recordPasswordResetDelivery(id: string, result: "sent" | "failed", at: Date): Promise<void>;
+  findUsablePasswordReset(tokenHash: string, now: Date): Promise<PasswordResetTokenRecord | null>;
+  /** 单事务消费 token、修改密码、推进撤销水印并撤销现有 CLI session。 */
+  consumePasswordReset(
+    tokenHash: string,
+    passwordHash: string,
+    refreshTtlSeconds: number,
+  ): Promise<boolean>;
 }

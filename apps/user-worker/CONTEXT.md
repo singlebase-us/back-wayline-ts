@@ -31,3 +31,11 @@ _Avoid_: Agent User, Organization Agent, Refresh JWT
 **CLI Refresh Token**:
 A rotating opaque secret bound to one CLI Session. The database stores only its keyed HMAC; reuse of an older generation revokes the Session.
 _Avoid_: Refresh JWT, API key, access token
+
+**Password Reset Token**:
+A single-use, 30-minute opaque credential delivered to an active password-based Hub User by email. Only its SHA-256 digest is persisted. Consuming it atomically replaces the password and revokes existing long-lived sessions. It never authenticates an Admin User.
+_Avoid_: Temporary password, login token, email verification code
+
+**Session Watermark**:
+A per-actor cutoff stored in the refresh revocation table under `sessions:<actor-type>:<actor-id>`. Refresh JWTs issued at or before it are rejected. Each password reset advances it; fresh login issuance must be strictly later. Existing Access JWTs expire naturally.
+_Avoid_: Credential version, rotating refresh token, immediate Access JWT revocation

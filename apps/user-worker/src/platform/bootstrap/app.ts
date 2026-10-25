@@ -29,6 +29,10 @@ import { PostgresUserRepository } from "../../module/user/infra/postgres-user-re
 import { RsaAuthTokenProvider } from "../../module/user/infra/rsa-auth-token-provider";
 import { UserService } from "../../module/user/service/user-service";
 import { PostgresClient } from "../database/postgres-client";
+import { createPasswordResetRouter } from "../../module/user/controller/password-reset-router";
+import { PasswordResetService } from "../../module/user/service/password-reset-service";
+import type { PasswordResetEmailSender } from "../../module/user/domain/password-reset-email";
+import { createPasswordResetEmailSender } from "../../module/user/infra/resend-email-sender";
 
 export interface UserBindings {
   USER_DATABASE: Hyperdrive;
@@ -55,9 +59,14 @@ export interface UserBindings {
   USER_GITHUB_REDIRECT_URI?: string;
   USER_OSS_SERVICE: OssTransport;
   USER_OSS_API_KEY: string;
+  USER_RESEND_API_KEY?: string;
+  USER_RESEND_FROM_EMAIL?: string;
+  USER_RESET_BASE_URL?: string;
 }
 
 interface UserRepositoryDependencies {
+  passwordResetEmailSender?: PasswordResetEmailSender | undefined;
+  hubRefreshTtlSeconds?: number;
   repository: UserRepository;
   hasher: PasswordHasher;
   tokens: AuthTokenProvider & JwksProvider;
@@ -68,6 +77,7 @@ interface UserRepositoryDependencies {
 }
 
 interface UserServiceDependencies {
+  passwordReset?: PasswordResetService;
   readiness: ReadinessProbe;
   service: UserService;
   jwks: JwksProvider;
@@ -96,6 +106,20 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
           jwks: dependencies.tokens,
         };
   app.route("/", createUserRouter({ service, jwks }));
+  app.route(
+    "/",
+    createPasswordResetRouter(
+      "service" in dependencies
+        ? dependencies.passwordReset
+        : new PasswordResetService(
+            dependencies.repository,
+            dependencies.hasher,
+            new PasswordValidator(),
+            dependencies.passwordResetEmailSender,
+            dependencies.hubRefreshTtlSeconds,
+          ),
+    ),
+  );
   app.route("/", createCliAuthRouter(dependencies.cliAuth));
   app.route("/", createAdminUserRouter(service));
   app.route("/", createAdminHubUserRouter(service));
@@ -143,6 +167,18 @@ export async function fetchUserWorker(
         repository: userRepository,
         hasher: new BcryptPasswordHasher(positiveInteger(env.USER_BCRYPT_COST, "USER_BCRYPT_COST")),
         tokens,
+        passwordResetEmailSender: createPasswordResetEmailSender(
+          { fetch: (request) => fetch(request) },
+          {
+            apiKey: env.USER_RESEND_API_KEY,
+            fromEmail: env.USER_RESEND_FROM_EMAIL,
+            baseUrl: env.USER_RESET_BASE_URL,
+          },
+        ),
+        hubRefreshTtlSeconds: positiveInteger(
+          env.USER_JWT_HUB_REFRESH_TTL_SECONDS ?? "2592000",
+          "USER_JWT_HUB_REFRESH_TTL_SECONDS",
+        ),
         readiness: new PostgresReadinessProbe(database),
         avatarStorage: new OssAvatarStorage(
           new OssClient(env.USER_OSS_SERVICE, env.USER_OSS_API_KEY),
@@ -218,6 +254,9 @@ function environmentKey(env: UserBindings): string {
     env.USER_GITHUB_CLIENT_SECRET,
     env.USER_GITHUB_REDIRECT_URI,
     env.USER_OSS_API_KEY,
+    env.USER_RESEND_API_KEY,
+    env.USER_RESEND_FROM_EMAIL,
+    env.USER_RESET_BASE_URL,
   ].join("\0");
 }
 

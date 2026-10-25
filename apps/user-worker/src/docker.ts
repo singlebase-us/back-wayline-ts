@@ -17,6 +17,7 @@ import { PostgresUserRepository } from "./module/user/infra/postgres-user-reposi
 import { RsaAuthTokenProvider } from "./module/user/infra/rsa-auth-token-provider";
 import { createUserApp } from "./platform/bootstrap/app";
 import { PostgresClient } from "./platform/database/postgres-client";
+import { createPasswordResetEmailSender } from "./module/user/infra/resend-email-sender";
 
 const database = new PostgresClient(requiredEnvironment("USER_DATABASE_URL"));
 const databaseSchema = environment("USER_DATABASE_SCHEMA", "user");
@@ -37,6 +38,15 @@ const app = createUserApp({
   repository: userRepository,
   hasher: new BcryptPasswordHasher(integerEnvironment("USER_BCRYPT_COST", 12)),
   tokens,
+  passwordResetEmailSender: createPasswordResetEmailSender(
+    { fetch: (request) => fetch(request) },
+    {
+      apiKey: process.env.USER_RESEND_API_KEY,
+      fromEmail: process.env.USER_RESEND_FROM_EMAIL,
+      baseUrl: process.env.USER_RESET_BASE_URL,
+    },
+  ),
+  hubRefreshTtlSeconds: integerEnvironment("USER_JWT_HUB_REFRESH_TTL_SECONDS", 2_592_000),
   readiness: new PostgresReadinessProbe(database),
   avatarStorage: new OssAvatarStorage(
     new OssClient(

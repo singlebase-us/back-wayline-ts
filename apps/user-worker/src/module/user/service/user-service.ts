@@ -498,9 +498,10 @@ export class UserService {
   ): Promise<AuthenticationResult> {
     if (!this.tokens) throw new AuthTokenProviderNotConfiguredError();
     await this.repository.recordLogin(actorType, user.id, this.now(), ip);
+    const revokedAt = await this.repository.findSessionRevokedAt(actorType, user.id);
     const [access, refresh] = await Promise.all([
       this.tokens.issueAccess(user.id, actorType),
-      this.tokens.issueRefresh(user.id, actorType),
+      this.tokens.issueRefresh(user.id, actorType, revokedAt ?? undefined),
     ]);
     return {
       accessToken: access.token,
@@ -523,6 +524,11 @@ export class UserService {
     if (await this.repository.isRefreshTokenRevoked(principal.tokenId)) {
       throw userErrors.invalidRefreshToken;
     }
+    const revokedAt = await this.repository.findSessionRevokedAt(
+      principal.actorType,
+      principal.subject,
+    );
+    if (revokedAt && revokedAt >= principal.issuedAt) throw userErrors.invalidRefreshToken;
     const user =
       expectedActorType === ActorType.AdminUser
         ? await this.repository.findAdminUserById(principal.subject)

@@ -31,6 +31,12 @@ const repository: UserRepository = {
   recordLogin: unavailable,
   revokeRefreshToken: unavailable,
   isRefreshTokenRevoked: unavailable,
+  findSessionRevokedAt: unavailable,
+  findPasswordResetRequestsSince: unavailable,
+  createPasswordReset: unavailable,
+  recordPasswordResetDelivery: unavailable,
+  findUsablePasswordReset: unavailable,
+  consumePasswordReset: unavailable,
 };
 
 const hasher: PasswordHasher = { hash: unavailable, compare: unavailable };

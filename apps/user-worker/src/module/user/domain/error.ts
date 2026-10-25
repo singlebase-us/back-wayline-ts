@@ -29,6 +29,9 @@ export const userErrors = {
   oauthVerifiedEmailRequired: new UserError(410012, 403, "verified email required"),
   userNotFound: new UserError(410013, 404, "user not found"),
   adminUserNotFound: new UserError(410014, 404, "admin user not found"),
+  passwordResetTooSoon: new UserError(410015, 409, "too many password reset requests"),
+  passwordResetUnavailable: new UserError(410016, 503, "password reset is unavailable"),
+  invalidResetToken: new UserError(410017, 401, "invalid or expired password reset link"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {

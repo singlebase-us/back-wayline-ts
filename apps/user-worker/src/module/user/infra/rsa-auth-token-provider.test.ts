@@ -1,6 +1,6 @@
 import { ActorType, TokenUse } from "@wayline/common/identity";
 import { createLocalJWKSet, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from "jose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RsaAuthTokenProvider } from "./rsa-auth-token-provider";
 
 const subject = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
@@ -34,6 +34,36 @@ async function createProvider(): Promise<RsaAuthTokenProvider> {
 }
 
 describe("RsaAuthTokenProvider", () => {
+  it("issues refresh strictly after the watermark even for an immediate same-second login", async () => {
+    const provider = await createProvider();
+    const now = new Date("2026-10-25T08:00:00.500Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const old = await provider.issueRefresh(subject, ActorType.HubUser);
+      const renewed = await provider.issueRefresh(subject, ActorType.HubUser, now);
+      const oldPrincipal = await provider.verifyRefresh(old.token);
+      const newPrincipal = await provider.verifyRefresh(renewed.token);
+      expect(oldPrincipal!.issuedAt <= now).toBe(true);
+      expect(newPrincipal!.issuedAt > now).toBe(true);
+      expect(newPrincipal!.issuedAt.getTime() - now.getTime()).toBeLessThanOrEqual(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("requires a signed iat on refresh tokens", async () => {
+    const { provider, privateKey } = await createProviderFixture();
+    const token = await new SignJWT({ actor_type: ActorType.HubUser, token_use: TokenUse.Refresh })
+      .setProtectedHeader({ alg: "RS256", kid: "user-key" })
+      .setSubject(subject)
+      .setIssuer("wayline")
+      .setAudience("wayline-refresh")
+      .setJti(crypto.randomUUID())
+      .setExpirationTime(Math.floor(Date.now() / 1000) + 60)
+      .sign(privateKey);
+    await expect(provider.verifyRefresh(token)).resolves.toBeNull();
+  });
   it("issues an access token with the access-only contract", async () => {
     const provider = await createProvider();
     const issued = await provider.issueAccess(subject, ActorType.HubUser);

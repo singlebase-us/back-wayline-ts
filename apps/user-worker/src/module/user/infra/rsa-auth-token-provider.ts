@@ -9,6 +9,7 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import type { JsonWebKey, JwksProvider } from "../app/dto";
+import { refreshClockToleranceSeconds } from "../domain/session-watermark";
 import type {
   AuthTokenProvider,
   CliAccessGrant,
@@ -74,7 +75,11 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
     );
   }
 
-  async issueRefresh(subject: string, actorType: ActorType): Promise<IssuedToken> {
+  async issueRefresh(
+    subject: string,
+    actorType: ActorType,
+    issuedAfter?: Date,
+  ): Promise<IssuedToken> {
     const expiresIn =
       actorType === ActorType.AdminUser
         ? this.options.adminRefreshTtlSeconds
@@ -85,6 +90,8 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
       TokenUse.Refresh,
       this.options.refreshAudience,
       expiresIn,
+      {},
+      issuedAfter,
     );
   }
 
@@ -94,24 +101,36 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
         algorithms: ["RS256"],
         issuer: this.options.issuer,
         audience: this.options.refreshAudience,
-        clockTolerance: 30,
-        requiredClaims: ["exp", "sub", "jti", "actor_type", "token_use"],
+        clockTolerance: refreshClockToleranceSeconds,
+        requiredClaims: ["exp", "iat", "sub", "jti", "actor_type", "token_use"],
       });
       const subject = result.payload.sub;
       const tokenId = result.payload.jti;
       const expiresAt = result.payload.exp;
+      const issuedAt = result.payload.iat;
       const actorType = result.payload.actor_type;
       if (
         !subject ||
         !uuidPattern.test(subject) ||
         !tokenId ||
         !expiresAt ||
+        typeof issuedAt !== "number" ||
+        !Number.isSafeInteger(issuedAt) ||
+        issuedAt <= 0 ||
+        issuedAt > Date.now() / 1000 + refreshClockToleranceSeconds ||
+        issuedAt >= expiresAt ||
         result.payload.token_use !== TokenUse.Refresh ||
         (actorType !== ActorType.HubUser && actorType !== ActorType.AdminUser)
       ) {
         return null;
       }
-      return { subject, actorType, tokenId, expiresAt: new Date(expiresAt * 1000) };
+      return {
+        subject,
+        actorType,
+        tokenId,
+        issuedAt: new Date(issuedAt * 1000),
+        expiresAt: new Date(expiresAt * 1000),
+      };
     } catch (error) {
       if (error instanceof errors.JOSEError) return null;
       throw error;
@@ -129,8 +148,13 @@ export class RsaAuthTokenProvider implements AuthTokenProvider, JwksProvider {
     audience: string,
     expiresIn: number,
     claims: Pick<TokenClaims, "azp" | "sid"> = {},
+    issuedAfter?: Date,
   ): Promise<IssuedToken> {
-    const now = Math.floor(Date.now() / 1000);
+    // JWT iat 为整秒；重置后同秒登录取水印的下一秒，落在现有时钟容差内。
+    const now = Math.max(
+      Math.floor(Date.now() / 1000),
+      issuedAfter ? Math.floor(issuedAfter.getTime() / 1000) + 1 : 0,
+    );
     const token = await new SignJWT({ actor_type: actorType, token_use: tokenUse, ...claims })
       .setProtectedHeader({ alg: "RS256", kid: this.options.kid })
       .setSubject(subject)

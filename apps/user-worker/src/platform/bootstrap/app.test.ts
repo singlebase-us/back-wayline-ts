@@ -8,12 +8,80 @@ import { userErrors } from "../../module/user/domain/error";
 import type { User } from "../../module/user/domain/user";
 import type { UserService } from "../../module/user/service/user-service";
 import { createUserApp } from "./app";
+import { PasswordResetService } from "../../module/user/service/password-reset-service";
+import type { UserRepository } from "../../module/user/domain/repository";
+import type { PasswordHasher } from "../../module/user/domain/password-hasher";
+import { PasswordValidator } from "../../module/user/infra/password-validator";
+import { buildPasswordResetToken } from "../../module/user/domain/password-reset";
 
 const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
 const adminId = "e2e77051-e1ae-4733-a88c-326823c576d9";
 const now = new Date("2026-10-19T08:00:00.000Z");
 
 describe("user worker", () => {
+  it("serves anonymous password recovery with uniform responses and validated passwords", async () => {
+    const users = mockPort<UserRepository>({ findHubUserByEmail: async () => null });
+    const reset = new PasswordResetService(
+      users,
+      mockPort<PasswordHasher>({ hash: async () => "new-hash" }),
+      new PasswordValidator(),
+      { deliver: async () => "sent" },
+    );
+    const app = createUserApp({
+      readiness: { check: async () => undefined },
+      service: mockPort<UserService>(),
+      jwks: { jwks: async () => ({ keys: [] }) },
+      cliAuth: mockPort<CliAuthUseCases>(),
+      passwordReset: reset,
+    });
+    const request = (endpoint: string, body: unknown) =>
+      app.request(`http://user/api/v1/user/password/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const accepted = await request("forgot", { email: " Alice@Example.COM " });
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get("Cache-Control")).toBe("no-store");
+    expect(await accepted.json()).toEqual({ code: 0, message: "ok", data: { accepted: true } });
+    expect((await request("forgot", { email: "bad" })).status).toBe(400);
+    expect((await request("reset", { token: "a".repeat(32), password: "1234" })).status).toBe(400);
+    const invalid = await request("reset", { token: "bad", password: "new-password" });
+    expect(invalid.status).toBe(401);
+    expect(await invalid.json()).toMatchObject({ code: 410017 });
+    users.findUsablePasswordReset = async () =>
+      buildPasswordResetToken(
+        { id: crypto.randomUUID(), hubUserId: userId, tokenHash: "a".repeat(64) },
+        new Date(),
+      );
+    users.consumePasswordReset = async () => true;
+    const successful = await request("reset", { token: "a".repeat(32), password: "new-password" });
+    expect(successful.status).toBe(200);
+    expect(await successful.json()).toEqual({ code: 0, message: "ok", data: { reset: true } });
+  });
+
+  it("reports unavailable recovery consistently without configured email", async () => {
+    const users = mockPort<UserRepository>();
+    const app = createUserApp({
+      readiness: { check: async () => undefined },
+      service: mockPort<UserService>(),
+      jwks: { jwks: async () => ({ keys: [] }) },
+      cliAuth: mockPort<CliAuthUseCases>(),
+      passwordReset: new PasswordResetService(
+        users,
+        mockPort<PasswordHasher>(),
+        new PasswordValidator(),
+      ),
+    });
+    const response = await app.request("http://user/api/v1/user/password/forgot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "alice@example.com" }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 410016 });
+    expect(users.findHubUserByEmail).not.toHaveBeenCalled();
+  });
   it("uses the user API namespace instead of the legacy hub namespace", async () => {
     const { app } = fixture();
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method -- service ports are Vitest mocks */
 import { mockPort } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import { ActorType } from "@wayline/common/identity";
@@ -185,6 +186,7 @@ describe("UserService current profile use cases", () => {
         subject: userId,
         actorType: ActorType.HubUser,
         tokenId: "refresh-token-id",
+        issuedAt: new Date("2026-10-18T10:00:00.000Z"),
         expiresAt,
       }),
     });
@@ -232,5 +234,45 @@ describe("UserService internal profile lookup", () => {
         Array.from({ length: hubUserProfileLookupLimit + 1 }, (_, index) => `${index}`),
       ),
     ).rejects.toBe(userErrors.invalidInput);
+  });
+});
+
+describe("UserService session watermark", () => {
+  it("rejects tokens at or before the watermark and permits newer tokens", async () => {
+    const { repository } = await fixture();
+    const at = new Date("2026-10-25T08:00:00Z");
+    repository.findSessionRevokedAt = vi.fn(async () => at);
+    repository.isRefreshTokenRevoked = vi.fn(async () => false);
+    const tokens = mockPort<AuthTokenProvider>({
+      issueAccess: async () => ({ token: "access", expiresIn: 900 }),
+    });
+    const service = new UserService(repository, hasher, passwordValidator, tokens);
+    for (const offset of [-1, 0, 1]) {
+      tokens.verifyRefresh = vi.fn(async () => ({
+        subject: userId,
+        actorType: ActorType.HubUser,
+        tokenId: "jti",
+        expiresAt: new Date(at.getTime() + 3600000),
+        issuedAt: new Date(at.getTime() + offset * 1000),
+      }));
+      const result = service.refreshHubUserToken({ refreshToken: "refresh" });
+      if (offset <= 0) await expect(result).rejects.toBe(userErrors.invalidRefreshToken);
+      else await expect(result).resolves.toEqual({ accessToken: "access", accessExpiresIn: 900 });
+    }
+  });
+
+  it("passes the watermark to new login token issuance", async () => {
+    const { repository } = await fixture();
+    const user = await repository.findHubUserById(userId);
+    repository.findHubUserByEmail = vi.fn(async () => user);
+    const at = new Date("2026-10-25T08:00:00.500Z");
+    repository.findSessionRevokedAt = vi.fn(async () => at);
+    const tokens = mockPort<AuthTokenProvider>({
+      issueAccess: async () => ({ token: "access", expiresIn: 900 }),
+      issueRefresh: vi.fn(async () => ({ token: "refresh", expiresIn: 2592000 })),
+    });
+    const service = new UserService(repository, hasher, passwordValidator, tokens);
+    await service.loginHubUser({ email: "alice@example.com", password: "hash" }, "");
+    expect(tokens.issueRefresh).toHaveBeenCalledWith(userId, ActorType.HubUser, at);
   });
 });

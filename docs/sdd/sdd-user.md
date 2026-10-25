@@ -13,6 +13,7 @@
 User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他后端服务所需的最小身份基础设施：
 
 - Hub User 使用邮箱和密码注册、登录并读取本人基础资料；
+- Hub User 通过一次性邮件链接找回密码，成功后撤销现有长效会话；
 - Hub User 使用 Google Identity Services 或 GitHub OAuth 登录；
 - Hub User 读取本人资料并自助更新昵称；
 - Hub User 维护 WhatsApp、Telegram、国际电话号码等可扩展联系方式；
@@ -34,8 +35,8 @@ User Worker 是 Wayline 的身份与凭据服务。第一版 MVP 只提供其他
 - Developer Profile；
 - Organization、Membership 或任何 Hub 业务数据；
 - 管理后台或其他前端页面；
-- 服务端登录 Session、会话列表、Access JWT 主动撤销、全设备注销和密码找回；
-- Hub User 自助修改邮箱、密码修改和邮箱验证；
+- 浏览器登录 Session、会话列表、Access JWT 主动撤销和独立的全设备注销入口；
+- Hub User 自助修改邮箱、登录态修改密码和邮箱验证；
 - 对外直接暴露 User Worker。
 
 Developer Profile 属于 Hub 上下文，与 Admin User、Hub User 均不关联。
@@ -145,6 +146,8 @@ Actor Type 是身份种类，不是 Organization Role。
 | `POST`   | `/api/v1/user/oauth/google`                       | 匿名               | Google ID Token 登录                                              |
 | `POST`   | `/api/v1/user/oauth/github`                       | 匿名               | GitHub 授权码与 PKCE 登录                                         |
 | `POST`   | `/api/v1/user/token/refresh`                      | 匿名               | 使用 Hub Refresh JWT 换取 Access                                  |
+| `POST`   | `/api/v1/user/password/forgot`                    | 匿名               | 申请一次性密码重置邮件                                            |
+| `POST`   | `/api/v1/user/password/reset`                     | 匿名               | 消费链接、设置新密码并撤销现有长效会话                            |
 | `POST`   | `/api/v1/user/logout`                             | Hub User           | 撤销本人提交的 Hub Refresh JWT                                    |
 | `GET`    | `/api/v1/user/me`                                 | Hub User           | 根据可信 `X-User-ID` 返回本人资料                                 |
 | `PATCH`  | `/api/v1/user/me`                                 | Hub User           | 更新本人昵称                                                      |
@@ -220,6 +223,8 @@ CLI 设备授权链路的完整设计见 [CLI 设备授权与会话](./sdd-agent
 | `410014` | 404     | Admin User 不存在          |
 | `500000` | 500/503 | 未处理服务错误或依赖不可用 |
 
+密码重置另使用 `410015 / 409`（冷却或配额）、`410016 / 503`（邮件不可用）、`410017 / 401`（链接无效）。
+
 登录失败不区分邮箱不存在与密码错误，避免泄露账号存在性。
 
 ## 6. 认证流程
@@ -288,17 +293,17 @@ U18 使用长期 Refresh JWT 补充短期 Access JWT，不引入服务端 Sessio
 - Hub User 与 Admin User 使用不同的刷新路由，但共享刷新 Service；路由必须校验预期的
   Actor Type；
 - 刷新时必须重新查询对应身份，拒绝不存在、已软删除或 disabled 的身份；
-- 刷新时查询 `refresh_token_revocation`，拒绝已由 Hub User 或 Admin User 注销接口撤销的 `jti`；
+- 刷新时查询 `refresh_token_revocation`，拒绝已注销的 `jti`，以及签发时间不晚于密码重置水印的 token；
 - 试点阶段不做 Refresh Token 轮换。刷新接口只签发新的 Access JWT，Refresh JWT 本身使用至
   到期，避免制造“返回了新 Token 就已使旧 Token 失效”的错误安全预期；
 - Refresh JWT 到期后必须重新登录。建议 Hub User 有效期为 30 天，Admin User 有效期为 7 天；
 - 当前通用 API 在登录响应中返回 Refresh JWT，并在刷新请求 JSON 中接收它；非浏览器客户端应
   使用操作系统安全存储；浏览器客户端接入正式环境前应改用 `Secure`、`HttpOnly`、`SameSite`
   Cookie，Access JWT 只保存在内存，不得把 Refresh JWT 写入 `localStorage`；
-- Refresh JWT 原文不得写入数据库、日志或可观测性属性；撤销表只保存 JWT `jti`、主体和过期时间。
+- Refresh JWT 原文不得写入数据库、日志或可观测性属性；撤销表保存 JWT `jti` 或会话水印合成键、主体、撤销截止时间和过期时间。
 
 此方案有明确的试点期限制：当前支持 Hub User 和 Admin User 注销时撤销单个 Refresh JWT，不提供轮换、
-重放检测、会话列表或全设备注销。禁用或软删除身份后，User Worker 会拒绝后续刷新，但已经签发的
+重放检测、会话列表或独立的全设备注销入口；密码重置会撤销现有长效会话。禁用或软删除身份后，User Worker 会拒绝后续刷新，但已经签发的
 Access JWT 仍然有效至到期；Gateway 保持离线验签，不逐请求查询撤销表。
 
 #### 6.5.2 正式阶段 Session 演进方案
@@ -349,8 +354,9 @@ SQL migration 是数据库结构的唯一事实来源，Drizzle Schema 只负责
 | `user.hub_user`                 | Hub User 身份和凭据                      |
 | `user.admin_user`               | Admin User 身份和凭据                    |
 | `user.hub_user_identity`        | Google/GitHub 外部身份与 Hub User 的绑定 |
-| `user.refresh_token_revocation` | 已撤销 Hub/Admin Refresh JWT 的 `jti`    |
+| `user.refresh_token_revocation` | 已撤销 Refresh JWT 的 `jti` 和会话水印   |
 | `user.cli_device_authorization` | CLI 设备授权请求：code、状态、过期时间   |
+| `user.password_reset_tokens`    | 一次性密码重置摘要、有效期与邮件投递状态 |
 | `user.cli_session`              | 已批准的 CLI 会话、Refresh 链与撤销状态  |
 
 约束：
@@ -395,32 +401,35 @@ apps/user-worker/
 
 ## 9. 配置
 
-| 配置                                                     | 类型             | 说明                                       |
-| -------------------------------------------------------- | ---------------- | ------------------------------------------ |
-| `USER_DATABASE` / `USER_DATABASE_URL`                    | Binding / URL    | Cloudflare Hyperdrive 或 Docker PostgreSQL |
-| `USER_DATABASE_SCHEMA`                                   | string           | 默认 `user`                                |
-| `USER_JWT_PRIVATE_KEY_PEM` / `USER_JWT_PRIVATE_KEY_FILE` | secret           | PKCS#8 RSA 私钥                            |
-| `USER_JWT_KEY_ID`                                        | string           | JWKS key ID                                |
-| `USER_JWT_ISSUER`                                        | string           | JWT issuer                                 |
-| `USER_JWT_AUDIENCE`                                      | string           | JWT audience                               |
-| `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                             |
-| `USER_CLI_ACCESS_TTL_SECONDS`                            | positive integer | CLI Access JWT 有效期，默认 600 秒         |
-| `USER_CLI_TOKEN_HMAC_SECRET`                             | secret           | device/refresh/user code 的 HMAC 密钥      |
-| `USER_CLI_VERIFICATION_URI`                              | URL              | 浏览器设备授权页面                         |
-| `USER_CLI_DEVICE_TTL_SECONDS`                            | positive integer | device code 有效期，默认 600 秒            |
-| `USER_CLI_POLL_INTERVAL_SECONDS`                         | positive integer | device code 最小轮询间隔，默认 5 秒        |
-| `USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS`                  | positive integer | CLI Session 绝对有效期，默认 30 天         |
-| `USER_CLI_SESSION_IDLE_TTL_SECONDS`                      | positive integer | CLI Session 空闲有效期，默认 7 天          |
-| `USER_JWT_REFRESH_AUDIENCE`                              | string           | Refresh JWT audience                       |
-| `USER_JWT_HUB_REFRESH_TTL_SECONDS`                       | positive integer | Hub User Refresh JWT 有效期                |
-| `USER_JWT_ADMIN_REFRESH_TTL_SECONDS`                     | positive integer | Admin User Refresh JWT 有效期              |
-| `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                |
-| `USER_GOOGLE_CLIENT_ID`                                  | string           | Google Web OAuth Client ID                 |
-| `USER_GITHUB_CLIENT_ID`                                  | string           | GitHub OAuth App Client ID                 |
-| `USER_GITHUB_CLIENT_SECRET`                              | secret           | GitHub OAuth App Client Secret             |
-| `USER_GITHUB_REDIRECT_URI`                               | URL              | GitHub OAuth callback URI                  |
-| `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址      |
-| `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥      |
+| 配置                                                     | 类型             | 说明                                             |
+| -------------------------------------------------------- | ---------------- | ------------------------------------------------ |
+| `USER_DATABASE` / `USER_DATABASE_URL`                    | Binding / URL    | Cloudflare Hyperdrive 或 Docker PostgreSQL       |
+| `USER_RESEND_API_KEY`                                    | secret           | 独立的用户重置邮件密钥，未配置时 forgot 返回 503 |
+| `USER_RESEND_FROM_EMAIL`                                 | string           | Resend 已验证域名下的用户邮件发件地址            |
+| `USER_RESET_BASE_URL`                                    | URL              | 重置页所在的前端 HTTP(S) origin                  |
+| `USER_DATABASE_SCHEMA`                                   | string           | 默认 `user`                                      |
+| `USER_JWT_PRIVATE_KEY_PEM` / `USER_JWT_PRIVATE_KEY_FILE` | secret           | PKCS#8 RSA 私钥                                  |
+| `USER_JWT_KEY_ID`                                        | string           | JWKS key ID                                      |
+| `USER_JWT_ISSUER`                                        | string           | JWT issuer                                       |
+| `USER_JWT_AUDIENCE`                                      | string           | JWT audience                                     |
+| `USER_JWT_ACCESS_TTL_SECONDS`                            | positive integer | 访问令牌有效期                                   |
+| `USER_CLI_ACCESS_TTL_SECONDS`                            | positive integer | CLI Access JWT 有效期，默认 600 秒               |
+| `USER_CLI_TOKEN_HMAC_SECRET`                             | secret           | device/refresh/user code 的 HMAC 密钥            |
+| `USER_CLI_VERIFICATION_URI`                              | URL              | 浏览器设备授权页面                               |
+| `USER_CLI_DEVICE_TTL_SECONDS`                            | positive integer | device code 有效期，默认 600 秒                  |
+| `USER_CLI_POLL_INTERVAL_SECONDS`                         | positive integer | device code 最小轮询间隔，默认 5 秒              |
+| `USER_CLI_SESSION_ABSOLUTE_TTL_SECONDS`                  | positive integer | CLI Session 绝对有效期，默认 30 天               |
+| `USER_CLI_SESSION_IDLE_TTL_SECONDS`                      | positive integer | CLI Session 空闲有效期，默认 7 天                |
+| `USER_JWT_REFRESH_AUDIENCE`                              | string           | Refresh JWT audience                             |
+| `USER_JWT_HUB_REFRESH_TTL_SECONDS`                       | positive integer | Hub User Refresh JWT 有效期                      |
+| `USER_JWT_ADMIN_REFRESH_TTL_SECONDS`                     | positive integer | Admin User Refresh JWT 有效期                    |
+| `USER_BCRYPT_COST`                                       | positive integer | bcrypt cost                                      |
+| `USER_GOOGLE_CLIENT_ID`                                  | string           | Google Web OAuth Client ID                       |
+| `USER_GITHUB_CLIENT_ID`                                  | string           | GitHub OAuth App Client ID                       |
+| `USER_GITHUB_CLIENT_SECRET`                              | secret           | GitHub OAuth App Client Secret                   |
+| `USER_GITHUB_REDIRECT_URI`                               | URL              | GitHub OAuth callback URI                        |
+| `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址            |
+| `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥            |
 
 `USER_OSS_API_KEY` 与 OSS Worker 的 `OSS_INTERNAL_API_KEY` 使用同一密钥值，但以各自服务前缀
 分别写入两个 Worker Secret；`make cloud-secret` 会从环境文件的 `OSS_INTERNAL_API_KEY` 安全
@@ -515,3 +524,76 @@ mock。
   全仓质量检查；
 - 使用独立 Compose project 和全新 PostgreSQL 数据卷完成 25 项 Docker 冒烟请求，包含登录、
   Refresh JWT 刷新和使用新 Access JWT 访问 `/me`。
+
+## 13. 忘记密码与邮件重置（MVP）
+
+仅支持具有密码的 active Hub User。Admin User、OAuth-only、已禁用和软删除账号不通过该流程恢复。
+
+| 方法 | 路径                                | 请求                                                    | 成功响应 data          |
+| ---- | ----------------------------------- | ------------------------------------------------------- | ---------------------- |
+| POST | `/user/api/v1/user/password/forgot` | `{ "email": "alice@example.com" }`                      | `{ "accepted": true }` |
+| POST | `/user/api/v1/user/password/reset`  | `{ "token": "<32 hex>", "password": "<new password>" }` | `{ "reset": true }`    |
+
+两个接口均匿名可用；Gateway 转发时移除 `/user` 前缀。`forgot` 不返回 token 或用户资料，未知邮箱、无密码账号和
+邮件投递失败均返回 200。密码账号有 60 秒冷却、24 小时滚动窗口最多 5 次申请，超限返回 `409 / 410015`。
+计数包含投递失败、已消费和已撤销记录。MVP 接受重复请求的状态码与投递耗时可能区分账号，不宣称完全防枚举。
+
+邮件未配置时 `forgot` 返回 `503 / 410016`，没有复制链接退路。`reset` 的 token 无效、过期、已消费、已撤销，或账号
+已不可用时统一返回 `401 / 410017`。新密码沿用 `[5, 32]` 长度规则，非法请求或密码返回 `400 / 410001`；成功后不自动登录。
+
+### 13.1 Token 与事务
+
+使用 `crypto.getRandomValues` 生成 16 字节随机数，编码成 32 位 hex。校验允许大小写，哈希前统一小写；
+`user.password_reset_tokens` 只保存 SHA-256 摘要，有效期固定 30 分钟，不提供 TTL 配置项。
+
+创建采用服务层限流预检，随后在事务内按用户 ID 获取 `pg_advisory_xact_lock`，锁定用户行并复核账号与计数，
+撤销该用户所有旧 pending token，再插入新记录。数据库时间在拿锁后通过 `clock_timestamp()` 读取。
+事务提交后发送邮件、回写 `delivery_status` 与尝试次数。投递失败不回滚申请，用户在冷却结束后重试。
+
+重置先廉价预检 token，再计算 bcrypt。最终事务按同一个用户 ID 加锁并重新验证账号，使用带
+`status = pending AND expires_at > now` 条件的 UPDATE 原子消费 token，随后更新密码、推进会话水印、
+把现有 active CLI session 置为 revoked（`revoke_reason = password_reset`）。任一步失败整个事务回滚。
+后台写入账号邮箱时，也在同一事务撤销该账号旧 pending 重置链接。
+
+### 13.2 会话水印
+
+Refresh JWT 注销继续使用精确 jti；密码重置另写合成记录 `sessions:user:<userId>`。刷新时两种撤销判定均执行，
+`issuedAt <= revokedAt` 即返回 `401 / 410009`。JWT 验证要求有效整数 `iat`，并保留 30 秒时钟容差。
+
+新登录读取水印，签发 refresh 的 `iat` 至少为水印所在秒的下一秒。重复重置的水印至少比上次推进一秒，保证同秒
+连续重置也覆盖中间签发的 refresh。正常情况下签发只领先本地时钟不到一秒，短时间多次重置仍受每日 5 次配额约束。
+水印过期时间为截止时间加 Hub refresh TTL、30 秒容差及一秒边界余量；upsert 使用最大值，禁止倒退或缩短保留期。
+MVP 保持 refresh TTL 稳定；未来缩短配置时，需要先处理仍有效的历史 token。
+
+Access JWT 自然过期。MVP 不处理旧密码登录与重置的极端并发，不额外作废已批准但未兑换的 CLI 设备授权，
+也不增加旧 Access JWT 对设备授权的水印检查。
+
+### 13.3 配置与前端对接
+
+用户邮件复用 `@wayline/common/email` 的 Resend HTTP 客户端，使用独立的 `USER_RESEND_API_KEY`、
+`USER_RESEND_FROM_EMAIL` 和 `USER_RESET_BASE_URL`；三项必须一起配置，全缺失允许启动，部分缺失拒绝启动。
+User 密钥不会回退到 Hub 使用的 `RESEND_API_KEY`。Cloudflare 与 Docker 装配保持一致。
+
+`.env.example` 保持三项注释态。启用时在对应环境文件填写配置，将 `USER_RESEND_API_KEY` 追加到
+`USER_REQUIRED_SECRETS`，执行 `make cloud-secret WAYLINE_CLOUD_ENV=<environment>`，再发布服务。
+上线前应用 `migrations/user/000007_add-password-reset.up.sql`。
+
+邮件链接为 `{USER_RESET_BASE_URL}/reset-password?token=...`，base URL 必须是 HTTP(S) origin，正式环境使用 HTTPS。
+邮件包含一次性、30 分钟有效、绝对过期时间和“非本人操作请忽略”说明，展示名经过 HTML 转义。
+前端需实现重置页，读取 token 后 POST 新密码；GET 页面不消费 token，也不预取 reset 请求。
+页面应设置 `Referrer-Policy: no-referrer`、`Cache-Control: no-store`，避免分析脚本收集完整 URL，关闭重置邮件点击追踪。
+后端两个接口同样返回 no-store 与 no-referrer 响应头，访问日志只记录 pathname。
+
+### 13.4 验证
+
+单测覆盖 token 规范化、限流边界、邮件模板与配置、服务编排、HTTP 响应、JWT 水印以及重置后立即登录。
+真实 PostgreSQL 契约测试验证并发申请不超限、并发重置仅一次成功、旧链接失效、重复重置水印、现有 CLI 撤销，
+并通过会话更新触发器注入失败，验证 token、密码和水印全部回滚。
+
+使用空的临时测试数据库（名称必须包含 test，存在 user schema 时拒绝运行）：
+
+```sh
+USER_TEST_DATABASE_URL=postgresql://.../wayline_reset_test \
+  pnpm exec vitest run --config vitest.postgres.config.ts \
+  apps/user-worker/src/platform/database/password-reset.postgres.test.ts
+```
