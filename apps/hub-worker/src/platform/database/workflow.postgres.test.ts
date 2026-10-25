@@ -358,6 +358,14 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     request = await requests.getDeliveryRequest(user, request.id);
     await publish(removed.id);
     expect((await graphs.getGraph(user, request.id)).nodes).toHaveLength(1);
+    expect(
+      (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
+    ).toBeUndefined();
+    expect(
+      (await executions.get(user, request.id, {}, version.id)).nodes.find(
+        (node) => node.node_ref === "n_TASK001",
+      ),
+    ).toMatchObject({ status: "implementing" });
     const restored = await workflow.restore(
       admin,
       request.id,
@@ -544,7 +552,10 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       );
     const results = await Promise.allSettled([save(), save()]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect((await workflow.listVersions(user, request.id, { limit: 100 })).items).toHaveLength(2);
+    const listed = (await workflow.listVersions(user, request.id, { limit: 100 })).items;
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).not.toHaveProperty("versionPayload");
+    expect(listed[0]).toHaveProperty("contentHash");
   });
   it("saves incomplete drafts but refuses to submit them for review", async () => {
     const incomplete = payload();
