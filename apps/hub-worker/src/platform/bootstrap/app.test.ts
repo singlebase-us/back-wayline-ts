@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/unbound-method -- service methods are Vitest mocks */
 import { ActorType } from "@wayline/common/identity";
-import { mockPort, transactionWith } from "@wayline/testing";
+import { MockFetcher, mockPort, transactionWith } from "@wayline/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { DeveloperProfile } from "../../module/developer-profile/domain/developer-profile";
 import type { AvatarStorage } from "../../module/developer-profile/domain/avatar-storage";
 import type { AuditRepository } from "../../module/audit/domain/repository";
 import type { InvitationEmailSender } from "../../module/organization/domain/email-delivery";
+import { HttpUserDirectory } from "../../module/organization/infra/http-user-directory";
 import type {
   InvitationRepository,
   OrganizationRepository,
@@ -273,6 +274,57 @@ describe("hub worker", () => {
     });
   });
 
+  it.each(["alex@corp.com", " Alex@Corp.com "])(
+    "rejects an invitation to the caller's own email: %s",
+    async (email) => {
+      const invitations = mockPort<InvitationRepository>({
+        countCreatedSince: async () => 0,
+        findPendingByEmail: async () => null,
+      });
+      const audits = mockPort<AuditRepository>();
+      const emailSender = mockPort<InvitationEmailSender>();
+      const userDirectory = new HttpUserDirectory(
+        new MockFetcher(() =>
+          Response.json({
+            code: 0,
+            data: { id: ownerId, username: "alex", email: "alex@corp.com", avatar_uri: null },
+          }),
+        ),
+        "http://user:8080",
+      );
+      const app = createHubApp({
+        readiness: { check: async () => undefined },
+        transaction: transactionWith(
+          mockPort<HubRepositories>({
+            organizations: mockPort<OrganizationRepository>({
+              findById: async () => organizationRecord(),
+              findMembership: async () => membershipRecord(ownerId, "owner"),
+            }),
+            invitations,
+            audits,
+          }),
+        ),
+        avatarStorage: mockPort<AvatarStorage>(),
+        emailSender,
+        userDirectory,
+      });
+
+      const response = await app.request(
+        `http://hub/api/v1/organizations/${organizationId}/invitations`,
+        jsonRequest("POST", { "X-User-ID": ownerId }, { email }),
+      );
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: 422006,
+        message: "cannot invite yourself",
+      });
+      expect(invitations.create).not.toHaveBeenCalled();
+      expect(audits.append).not.toHaveBeenCalled();
+      expect(emailSender.deliver).not.toHaveBeenCalled();
+    },
+  );
+
   it("feeds an infrastructure email sender into the invitation service", async () => {
     const repositories = mockPort<HubRepositories>({
       audits: mockPort<AuditRepository>(),
@@ -295,6 +347,10 @@ describe("hub worker", () => {
       transaction: transactionWith(repositories),
       avatarStorage: mockPort<AvatarStorage>(),
       emailSender,
+      userDirectory: {
+        getEmail: async () => "owner@corp.com",
+        lookup: async () => new Map(),
+      },
     });
 
     const created = await app.request(

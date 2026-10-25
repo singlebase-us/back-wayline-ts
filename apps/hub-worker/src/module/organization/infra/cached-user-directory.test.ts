@@ -32,13 +32,35 @@ class MemoryCacheStore implements CacheStore {
 }
 
 describe("cached user directory", () => {
+  it("reads email changes immediately without caching account emails", async () => {
+    const store = new MemoryCacheStore();
+    const getEmail = vi
+      .fn()
+      .mockResolvedValueOnce("before@corp.com")
+      .mockResolvedValueOnce("after@corp.com");
+    const directory = new CachedUserDirectory(
+      {
+        lookup: async () => new Map(),
+        getEmail,
+      },
+      store,
+      600,
+    );
+
+    await expect(directory.getEmail(knownUser)).resolves.toBe("before@corp.com");
+    await expect(directory.getEmail(knownUser)).resolves.toBe("after@corp.com");
+    expect(getEmail).toHaveBeenCalledTimes(2);
+    expect(getEmail).toHaveBeenCalledWith(knownUser);
+    expect(store.entries.size).toBe(0);
+  });
+
   it("asks the user service only for ids that are not cached", async () => {
     const store = new MemoryCacheStore();
     const lookup = vi.fn(
       async (ids: readonly string[]) =>
         new Map(ids.map((id) => [id, { id, username: `name-${id}`, avatarUri: null }])),
     );
-    const directory = new CachedUserDirectory({ lookup }, store, 600);
+    const directory = new CachedUserDirectory({ lookup, getEmail: async () => null }, store, 600);
 
     await directory.lookup([knownUser], organizationId);
     const profiles = await directory.lookup([knownUser], organizationId);
@@ -55,7 +77,12 @@ describe("cached user directory", () => {
   it("short-circuits unknown accounts with a negative entry", async () => {
     const store = new MemoryCacheStore();
     const lookup = vi.fn(async () => new Map<string, HubUserProfile>());
-    const directory = new CachedUserDirectory({ lookup }, store, 600, 60);
+    const directory = new CachedUserDirectory(
+      { lookup, getEmail: async () => null },
+      store,
+      600,
+      60,
+    );
 
     await expect(directory.lookup([goneUser], organizationId)).resolves.toEqual(new Map());
     await expect(directory.lookup([goneUser], organizationId)).resolves.toEqual(new Map());
@@ -76,7 +103,7 @@ describe("cached user directory", () => {
       listKeys: async () => [],
     };
     const directory = new CachedUserDirectory(
-      { lookup: async () => new Map([[knownUser, profile]]) },
+      { lookup: async () => new Map([[knownUser, profile]]), getEmail: async () => null },
       brokenStore,
       600,
     );
@@ -88,6 +115,7 @@ describe("cached user directory", () => {
 
   it("keeps the page usable when the delegate fails behind the cache", async () => {
     const failing: UserDirectory = {
+      getEmail: async () => null,
       lookup: async () => {
         throw new Error("user service is down");
       },

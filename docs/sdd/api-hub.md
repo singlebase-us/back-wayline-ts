@@ -476,6 +476,8 @@ Content-Type: application/json
 规则：
 
 - 组织必须处于 `active`，否则 `420005`；组织不存在或非成员返回 `420004`；
+- 受邀邮箱与当前发起人的账号邮箱在 trim + 小写后相同，返回 `409 / 422006`（`cannot invite yourself`）；
+  创建和重发均实时读取账号邮箱，用户服务不可用或未配置时返回 `503 / 422007`，不创建邀请或发送邮件；
 - 明文 token 由后端生成，库内只存摘要。201 响应**一次性**携带 `invite_token`，供发起人在浏览器里复制邀请链接；
   列表、预览、接受、审计与日志均不含该字段，重发会得到新的 token；
 - 邀请链接由前端用自身 origin 拼接（`{origin}/invite?token=...`），hub 不感知部署域名，因此不返回完整 URL；
@@ -536,6 +538,7 @@ Authorization: Bearer <hub-user-token>
 - Collaborator 重发他人邀请：`420003`；
 - 旧行已是 `accepted` 或 `revoked`：`422003`；
 - 距上一次投递不足 60 秒：`422005`；
+- 受邀邮箱与当前重发人的账号邮箱相同：`409 / 422006`；无法核验邮箱：`503 / 422007`。两者均保留旧邀请；
 - 撤销旧行后仍存在同邮箱 `pending` 邀请：`420005`。
 
 成功：`201 Created`，`data` 为新的 `CreatedOrganizationInvitationView`，含新 token 的一次性 `invite_token`；

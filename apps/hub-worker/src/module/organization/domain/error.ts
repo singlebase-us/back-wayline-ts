@@ -19,4 +19,6 @@ export const organizationErrors = {
   invitationNotAcceptable: new OrganizationError(422003, 409, "invitation is not acceptable"),
   invitationAlreadyMember: new OrganizationError(422004, 409, "user is already a member"),
   invitationResendTooSoon: new OrganizationError(422005, 409, "invitation was sent too recently"),
+  invitationSelfForbidden: new OrganizationError(422006, 409, "cannot invite yourself"),
+  invitationIdentityUnavailable: new OrganizationError(422007, 503, "inviter identity unavailable"),
 } as const;

@@ -216,7 +216,7 @@ describe("organization service", () => {
       async (ids: readonly string[]): Promise<ReadonlyMap<string, HubUserProfile>> =>
         new Map(ids.map((id) => [id, profile(id)])),
     );
-    const { organizations, service } = fixture(undefined, { lookup });
+    const { organizations, service } = fixture(undefined, { lookup, getEmail: async () => null });
     organizations.findById = async () => organization();
     organizations.findMembership = async (_organizationId, memberId) => membership(memberId);
     organizations.listMembers = async () => [membership(userId), membership(otherUserId)];
@@ -237,6 +237,7 @@ describe("organization service", () => {
 
   it("keeps the member page available when the directory degrades", async () => {
     const failing: UserDirectory = {
+      getEmail: async () => null,
       lookup: async () => {
         throw new Error("user service down");
       },

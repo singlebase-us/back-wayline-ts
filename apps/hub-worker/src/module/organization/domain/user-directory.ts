@@ -1,5 +1,5 @@
 /**
- * 跨服务展示名的读取端口。组织成员与邀请视图需要把内部 Hub User id 还原成可展示的名字，
+ * 跨服务用户资料读取端口。组织成员与邀请视图需要把内部 Hub User id 还原成可展示的名字，
  * 而 Hub 库里不保存用户资料（AGENTS 规则：对外不暴露内部 ID，也不复制用户数据）。
  *
  * 端口是纯类型：domain 层不感知 HTTP、KV 或服务绑定。
@@ -11,6 +11,9 @@ export interface HubUserProfile {
 }
 
 export interface UserDirectory {
+  /** 实时读取发起人的账号邮箱，用于邀请校验；失败返回 null，邮箱不得缓存或进入展示资料。 */
+  getEmail(hubUserId: string): Promise<string | null>;
+
   /**
    * 一次调用解析整页用户。未知 id、已删除账号以及跨服务失败都必须表现为「缺失」，
    * 由视图降级成匿名展示，绝不把错误抛给读路径。

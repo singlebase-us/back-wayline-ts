@@ -51,12 +51,14 @@ export class InvitationService {
     const user = requireActor(actor);
     if (!isUuid(organizationId)) throw organizationErrors.invalidInput;
     const email = normalizeInvitationEmail(request.email);
+    const inviterEmail = await this.readInviterEmail(user.id);
     const now = this.now();
     const token = generateInvitationToken();
     const tokenHash = await hashInvitationToken(token);
 
     const created = await this.transaction.run(async (repositories) => {
       const { organization } = await requireInvitationAuthor(repositories, organizationId, user);
+      assertInvitationRecipient(email, inviterEmail);
       await assertQuotaAvailable(repositories.invitations, organizationId, user.id, now);
       if (await repositories.invitations.findPendingByEmail(organizationId, email)) {
         throw organizationErrors.stateConflict;
@@ -145,6 +147,7 @@ export class InvitationService {
   ): Promise<CreatedInvitationResult> {
     const user = requireActor(actor);
     if (!isUuid(organizationId) || !isUuid(invitationId)) throw organizationErrors.invalidInput;
+    const inviterEmail = await this.readInviterEmail(user.id);
     const now = this.now();
     const token = generateInvitationToken();
     const tokenHash = await hashInvitationToken(token);
@@ -166,6 +169,7 @@ export class InvitationService {
       await assertQuotaAvailable(repositories.invitations, organizationId, user.id, now);
       const email = previous.email;
       if (!email) throw organizationErrors.invitationNotAcceptable;
+      assertInvitationRecipient(email, inviterEmail);
 
       const revoked = await repositories.invitations.revoke(invitationId, now);
       if (!revoked) throw organizationErrors.invitationNotAcceptable;
@@ -290,6 +294,14 @@ export class InvitationService {
     };
   }
 
+  private async readInviterEmail(hubUserId: string): Promise<string | null> {
+    try {
+      return (await this.userDirectory?.getEmail(hubUserId)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private async findByToken(token: string): Promise<OrganizationInvitation | null> {
     if (!isInvitationToken(token)) throw organizationErrors.invalidInput;
     const tokenHash = await hashInvitationToken(token);
@@ -320,6 +332,13 @@ export class InvitationService {
     return await this.transaction.run(async ({ invitations }) =>
       invitations.recordDelivery(invitation.id, result, result === "sent" ? now : null, now),
     );
+  }
+}
+
+function assertInvitationRecipient(email: string, inviterEmail: string | null): void {
+  if (!inviterEmail?.trim()) throw organizationErrors.invitationIdentityUnavailable;
+  if (email.trim().toLowerCase() === inviterEmail.trim().toLowerCase()) {
+    throw organizationErrors.invitationSelfForbidden;
   }
 }
 

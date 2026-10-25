@@ -29,6 +29,112 @@ const organizationId = "b7c808f9-7979-4cb5-ac33-79b21c5befdb";
 const token = "0123456789abcdef0123456789abcdef";
 
 describe("invitation service", () => {
+  it.each([ownerId, collaboratorId])(
+    "rejects self-invitations from member %s before any writes or delivery",
+    async (actorId) => {
+      const sender = mockPort<InvitationEmailSender>();
+      const getEmail = vi.fn(async () => " Alex@Corp.com ");
+      const { invitations, audits, service } = fixture(undefined, sender, {
+        getEmail,
+        lookup: async () => new Map(),
+      });
+
+      await expect(
+        service.create(
+          { type: ActorType.HubUser, id: actorId },
+          organizationId,
+          { email: "alex@corp.com" },
+          "request-self",
+        ),
+      ).rejects.toBe(organizationErrors.invitationSelfForbidden);
+
+      expect(getEmail).toHaveBeenCalledWith(actorId);
+      expect(invitations.create).not.toHaveBeenCalled();
+      expect(audits.append).not.toHaveBeenCalled();
+      expect(sender.deliver).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([ownerId, collaboratorId])(
+    "rejects resending to the current member %s without revoking the old invitation",
+    async (actorId) => {
+      const sender = mockPort<InvitationEmailSender>();
+      const getEmail = vi.fn(async () => "alex@corp.com");
+      const { invitations, audits, service } = fixture(undefined, sender, {
+        getEmail,
+        lookup: async () => new Map(),
+      });
+      // Owner may resend another member's invitation; compare the current actor, not invitedBy.
+      const previous = invitation({ invitedBy: collaboratorId, email: " Alex@Corp.com " });
+      invitations.findById = async () => previous;
+
+      await expect(
+        service.resend(
+          { type: ActorType.HubUser, id: actorId },
+          organizationId,
+          previous.id,
+          "request-self",
+        ),
+      ).rejects.toBe(organizationErrors.invitationSelfForbidden);
+
+      expect(getEmail).toHaveBeenCalledWith(actorId);
+      expect(invitations.revoke).not.toHaveBeenCalled();
+      expect(invitations.create).not.toHaveBeenCalled();
+      expect(audits.append).not.toHaveBeenCalled();
+      expect(sender.deliver).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["missing email", async () => null],
+    ["empty email", async () => " "],
+    [
+      "directory failure",
+      async () => {
+        throw new Error("user service unavailable");
+      },
+    ],
+  ])("blocks creation and resend on %s", async (_name, getEmail) => {
+    const sender = mockPort<InvitationEmailSender>();
+    const { invitations, audits, service } = fixture(undefined, sender, {
+      getEmail,
+      lookup: async () => new Map(),
+    });
+    const previous = invitation();
+    invitations.findById = async () => previous;
+    const actor = { type: ActorType.HubUser, id: ownerId };
+
+    await expect(
+      service.create(actor, organizationId, { email: "alex@corp.com" }, "req"),
+    ).rejects.toBe(organizationErrors.invitationIdentityUnavailable);
+    await expect(service.resend(actor, organizationId, previous.id, "req")).rejects.toBe(
+      organizationErrors.invitationIdentityUnavailable,
+    );
+
+    expect(invitations.revoke).not.toHaveBeenCalled();
+    expect(invitations.create).not.toHaveBeenCalled();
+    expect(audits.append).not.toHaveBeenCalled();
+    expect(sender.deliver).not.toHaveBeenCalled();
+  });
+
+  it("blocks creation and resend when the user directory is not configured", async () => {
+    const { organizations, invitations, audits } = fixture();
+    const previous = invitation();
+    invitations.findById = async () => previous;
+    const service = new InvitationService(transactionWith({ organizations, invitations, audits }));
+    const actor = { type: ActorType.HubUser, id: ownerId };
+
+    await expect(
+      service.create(actor, organizationId, { email: "alex@corp.com" }, "req"),
+    ).rejects.toBe(organizationErrors.invitationIdentityUnavailable);
+    await expect(service.resend(actor, organizationId, previous.id, "req")).rejects.toBe(
+      organizationErrors.invitationIdentityUnavailable,
+    );
+    expect(invitations.revoke).not.toHaveBeenCalled();
+    expect(invitations.create).not.toHaveBeenCalled();
+    expect(audits.append).not.toHaveBeenCalled();
+  });
+
   it("issues a pending invitation, audits it and keeps it queued without a mailer", async () => {
     const { invitations, audits, service } = fixture();
 
@@ -94,6 +200,7 @@ describe("invitation service", () => {
     const sender = mockPort<InvitationEmailSender>();
     sender.deliver = vi.fn(async () => "sent" as const);
     const directory: UserDirectory = {
+      getEmail: async () => "owner@corp.com",
       lookup: async (ids: readonly string[]): Promise<ReadonlyMap<string, HubUserProfile>> =>
         new Map(ids.map((id) => [id, { id, username: "ada.lovelace", avatarUri: null }])),
     };
@@ -218,7 +325,10 @@ describe("invitation service", () => {
       async (ids: readonly string[]): Promise<ReadonlyMap<string, HubUserProfile>> =>
         new Map(ids.map((id) => [id, { id, username: `name-${id.slice(0, 4)}`, avatarUri: null }])),
     );
-    const { invitations, service } = fixture(undefined, undefined, { lookup });
+    const { invitations, service } = fixture(undefined, undefined, {
+      lookup,
+      getEmail: async () => "owner@corp.com",
+    });
     const accepted = invitation({
       id: "66666666-6666-4666-8666-666666666666",
       invitedBy: collaboratorId,
@@ -245,6 +355,7 @@ describe("invitation service", () => {
 
   it("lists invitations anonymously when the directory is unavailable", async () => {
     const failing: UserDirectory = {
+      getEmail: async () => null,
       lookup: async () => {
         throw new Error("user service down");
       },
@@ -469,6 +580,10 @@ function fixture(
   invitations.findByTokenHash = async () => invitation();
   invitations.findPendingByEmail = async () => null;
   invitations.countCreatedSince = async () => 0;
+  const directory = userDirectory ?? {
+    getEmail: async () => "owner@corp.com",
+    lookup: async () => new Map<string, HubUserProfile>(),
+  };
   const transaction = transactionWith<InvitationRepositories>({
     organizations,
     invitations,
@@ -479,7 +594,7 @@ function fixture(
     invitations,
     audits,
     accessCache,
-    service: new InvitationService(transaction, () => now, accessCache, emailSender, userDirectory),
+    service: new InvitationService(transaction, () => now, accessCache, emailSender, directory),
   };
 }
 

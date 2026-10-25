@@ -11,8 +11,7 @@ export const hubUserLookupBatchLimit = 100;
 const lookupPath = "api/v1/internal/hub-users/lookup";
 
 /**
- * 跨服务读取 Hub User 展示名。任何异常（超时、非 2xx、结构不符）都吞掉并返回缺失项，
- * 成员与邀请列表必须照常渲染。
+ * 跨服务读取 Hub User 资料。异常返回缺失项：展示名允许降级，邮箱缺失由邀请写路径拒绝。
  */
 export class HttpUserDirectory implements UserDirectory {
   private readonly baseUrl: URL;
@@ -23,6 +22,26 @@ export class HttpUserDirectory implements UserDirectory {
     private readonly timeoutMs = 2_000,
   ) {
     this.baseUrl = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+  }
+
+  async getEmail(hubUserId: string): Promise<string | null> {
+    try {
+      const response = await this.transport.fetch(
+        new Request(new URL("api/v1/user/me", this.baseUrl), {
+          headers: { [internalHeaders.userId]: hubUserId },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        }),
+      );
+      if (!response.ok) return null;
+      const payload: unknown = await response.json();
+      if (!isRecord(payload) || payload.code !== 0 || !isRecord(payload.data)) return null;
+      const { id, email } = payload.data;
+      if (typeof id !== "string" || id.toLowerCase() !== hubUserId.toLowerCase()) return null;
+      if (typeof email !== "string" || !email.trim()) return null;
+      return email.trim().toLowerCase();
+    } catch {
+      return null;
+    }
   }
 
   async lookup(

@@ -52,6 +52,8 @@ export function createOrganizationInvitationRouter(service: InvitationService): 
       method: "post",
       path: "/api/v1/organizations/{id}/invitations",
       summary: "创建邮箱邀请",
+      description:
+        "不能邀请自己的账号邮箱（409 / 422006）；无法核验发起人邮箱时返回 503 / 422007。",
       tags: ["组织邀请"],
       security: [{ BearerAuth: [] }],
       request: {
@@ -60,6 +62,7 @@ export function createOrganizationInvitationRouter(service: InvitationService): 
       },
       responses: {
         201: jsonResponse("邀请已创建", createdInvitationSuccessSchema),
+        503: jsonResponse("暂时无法核验发起人邮箱", errorResponseSchema),
         ...commonErrors,
       },
     }),
@@ -108,11 +111,14 @@ export function createOrganizationInvitationRouter(service: InvitationService): 
       method: "post",
       path: "/api/v1/organizations/{id}/invitations/{invitationId}/resend",
       summary: "重发邀请",
+      description:
+        "受邀邮箱不能与当前重发人的账号邮箱相同（409 / 422006）；无法核验时返回 503 / 422007。",
       tags: ["组织邀请"],
       security: [{ BearerAuth: [] }],
       request: { params: invitationPathSchema },
       responses: {
         201: jsonResponse("新邀请已创建", createdInvitationSuccessSchema),
+        503: jsonResponse("暂时无法核验发起人邮箱", errorResponseSchema),
         ...commonErrors,
       },
     }),

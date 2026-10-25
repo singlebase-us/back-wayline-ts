@@ -18,6 +18,11 @@ export class CachedUserDirectory implements UserDirectory {
     private readonly negativeTtlSeconds = 60,
   ) {}
 
+  async getEmail(hubUserId: string): Promise<string | null> {
+    // 邮箱会变更；邀请校验不能使用展示资料缓存。
+    return await this.delegate.getEmail(hubUserId);
+  }
+
   async lookup(
     ids: readonly string[],
     organizationId: string,

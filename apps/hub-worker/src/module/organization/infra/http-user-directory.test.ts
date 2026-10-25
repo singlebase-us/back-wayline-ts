@@ -9,6 +9,43 @@ const firstUser = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
 const secondUser = "4a884748-8f72-4d84-956d-c792604a118a";
 
 describe("http user directory", () => {
+  it("reads the actor's current email using the trusted user header", async () => {
+    const fetcher = new MockFetcher(() =>
+      Response.json({
+        code: 0,
+        data: { id: firstUser, email: " Ada@Corp.com " },
+      }),
+    );
+    const directory = new HttpUserDirectory(fetcher, "http://user:8080");
+
+    await expect(directory.getEmail(firstUser)).resolves.toBe("ada@corp.com");
+    expect(fetcher.requests).toHaveLength(1);
+    const request = fetcher.requests[0];
+    expect(request?.method).toBe("GET");
+    expect(request?.url).toBe("http://user:8080/api/v1/user/me");
+    expect(request?.headers.get(internalHeaders.userId)).toBe(firstUser);
+    expect(request?.signal).toBeDefined();
+  });
+
+  it.each([
+    ["non-success status", () => Response.json({}, { status: 503 })],
+    [
+      "error envelope",
+      () => Response.json({ code: 1, data: { id: firstUser, email: "ada@corp.com" } }),
+    ],
+    ["missing email", () => Response.json({ code: 0, data: { id: firstUser } })],
+    ["empty email", () => Response.json({ code: 0, data: { id: firstUser, email: " " } })],
+    [
+      "another user",
+      () => Response.json({ code: 0, data: { id: secondUser, email: "ada@corp.com" } }),
+    ],
+    ["malformed JSON", () => new Response("not-json")],
+    ["timeout", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ])("returns no email on %s", async (_name, handler) => {
+    const directory = new HttpUserDirectory(new MockFetcher(handler), "http://user:8080");
+    await expect(directory.getEmail(firstUser)).resolves.toBeNull();
+  });
+
   it("sends one batched request carrying the tenant marker and parses the envelope", async () => {
     const fetcher = new MockFetcher(() =>
       Response.json({
@@ -73,7 +110,7 @@ describe("user directory lookup helper", () => {
 
   it("deduplicates ids and skips the lookup for empty pages", async () => {
     const lookup = vi.fn(async () => new Map([[firstUser, profile]]));
-    const directory: UserDirectory = { lookup };
+    const directory: UserDirectory = { lookup, getEmail: async () => null };
 
     const profiles = await resolveProfiles(directory, [firstUser, firstUser, ""], organizationId);
 
@@ -85,6 +122,7 @@ describe("user directory lookup helper", () => {
 
   it("swallows cross-service failures so read paths still return 200", async () => {
     const failing: UserDirectory = {
+      getEmail: async () => null,
       lookup: async () => {
         throw new Error("user service is down");
       },

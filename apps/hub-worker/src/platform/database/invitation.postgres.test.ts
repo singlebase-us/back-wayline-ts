@@ -26,12 +26,21 @@ const transaction = new PostgresHubTransaction(new PostgresClient(url));
 const baseClock = new Date("2026-10-23T08:00:00.000Z");
 let clock = baseClock;
 const deliveries: InvitationEmailMessage[] = [];
-const invitations = new InvitationService(transaction, () => clock, undefined, {
-  deliver: async (message) => {
-    deliveries.push(message);
-    return "sent";
+const invitations = new InvitationService(
+  transaction,
+  () => clock,
+  undefined,
+  {
+    deliver: async (message) => {
+      deliveries.push(message);
+      return "sent";
+    },
   },
-});
+  {
+    getEmail: async (id) => `${id}@corp.com`,
+    lookup: async () => new Map(),
+  },
+);
 const organizations = new OrganizationService(transaction, () => clock);
 
 const owner = { type: ActorType.HubUser, id: crypto.randomUUID() } as const;
