@@ -2,8 +2,11 @@ import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { ActorType } from "@wayline/common/identity";
 import { jsonResponse, successBody, successSchema } from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
-import { executionDocumentSchema, executionGraphPathSchema } from "../app/dto";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
+import {
+  executionDocumentSchema,
+  executionGraphPathSchema,
+  userExecutionGraphQuerySchema,
+} from "../app/dto";
 import { taskExecutionErrors } from "../domain/error";
 import type { TaskExecutionService } from "../service/task-execution-service";
 
@@ -20,7 +23,7 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
       summary: "读取任务执行态",
       tags: ["任务执行"],
       security: [{ BearerAuth: [] }],
-      request: { params: executionGraphPathSchema, query: organizationBoundaryQuerySchema },
+      request: { params: executionGraphPathSchema, query: userExecutionGraphQuerySchema },
       responses: {
         200: jsonResponse(
           "任务执行态",
@@ -38,6 +41,7 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
             actorFromRequest(c.req.raw, ActorType.HubUser),
             c.req.valid("param").id,
             boundary(c.req.valid("query").organization_id),
+            c.req.valid("query").version_id,
           ),
         ),
         200,

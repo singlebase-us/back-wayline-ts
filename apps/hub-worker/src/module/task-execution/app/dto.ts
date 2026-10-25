@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { nodeRefPattern } from "../../task-graph/domain/ref";
+import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 import { taskNodeStatuses, taskPriorities } from "../domain/task-execution";
 
 export const executionPathSchema = z.object({
@@ -7,6 +8,11 @@ export const executionPathSchema = z.object({
   nodeRef: z.string().regex(nodeRefPattern),
 });
 export const executionGraphPathSchema = z.object({ id: z.uuid() });
+const versionProjectionQueryShape = { version_id: z.uuid().optional() };
+export const executionGraphQuerySchema = z.object(versionProjectionQueryShape);
+export const userExecutionGraphQuerySchema = organizationBoundaryQuerySchema.extend(
+  versionProjectionQueryShape,
+);
 
 export const executionPatchSchema = z
   .object({

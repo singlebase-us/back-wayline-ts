@@ -68,13 +68,19 @@ export class PostgresTaskExecutionStore implements TaskExecutionStore {
     });
   }
 
-  async list(requestId: string) {
+  async list(requestId: string, nodeRefs: readonly string[]) {
+    if (!nodeRefs.length) return [];
     return this.provider.withDatabase(async (db) => {
       const rows = await db
         .select({ identity: identities, execution: executions })
         .from(identities)
         .innerJoin(executions, eq(executions.taskNodeId, identities.id))
-        .where(eq(identities.deliveryRequestId, requestId))
+        .where(
+          and(
+            eq(identities.deliveryRequestId, requestId),
+            inArray(identities.nodeRef, [...nodeRefs]),
+          ),
+        )
         .orderBy(asc(identities.nodeRef));
       return rows.map((row) => ({
         ...row,

@@ -26,6 +26,7 @@ export interface TaskExecutionStore {
   ): Promise<void>;
   list(
     requestId: string,
+    nodeRefs: readonly string[],
   ): Promise<Array<{ identity: TaskNodeIdentity; execution: TaskNodeExecutionState }>>;
   commentCounts(requestId: string, nodeRefs: string[]): Promise<Map<string, number>>;
   update(

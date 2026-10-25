@@ -10,6 +10,7 @@ import { actorFromRequest, errorResponseSchema } from "../../shared/controller/h
 import {
   executionDocumentSchema,
   executionGraphPathSchema,
+  executionGraphQuerySchema,
   executionNodeSchema,
   executionPatchSchema,
   executionPathSchema,
@@ -37,7 +38,7 @@ export function createAdminTaskExecutionRouter(service: TaskExecutionService) {
       summary: "后台读取任务执行态",
       tags: ["后台任务执行"],
       security: [{ BearerAuth: [] }],
-      request: { params: executionGraphPathSchema },
+      request: { params: executionGraphPathSchema, query: executionGraphQuerySchema },
       responses: {
         200: jsonResponse(
           "任务执行态",
@@ -52,6 +53,8 @@ export function createAdminTaskExecutionRouter(service: TaskExecutionService) {
           await service.get(
             actorFromRequest(c.req.raw, ActorType.AdminUser),
             c.req.valid("param").id,
+            {},
+            c.req.valid("query").version_id,
           ),
         ),
         200,

@@ -13,10 +13,12 @@ export class TaskExecutionService {
     actor: ActorContext | null,
     id: string,
     boundary: OrganizationBoundary = {},
+    versionId?: string,
   ): Promise<ExecutionDocument> {
     this.requireActor(actor, id);
     if (boundary.expectedOrganizationId && !isUuid(boundary.expectedOrganizationId))
       throw errors.invalidInput;
+    if (versionId !== undefined && !isUuid(versionId)) throw errors.invalidInput;
     return this.transaction.run(async (repos) => {
       const request = await repos.deliveryRequests.findDeliveryRequest(id);
       if (
@@ -31,7 +33,13 @@ export class TaskExecutionService {
         !(await repos.organizationAccess.hasMembership(request.organizationId, actor.id))
       )
         throw errors.notFound;
-      const nodes = await repos.taskExecutions.list(id);
+      // Execution state is versionless; a version only selects which node refs the document projects.
+      const version = await repos.workflow.findVersion(id, versionId ?? request.currentVersionId);
+      if (!version) throw errors.notFound;
+      const nodes = await repos.taskExecutions.list(
+        id,
+        version.versionPayload.graph.nodes.map((node) => node.ref),
+      );
       return {
         schema_version: "task-execution-document/v1",
         delivery_request_id: id,

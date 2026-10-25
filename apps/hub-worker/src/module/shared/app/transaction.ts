@@ -50,6 +50,7 @@ export interface TaskExecutionRepositories extends AuditedRepositories {
   developerEligibility: DeveloperEligibility;
   taskExecutions: TaskExecutionStore;
   deliveryRequests: DeliveryRequestRepository;
+  workflow: WorkflowStore;
 }
 
 export interface TaskDiscussionRepositories extends AuditedRepositories {
