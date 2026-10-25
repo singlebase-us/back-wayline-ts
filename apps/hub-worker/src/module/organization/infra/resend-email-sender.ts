@@ -1,3 +1,4 @@
+import { ResendEmailClient, type EmailTransport } from "@wayline/common/email";
 import type {
   InvitationDeliveryResult,
   InvitationEmailMessage,
@@ -5,9 +6,7 @@ import type {
 } from "../domain/email-delivery";
 import { renderInvitationEmail } from "./invitation-email-template";
 
-export interface ResendEmailTransport {
-  fetch(request: Request): Promise<Response>;
-}
+export type ResendEmailTransport = EmailTransport;
 
 export interface ResendEmailSenderConfiguration {
   apiKey: string | undefined;
@@ -17,9 +16,6 @@ export interface ResendEmailSenderConfiguration {
   apiUrl?: string | undefined;
   timeoutMs?: number | undefined;
 }
-
-const resendApiUrl = "https://api.resend.com/emails";
-const deliveryTimeoutMs = 5_000;
 
 /**
  * 三项必须一起配置：只有 key 没有发件地址，或只有地址没有链接 origin，都拼不出一封能用的邮件。
@@ -56,12 +52,12 @@ export function createResendEmailSender(
  * 由发起人手动重发。API 密钥与明文 token 都不进日志，也不进错误信息。
  */
 export class ResendEmailSender implements InvitationEmailSender {
-  private readonly apiUrl: string;
-  private readonly timeoutMs: number;
+  private readonly inviteBaseUrl: string;
+  private readonly client: ResendEmailClient;
 
   constructor(
-    private readonly transport: ResendEmailTransport,
-    private readonly options: {
+    transport: ResendEmailTransport,
+    options: {
       apiKey: string;
       fromEmail: string;
       inviteBaseUrl: string;
@@ -69,34 +65,18 @@ export class ResendEmailSender implements InvitationEmailSender {
       timeoutMs?: number;
     },
   ) {
-    this.apiUrl = options.apiUrl ?? resendApiUrl;
-    this.timeoutMs = options.timeoutMs ?? deliveryTimeoutMs;
+    this.inviteBaseUrl = options.inviteBaseUrl;
+    this.client = new ResendEmailClient(transport, options);
   }
 
   async deliver(message: InvitationEmailMessage): Promise<InvitationDeliveryResult> {
-    const copy = renderInvitationEmail(message, this.options.inviteBaseUrl);
-    try {
-      const response = await this.transport.fetch(
-        new Request(this.apiUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${this.options.apiKey}`,
-          },
-          body: JSON.stringify({
-            from: this.options.fromEmail,
-            to: message.recipientEmail,
-            subject: copy.subject,
-            html: copy.html,
-            text: copy.text,
-          }),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        }),
-      );
-      return response.ok ? "sent" : "failed";
-    } catch {
-      return "failed";
-    }
+    const copy = renderInvitationEmail(message, this.inviteBaseUrl);
+    return this.client.deliver({
+      to: message.recipientEmail,
+      subject: copy.subject,
+      text: copy.text,
+      html: copy.html,
+    });
   }
 }
 

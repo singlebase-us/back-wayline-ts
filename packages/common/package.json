@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./email": "./src/email.ts",
     "./image": "./src/image.ts",
     "./identity": "./src/identity.ts",
     "./oss-client": "./src/oss-client.ts",
