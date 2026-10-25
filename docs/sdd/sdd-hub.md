@@ -523,28 +523,28 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 [Task System SDD §14 历史方案概述](./sdd-task-system.md#14-历史方案概述) 与
 [Task Graph 契约](../features/graph-structure.md)。
 
-| 方法                  | 内部路径                                                             | 说明                                         |
-| --------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| `GET` / `POST`        | `/api/v1/organizations/{id}/task-groups`                             | Member 列出或创建普通任务分组                |
-| `PATCH`/`DELETE`      | `/api/v1/task-groups/{id}`                                           | Member 重命名或删除普通分组                  |
-| `GET` / `POST`        | `/api/v1/organizations/{id}/delivery-requests`                       | Member 分页列出或创建 Delivery Request       |
-| `GET`                 | `/api/v1/delivery-requests/{id}`                                     | Member 读取当前快照                          |
-| `PATCH`               | `/api/v1/delivery-requests/{id}/content`                             | 修改标题与描述，提交 `expected_lock_version` |
-| `PUT`                 | `/api/v1/delivery-requests/{id}/task-group`                          | Member 移动 Delivery Request                 |
-| `GET`                 | `/api/v1/delivery-requests/{id}/workspace`                           | 读取 Current/Published 与在途 Change         |
-| `POST`/`PUT`/`DELETE` | `/api/v1/delivery-requests/{id}/edit-lease`                          | 获取、心跳续约、释放 Graph Edit Lease        |
-| `POST` / `GET`        | `/api/v1/delivery-requests/{id}/versions`                            | 保存快照（需 Lease）或列出版本               |
-| `GET`                 | `/api/v1/delivery-requests/{id}/versions/{versionId}`                | 读取指定版本                                 |
-| `POST`                | `/api/v1/delivery-requests/{id}/versions/{versionId}/restore`        | 以历史版本生成新候选                         |
-| `GET`                 | `/api/v1/delivery-requests/{id}/version-diff`                        | 两个版本的结构差异                           |
-| `POST` / `GET`        | `/api/v1/delivery-requests/{id}/changes`                             | 提交审批或列出 Change                        |
-| `GET`                 | `/api/v1/delivery-requests/{id}/changes/{changeId}`                  | 读取单个 Change                              |
-| `POST`                | `/api/v1/delivery-requests/{id}/changes/{changeId}/commands`         | 用户确认、要求修改或撤回                     |
-| `GET`                 | `/api/v1/delivery-requests/{id}/task-graph`                          | 读取 Published 的 `graph-document/v3`        |
-| `GET`                 | `/api/v1/delivery-requests/{id}/task-execution`                      | 读取跨版本共享的执行态                       |
-| `GET`                 | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取节点评论（只读）              |
-| `GET`                 | `/api/v1/delivery-requests/{id}/context`                             | CLI 离线分析上下文                           |
-| `POST`                | `/api/v1/delivery-requests/{id}/version-submissions`                 | CLI 无 Lease 提交新版本                      |
+| 方法                  | 内部路径                                                             | 说明                                                               |
+| --------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `GET` / `POST`        | `/api/v1/organizations/{id}/task-groups`                             | Member 列出或创建普通任务分组                                      |
+| `PATCH`/`DELETE`      | `/api/v1/task-groups/{id}`                                           | Member 重命名或删除普通分组                                        |
+| `GET` / `POST`        | `/api/v1/organizations/{id}/delivery-requests`                       | Member 分页列出或创建 Delivery Request                             |
+| `GET`                 | `/api/v1/delivery-requests/{id}`                                     | Member 读取当前快照                                                |
+| `PATCH`               | `/api/v1/delivery-requests/{id}/content`                             | 修改标题与描述，提交 `expected_lock_version`                       |
+| `PUT`                 | `/api/v1/delivery-requests/{id}/task-group`                          | Member 移动 Delivery Request                                       |
+| `GET`                 | `/api/v1/delivery-requests/{id}/workspace`                           | 读取 Current/Published 与在途 Change                               |
+| `POST`/`PUT`/`DELETE` | `/api/v1/delivery-requests/{id}/edit-lease`                          | 获取、心跳续约、释放 Graph Edit Lease                              |
+| `POST` / `GET`        | `/api/v1/delivery-requests/{id}/versions`                            | 保存快照（需 Lease）或分页列出版本（列表项不含 `version_payload`） |
+| `GET`                 | `/api/v1/delivery-requests/{id}/versions/{versionId}`                | 读取指定版本                                                       |
+| `POST`                | `/api/v1/delivery-requests/{id}/versions/{versionId}/restore`        | 以历史版本生成新候选                                               |
+| `GET`                 | `/api/v1/delivery-requests/{id}/version-diff`                        | 两个版本的结构差异                                                 |
+| `POST` / `GET`        | `/api/v1/delivery-requests/{id}/changes`                             | 提交审批或列出 Change                                              |
+| `GET`                 | `/api/v1/delivery-requests/{id}/changes/{changeId}`                  | 读取单个 Change                                                    |
+| `POST`                | `/api/v1/delivery-requests/{id}/changes/{changeId}/commands`         | 用户确认、要求修改或撤回                                           |
+| `GET`                 | `/api/v1/delivery-requests/{id}/task-graph`                          | 读取 Published 的 `graph-document/v3`                              |
+| `GET`                 | `/api/v1/delivery-requests/{id}/task-execution`                      | 读取执行态，默认投影 Current 版本节点，可带 `version_id`           |
+| `GET`                 | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取节点评论（只读）                                    |
+| `GET`                 | `/api/v1/delivery-requests/{id}/context`                             | CLI 离线分析上下文                                                 |
+| `POST`                | `/api/v1/delivery-requests/{id}/version-submissions`                 | CLI 无 Lease 提交新版本                                            |
 
 Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外资源通过所属 Delivery Request 和服务端生成的 `nodeRef` 定位。User 侧不提供评论创建接口。
 

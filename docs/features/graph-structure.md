@@ -77,6 +77,10 @@ GET /api/v1/delivery-requests/{id}/task-execution
 GET /api/v1/admin/delivery-requests/{id}/task-execution
 ```
 
+执行态本身不版本化：文档默认只投影 Current 版本图中的节点，可携带可选的 `version_id`
+Query 投影任意所属版本（典型用途是叠加 Published 图）。被历史版本删除的节点的 identity
+与执行态行仍然保留，restore 相关版本后原样重现。
+
 管理员更新单个节点：
 
 ```text
@@ -99,7 +103,7 @@ POST   /delivery-requests/{id}/edit-lease
 PUT    /delivery-requests/{id}/edit-lease
 DELETE /delivery-requests/{id}/edit-lease
 POST   /delivery-requests/{id}/versions          # 保存快照
-GET    /delivery-requests/{id}/versions
+GET    /delivery-requests/{id}/versions          # 分页历史；每项不含 version_payload，详情走 /versions/{versionId}
 GET    /delivery-requests/{id}/versions/{versionId}
 POST   /delivery-requests/{id}/versions/{versionId}/restore
 GET    /delivery-requests/{id}/version-diff

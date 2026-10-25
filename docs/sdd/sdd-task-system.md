@@ -631,9 +631,9 @@ Delivery Request Module 负责 Version、Edit Lease、Change 和发布协调；T
 Version 组装纯结构 Graph Document；Task Execution Module 负责稳定 Identity、共享执行态及节点级并发
 控制。平台将所有 Store 绑定到同一个 PostgreSQL 事务，审计失败会回滚对应命令。
 
-工作区保存和审批发布锁定 Delivery Request；执行更新通过 `task_node_execution_states.lock_version`
-并发控制，不取得图编辑租约，也不锁定整个请求。正式图读取先取得 Published 指针，再读取不可变
-Version，因此不需要 `FOR UPDATE`。
+工作区保存和审批发布锁定 Delivery Request；工作区、版本、审批等读取接口与 CLI `context` 不取行锁，
+依赖 `expected_current_version_id` 和 `expected_lock_version` 等乐观并发控制。执行更新通过
+`task_node_execution_states.lock_version` 并发控制，不取得图编辑租约，也不锁定整个请求。
 
 User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin/delivery-requests/{id}`，
 完整路由清单见 [Hub SDD §6.5/§6.6](./sdd-hub.md)、[Hub API](./api-hub.md) 与
@@ -644,7 +644,7 @@ User 前缀为 `/api/v1/delivery-requests/{id}`，Admin 前缀为 `/api/v1/admin
 | GET                 | `/workspace`                           | Current、Published、开放 Change 与租约持有者                                      |
 | GET                 | `/context`                             | CLI 专用一致性上下文：组织、需求、Current、Published、开放 Change 与支持的 Schema |
 | POST / PUT / DELETE | `/edit-lease`                          | 获取、续租、释放租约                                                              |
-| POST / GET          | `/versions`                            | 保存完整快照、分页历史                                                            |
+| POST / GET          | `/versions`                            | 保存完整快照、分页历史（列表项不含 payload）                                      |
 | POST                | `/version-submissions`                 | CLI 专用无租约提交，只创建 Version 并推进 Current                                 |
 | GET                 | `/versions/{versionId}`                | 不可变版本详情                                                                    |
 | POST                | `/versions/{versionId}/restore`        | 复制历史快照为新的 Current                                                        |
@@ -683,8 +683,9 @@ Delivery Request 当时最新的标题和描述。
 正式图读取保持 `GET .../task-graph` 路径，返回纯结构 `graph-document/v3`：服务直接读取
 `published_version_id` 对应的不可变 Version，并按稳定 ref 合并评论计数，不读取节点或边 Projection。
 
-User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execution-document/v1`；旧
-`/task-nodes/{nodeRef}/execution` 路径已删除，现在一律返回 404。
+User/Admin 通过各自前缀下的 `GET .../task-execution` 读取 `task-execution-document/v1`；文档默认只
+投影 Current 版本图中的节点，可选 `version_id` Query 投影任意所属版本，执行态行本身不版本化、被删
+节点保留并可随 restore 重现。旧 `/task-nodes/{nodeRef}/execution` 路径已删除，现在一律返回 404。
 
 ## 9. 本地 Agent 协作边界
 
