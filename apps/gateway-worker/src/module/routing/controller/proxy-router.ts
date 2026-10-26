@@ -1,5 +1,6 @@
 import { ActorType } from "@wayline/common/identity";
 import { internalHeaders } from "@wayline/contracts";
+import { logger, type Logger } from "@wayline/platform/observability/logger";
 import { Hono } from "hono";
 import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudflare/bindings";
 import type { GatewayEnvironment } from "../../../platform/http/context";
@@ -14,6 +15,7 @@ export type ResolveUpstream = (env: GatewayBindings, target: RouteTarget) => Ser
 export function createProxyRouter(
   resolver: RouteResolver,
   resolveUpstream: ResolveUpstream,
+  log: Logger = logger,
 ): Hono<GatewayEnvironment> {
   const router = new Hono<GatewayEnvironment>();
   router.all("/", (c) => gatewayError(c, gatewayErrors.rootForbidden));
@@ -46,15 +48,11 @@ export function createProxyRouter(
         new Request(upstreamUrl, requestInit),
       );
     } catch (error) {
-      console.error(
-        JSON.stringify({
-          level: "error",
-          message: "service binding request failed",
-          target: route.target,
-          request_id: c.get("requestId"),
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      log.log("error", "service binding request failed", {
+        target: route.target,
+        request_id: c.get("requestId"),
+        error: error instanceof Error ? error.message : String(error),
+      });
       return gatewayError(
         c,
         timeoutSignal.aborted ? gatewayErrors.upstreamTimeout : gatewayErrors.upstreamUnavailable,

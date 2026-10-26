@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { logger, type Logger } from "../observability/logger";
 import { successBody, type ErrorBody } from "./contract";
 
 export type { ErrorBody, SuccessBody } from "./contract";
@@ -16,7 +17,7 @@ export function success<T>(c: Context, data: T, status: 200 | 201 = 200): Respon
   return c.json(successBody(data), status);
 }
 
-export function errorResponse(c: Context, error: unknown): Response {
+export function errorResponse(c: Context, error: unknown, log: Logger = logger): Response {
   if (isCodedError(error)) {
     const body: ErrorBody = {
       code: error.graphCode ?? error.code,
@@ -26,14 +27,10 @@ export function errorResponse(c: Context, error: unknown): Response {
     };
     return c.json(body, error.status);
   }
-  console.error(
-    JSON.stringify({
-      level: "error",
-      message: "unhandled request error",
-      request_id: c.get("requestId") as string | undefined,
-      error: error instanceof Error ? error.message : String(error),
-    }),
-  );
+  log.log("error", "unhandled request error", {
+    request_id: c.get("requestId"),
+    error: error instanceof Error ? error.message : String(error),
+  });
   const body: ErrorBody = { code: 500000, message: "service error" };
   return c.json(body, 500);
 }

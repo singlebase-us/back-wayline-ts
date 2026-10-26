@@ -1,23 +1,21 @@
+import { logger, type Logger } from "@wayline/platform/observability/logger";
 import type { MiddlewareHandler } from "hono";
 import type { GatewayEnvironment } from "../../../platform/http/context";
 import type { IdentityService } from "../service/identity-service";
 
 export function identityMiddleware(
   service: IdentityService,
+  log: Logger = logger,
 ): MiddlewareHandler<GatewayEnvironment> {
   return async (c, next) => {
     const authorization = c.req.header("Authorization")?.trim();
     const result = await service.identify(authorization);
     c.set("principal", result.principal);
     if (result.error !== undefined) {
-      console.warn(
-        JSON.stringify({
-          level: "warn",
-          message: "request token was not accepted; forwarding anonymously",
-          request_id: c.get("requestId"),
-          error: errorMessage(result.error),
-        }),
-      );
+      log.log("warn", "request token was not accepted; forwarding anonymously", {
+        request_id: c.get("requestId"),
+        error: errorMessage(result.error),
+      });
     }
 
     await next();

@@ -7,7 +7,8 @@
     "./health": "./src/health/module.ts",
     "./http/contract": "./src/http/contract.ts",
     "./http/middleware": "./src/http/middleware.ts",
-    "./http/response": "./src/http/response.ts"
+    "./http/response": "./src/http/response.ts",
+    "./observability/logger": "./src/observability/logger.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
