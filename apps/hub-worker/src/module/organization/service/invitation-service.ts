@@ -102,8 +102,10 @@ export class InvitationService {
       load: (pageQuery) =>
         this.transaction.run(async (repositories) => {
           await requireMembership(repositories.organizations, organizationId, user.id);
+          // 邀请只属于发起人：同组织的其他成员看不到、也无法操作别人发出的邀请。
           const invitations = await repositories.invitations.list(organizationId, {
             ...pageQuery,
+            invitedBy: user.id,
             ...(request.status ? { status: request.status } : {}),
           });
           return await settleExpiries(repositories.invitations, invitations, now);
@@ -153,18 +155,13 @@ export class InvitationService {
     const tokenHash = await hashInvitationToken(token);
 
     const result = await this.transaction.run(async (repositories) => {
-      const { membership, organization } = await requireInvitationAuthor(
-        repositories,
+      const { organization } = await requireInvitationAuthor(repositories, organizationId, user);
+      const previous = await requireOwnInvitation(
+        repositories.invitations,
         organizationId,
-        user,
+        invitationId,
+        user.id,
       );
-      const previous = await repositories.invitations.findById(invitationId);
-      if (!previous || previous.organizationId !== organizationId) {
-        throw organizationErrors.notFound;
-      }
-      if (membership.role !== "owner" && previous.invitedBy !== user.id) {
-        throw organizationErrors.actorForbidden;
-      }
       if (!canResendInvitation(previous, now)) throw organizationErrors.invitationResendTooSoon;
       await assertQuotaAvailable(repositories.invitations, organizationId, user.id, now);
       const email = previous.email;
@@ -211,10 +208,12 @@ export class InvitationService {
     if (!isUuid(organizationId) || !isUuid(invitationId)) throw organizationErrors.invalidInput;
     return await this.transaction.run(async (repositories) => {
       await requireMembership(repositories.organizations, organizationId, user.id);
-      const invitation = await repositories.invitations.findById(invitationId);
-      if (!invitation || invitation.organizationId !== organizationId) {
-        throw organizationErrors.notFound;
-      }
+      const invitation = await requireOwnInvitation(
+        repositories.invitations,
+        organizationId,
+        invitationId,
+        user.id,
+      );
       const revoked = await repositories.invitations.revoke(invitationId, this.now());
       if (!revoked) throw organizationErrors.stateConflict;
       await repositories.audits.append(
@@ -352,6 +351,24 @@ async function requireInvitationAuthor(
   if (organization.status !== "active") throw organizationErrors.stateConflict;
   const membership = await requireMembership(repositories.organizations, organizationId, user.id);
   return { organization, membership };
+}
+
+/** 邀请具有发起人排他性：他人发出的邀请一律按不存在处理，避免泄露其存在。 */
+async function requireOwnInvitation(
+  invitations: InvitationRepository,
+  organizationId: string,
+  invitationId: string,
+  hubUserId: string,
+): Promise<OrganizationInvitation> {
+  const invitation = await invitations.findById(invitationId);
+  if (
+    !invitation ||
+    invitation.organizationId !== organizationId ||
+    invitation.invitedBy !== hubUserId
+  ) {
+    throw organizationErrors.notFound;
+  }
+  return invitation;
 }
 
 async function requireMembership(

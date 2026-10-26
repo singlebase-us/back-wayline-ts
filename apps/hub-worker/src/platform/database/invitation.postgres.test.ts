@@ -301,14 +301,18 @@ describe("hub invitation postgres", () => {
     );
 
     clock = new Date(clock.getTime() + (invitationResendCooldownSeconds + 1) * 1000);
+    // 邀请只属于发起人：Owner 也重发不了 Collaborator 发出的邀请。
+    await expect(invitations.resend(owner, organizationId, first.id, "request-4")).rejects.toBe(
+      organizationErrors.notFound,
+    );
     const { invitation: replacement, inviteToken } = await invitations.resend(
-      owner,
+      collaborator,
       organizationId,
       first.id,
-      "request-4",
+      "request-5",
     );
 
-    expect(replacement).toMatchObject({ status: "pending", invitedBy: owner.id });
+    expect(replacement).toMatchObject({ status: "pending", invitedBy: collaborator.id });
     expect(replacement.id).not.toBe(first.id);
     expect(replacement.tokenHash).toBe(await hashInvitationToken(inviteToken));
     expect(inviteToken).toBe(tokenFor("alex@corp.com"));
@@ -330,12 +334,15 @@ describe("hub invitation postgres", () => {
 
     await expect(
       invitations.revoke(collaborator, organizationId, created.id, "request-2"),
+    ).rejects.toBe(organizationErrors.notFound);
+    await expect(
+      invitations.revoke(owner, organizationId, created.id, "request-3"),
     ).resolves.toEqual({ id: created.id, status: "revoked" });
-    await expect(invitations.revoke(owner, organizationId, created.id, "request-3")).rejects.toBe(
+    await expect(invitations.revoke(owner, organizationId, created.id, "request-4")).rejects.toBe(
       organizationErrors.stateConflict,
     );
     await expect(
-      invitations.revoke(owner, organizationId, crypto.randomUUID(), "request-4"),
+      invitations.revoke(owner, organizationId, crypto.randomUUID(), "request-5"),
     ).rejects.toBe(organizationErrors.notFound);
   });
 

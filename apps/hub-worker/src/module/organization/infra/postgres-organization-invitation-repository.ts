@@ -44,6 +44,7 @@ export class PostgresOrganizationInvitationRepository implements InvitationRepos
   ): Promise<OrganizationInvitation[]> {
     return await this.database.withDatabase(async (database) => {
       const conditions = [eq(organizationInvitations.organizationId, organizationId)];
+      if (query.invitedBy) conditions.push(eq(organizationInvitations.invitedBy, query.invitedBy));
       if (query.status) conditions.push(eq(organizationInvitations.status, query.status));
       const cursorCondition = invitationCursorCondition(query);
       if (cursorCondition) conditions.push(cursorCondition);

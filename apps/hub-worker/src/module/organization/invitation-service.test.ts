@@ -64,8 +64,8 @@ describe("invitation service", () => {
         getEmail,
         lookup: async () => new Map(),
       });
-      // Owner may resend another member's invitation; compare the current actor, not invitedBy.
-      const previous = invitation({ invitedBy: collaboratorId, email: " Alex@Corp.com " });
+      // 邀请只属于发起人：每个成员重发的都是自己发出的那条。
+      const previous = invitation({ invitedBy: actorId, email: " Alex@Corp.com " });
       invitations.findById = async () => previous;
 
       await expect(
@@ -316,7 +316,24 @@ describe("invitation service", () => {
     expect(invitations.markExpired).toHaveBeenCalledWith(stale.id, now);
     expect(invitations.list).toHaveBeenCalledWith(
       organizationId,
-      expect.objectContaining({ limit: 21 }),
+      expect.objectContaining({ limit: 21, invitedBy: collaboratorId }),
+    );
+  });
+
+  it("lists only the invitations created by the current member", async () => {
+    const { invitations, service } = fixture();
+    invitations.list = vi.fn(async () => [invitation({ invitedBy: collaboratorId })]);
+
+    const page = await service.list(
+      { type: ActorType.HubUser, id: collaboratorId },
+      organizationId,
+      { limit: 20 },
+    );
+
+    expect(page.items).toHaveLength(1);
+    expect(invitations.list).toHaveBeenCalledWith(
+      organizationId,
+      expect.objectContaining({ invitedBy: collaboratorId }),
     );
   });
 
@@ -336,21 +353,23 @@ describe("invitation service", () => {
       email: null,
       status: "accepted",
     });
-    invitations.list = async () => [invitation(), accepted];
+    invitations.list = async () => [invitation({ invitedBy: collaboratorId }), accepted];
 
-    const page = await service.list({ type: ActorType.HubUser, id: ownerId }, organizationId, {
-      limit: 20,
+    const page = await service.list(
+      { type: ActorType.HubUser, id: collaboratorId },
+      organizationId,
+      { limit: 20 },
+    );
+
+    expect(page.items[0]).toMatchObject({
+      invitedByUsername: `name-${collaboratorId.slice(0, 4)}`,
     });
-
-    expect(page.items[0]).toMatchObject({ invitedByUsername: `name-${ownerId.slice(0, 4)}` });
     expect(page.items[1]).toMatchObject({
       invitedByUsername: `name-${collaboratorId.slice(0, 4)}`,
       acceptedByUsername: `name-${strangerId.slice(0, 4)}`,
     });
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(lookup.mock.calls[0]?.[0]).toEqual(
-      expect.arrayContaining([ownerId, collaboratorId, strangerId]),
-    );
+    expect(lookup.mock.calls[0]?.[0]).toEqual(expect.arrayContaining([collaboratorId, strangerId]));
   });
 
   it("lists invitations anonymously when the directory is unavailable", async () => {
@@ -371,7 +390,7 @@ describe("invitation service", () => {
     expect(page.items[0]).toMatchObject({ invitedByUsername: null, acceptedByUsername: null });
   });
 
-  it("replaces a stale invitation on resend and keeps it owner-scoped", async () => {
+  it("replaces a stale invitation on resend and keeps it inviter-scoped", async () => {
     const { invitations, audits, service } = fixture();
     const previous = invitation({
       id: "33333333-3333-4333-8333-333333333333",
@@ -381,14 +400,14 @@ describe("invitation service", () => {
     invitations.revoke = vi.fn(async () => ({ ...previous, status: "revoked" as const }));
 
     const created = await service.resend(
-      { type: ActorType.HubUser, id: ownerId },
+      { type: ActorType.HubUser, id: collaboratorId },
       organizationId,
       previous.id,
       "request-1",
     );
 
     expect(invitations.revoke).toHaveBeenCalledWith(previous.id, now);
-    expect(created.invitation).toMatchObject({ status: "pending", invitedBy: ownerId });
+    expect(created.invitation).toMatchObject({ status: "pending", invitedBy: collaboratorId });
     expect(created.invitation.id).not.toBe(previous.id);
     expect(created.invitation.tokenHash).toBe(await hashInvitationToken(created.inviteToken));
     expect(audits.append).toHaveBeenCalledWith(
@@ -397,7 +416,7 @@ describe("invitation service", () => {
 
     await expect(
       service.resend(
-        { type: ActorType.HubUser, id: ownerId },
+        { type: ActorType.HubUser, id: collaboratorId },
         organizationId,
         "44444444-4444-4444-8444-444444444444",
         "request-2",
@@ -421,8 +440,11 @@ describe("invitation service", () => {
     await expect(resend(collaboratorId)).rejects.toBe(organizationErrors.invitationResendTooSoon);
     await expect(resend(strangerId)).rejects.toBe(organizationErrors.notFound);
 
+    // 邀请对同组织的其他成员同样不可见：Owner 与 Collaborator 都只能收到 404。
     invitations.findById = async () => invitation({ invitedBy: ownerId });
-    await expect(resend(collaboratorId)).rejects.toBe(organizationErrors.actorForbidden);
+    await expect(resend(collaboratorId)).rejects.toBe(organizationErrors.notFound);
+    invitations.findById = async () => invitation({ invitedBy: collaboratorId });
+    await expect(resend(ownerId)).rejects.toBe(organizationErrors.notFound);
 
     invitations.findById = async () =>
       invitation({
@@ -439,7 +461,7 @@ describe("invitation service", () => {
   it("revokes once and reports a conflict on a second attempt", async () => {
     const { invitations, audits, service } = fixture();
     let revoked = false;
-    invitations.findById = async () => invitation();
+    invitations.findById = async () => invitation({ invitedBy: collaboratorId });
     invitations.revoke = async () => {
       if (revoked) return null;
       revoked = true;
@@ -466,6 +488,23 @@ describe("invitation service", () => {
       ),
     ).rejects.toBe(organizationErrors.stateConflict);
     expect(audits.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides another member's invitation from revoke", async () => {
+    const { invitations, audits, service } = fixture();
+    invitations.findById = async () => invitation({ invitedBy: ownerId });
+    invitations.revoke = vi.fn(async () => invitation({ status: "revoked" }));
+
+    await expect(
+      service.revoke(
+        { type: ActorType.HubUser, id: collaboratorId },
+        organizationId,
+        "33333333-3333-4333-8333-333333333333",
+        "request-1",
+      ),
+    ).rejects.toBe(organizationErrors.notFound);
+    expect(invitations.revoke).not.toHaveBeenCalled();
+    expect(audits.append).not.toHaveBeenCalled();
   });
 
   it("previews without consuming and settles the expiry it reports", async () => {

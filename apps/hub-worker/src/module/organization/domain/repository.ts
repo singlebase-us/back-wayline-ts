@@ -58,6 +58,8 @@ export interface InvitationListQuery {
   limit: number;
   cursor?: PageCursor;
   status?: InvitationStatus;
+  /** 邀请对创建者以外的人不可见，列表必须下推到 SQL 才能保住游标分页。 */
+  invitedBy?: string;
 }
 
 export interface InvitationRepository {
