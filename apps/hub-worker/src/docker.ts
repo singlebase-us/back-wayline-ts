@@ -16,11 +16,7 @@ const app = createHubApp({
   readiness: new PostgresReadinessProbe(database),
   transaction: new PostgresHubTransaction(database),
   avatarStorage: new OssAvatarStorage(
-    new OssClient(
-      httpTransport,
-      requiredEnvironment("HUB_OSS_API_KEY"),
-      requiredEnvironment("HUB_OSS_SERVICE_URL"),
-    ),
+    new OssClient(httpTransport, requiredEnvironment("HUB_OSS_SERVICE_URL")),
   ),
   userDirectory: userServiceUrl ? new HttpUserDirectory(httpTransport, userServiceUrl) : undefined,
   emailSender: createResendEmailSender(httpTransport, {

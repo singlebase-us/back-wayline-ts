@@ -1,7 +1,6 @@
+import { internalCallerTenant } from "@wayline/contracts";
 import { describe, expect, it } from "vitest";
 import { OssClient, type OssTransport } from "./oss-client";
-
-const internalApiKey = "test-internal-api-key";
 
 class TestTransport implements OssTransport {
   request?: Request;
@@ -29,7 +28,7 @@ describe("OssClient", () => {
         },
       }),
     );
-    const client = new OssClient(transport, internalApiKey, "http://oss:8080");
+    const client = new OssClient(transport, "http://oss:8080");
 
     await expect(
       client.uploadObject({
@@ -43,7 +42,7 @@ describe("OssClient", () => {
       }),
     ).resolves.toMatchObject({ path: "avatar/5d41402abc4b2a76b9719d911017c592.jpg" });
     expect(transport.request?.url).toBe("http://oss:8080/api/v1/objects");
-    expect(transport.request?.headers.get("X-Internal-API-Key")).toBe(internalApiKey);
+    expect(transport.request?.headers.get("X-Tenant-ID")).toBe(internalCallerTenant);
     const form = await transport.request?.formData();
     expect(form?.get("business_code")).toBe("avatar");
     expect(form?.get("object_name")).toBe("5d41402abc4b2a76b9719d911017c592.jpg");
@@ -69,7 +68,7 @@ describe("OssClient", () => {
         },
       }),
     );
-    const client = new OssClient(transport, internalApiKey, "http://oss:8080");
+    const client = new OssClient(transport, "http://oss:8080");
 
     await expect(
       client.createUpload({
@@ -82,7 +81,7 @@ describe("OssClient", () => {
       uploadUrl: "https://storage.example/upload",
     });
     expect(transport.request?.url).toBe("http://oss:8080/api/v1/objects/upload-url");
-    expect(transport.request?.headers.get("X-Internal-API-Key")).toBe(internalApiKey);
+    expect(transport.request?.headers.get("X-Tenant-ID")).toBe(internalCallerTenant);
     await expect(transport.request?.json()).resolves.toEqual({
       business_code: "avatar-user",
       filename: "avatar.png",
@@ -107,7 +106,7 @@ describe("OssClient", () => {
     );
 
     await expect(
-      new OssClient(transport, internalApiKey).metadata("avatar-user/Alice-hash"),
+      new OssClient(transport).metadata("avatar-user/Alice-hash"),
     ).resolves.toMatchObject({ path: "avatar-user/Alice-hash", contentType: "image/png" });
     expect(new URL(transport.request?.url ?? "").searchParams.get("path")).toBe(
       "avatar-user/Alice-hash",
@@ -119,7 +118,6 @@ describe("OssClient", () => {
       new TestTransport(() =>
         Response.json({ code: 440004, message: "object not found" }, { status: 404 }),
       ),
-      internalApiKey,
     );
 
     await expect(client.metadata("missing")).rejects.toMatchObject({
@@ -132,7 +130,6 @@ describe("OssClient", () => {
   it("rejects malformed successful responses", async () => {
     const client = new OssClient(
       new TestTransport(() => Response.json({ code: 0, message: "ok", data: {} })),
-      internalApiKey,
     );
 
     await expect(

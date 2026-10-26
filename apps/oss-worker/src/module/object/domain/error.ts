@@ -14,7 +14,7 @@ export class OssError extends Error {
 
 export const ossErrors = {
   invalidInput: new OssError(440001, 400, "invalid request"),
-  invalidInternalApiKey: new OssError(440002, 401, "invalid internal API key"),
+  internalCallerRequired: new OssError(440002, 401, "internal caller marker required"),
   notFound: new OssError(440004, 404, "object not found"),
   storageUnavailable: (cause: unknown) =>
     new OssError(440005, 503, "object storage unavailable", { cause }),

@@ -8,9 +8,11 @@ Secret Key。业务服务既可以把二进制内容交给 OSS 上传，也可�
 
 OSS 不识别 User、Admin 或 JWT，业务授权由 User、Hub 等拥有业务数据的服务负责。上传内容、
 创建上传地址和删除对象属于写操作，必须由内部服务通过 Service Binding 调用并携带
-`X-Internal-API-Key`。Gateway 会删除外部请求中的该 Header，浏览器不能直接调用写接口。
+`X-Tenant-ID` 内部调用标记。该标记只检查存在性，不设共享密钥，防护完全依赖两条不变量——
+Gateway 在转发前无条件删除客户端提交的 `X-Tenant-ID` 且从不注入它，以及 OSS Worker 不直接
+暴露公网；任一前提失效时，写接口必须升级为共享密钥校验。浏览器不能直接调用写接口。
 
-读取元数据、签发下载 URL 和读取内容不要求 Key，可通过 `Gateway /oss/* → OSS Worker /*`
+读取元数据、签发下载 URL 和读取内容不要求内部标记，可通过 `Gateway /oss/* → OSS Worker /*`
 访问。因此对象 path 本身是读取能力的一部分，只应把无需业务鉴权的图片等资源暴露给客户端；
 私密附件应由业务服务另行授权，不能只依赖 path 难以猜测。
 
@@ -20,8 +22,8 @@ OSS 不识别 User、Admin 或 JWT，业务授权由 User、Hub 等拥有业务�
 <business-code>/<uuid>-<safe-filename>
 ```
 
-Supabase Secret Key 和 OSS Internal API Key 都只能保存于 `.env.dev` / `.env.prod` 和
-Cloudflare Worker Secret，不能发送给浏览器、写入 `wrangler.jsonc` 或提交到 Git。
+Supabase Secret Key 只能保存于 `.env.dev` / `.env.prod` 和 Cloudflare Worker Secret，
+不能发送给浏览器、写入 `wrangler.jsonc` 或提交到 Git。OSS Worker 自身不再有内部密钥。
 
 ## 人工创建 Bucket
 
@@ -41,7 +43,6 @@ OSS Worker 使用服务端 Secret Key 访问 Storage，不需要为 Wayline JWT 
 ```dotenv
 OSS_SUPABASE_URL="https://<project-ref>.supabase.co"
 OSS_SUPABASE_SECRET_KEY="sb_secret_..."
-OSS_INTERNAL_API_KEY="使用 openssl rand -hex 32 生成"
 OSS_BUCKET="wayline"
 OSS_OBJECT_CACHE_MAX_AGE_SECONDS="3600"
 OSS_SIGNED_URL_TTL_SECONDS="3600"
@@ -52,12 +53,9 @@ OSS_MAX_SIGNED_URL_TTL_SECONDS="86400"
 `service_role` Key。新版 Key 只通过 `apikey` Header 发送，旧版 Key 才同时使用
 `Authorization: Bearer`。
 
-`OSS_INTERNAL_API_KEY` 在 Worker 启动时被强制校验：去除首尾空白后长度不足 32 字符直接抛错，
-服务不会带着弱密钥启动。
-
-Wrangler 生成器根据 `.env.example` 自动识别 `OSS_INTERNAL_API_KEY`，并要求每个环境提供非空
-值；其他非空敏感配置也会被自动识别为 Secret。生成结果只声明 Secret 名称，不会把 `.env`
-中的值写入 `wrangler.jsonc`，因此不需要额外维护 `OSS_REQUIRED_SECRETS`。
+Wrangler 生成器自动识别 `.env.<environment>` 中的非空敏感配置（例如 `OSS_SUPABASE_SECRET_KEY`）
+为 Secret。生成结果只声明 Secret 名称，不会把 `.env` 中的值写入 `wrangler.jsonc`，因此不需要
+额外维护 `OSS_REQUIRED_SECRETS`。
 
 ## 部署
 
@@ -66,37 +64,34 @@ Wrangler 生成器根据 `.env.example` 自动识别 `OSS_INTERNAL_API_KEY`，�
 ```bash
 make cf-config
 node --import tsx scripts/deploy-worker-with-env-secrets.ts \
-  oss dev OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
+  oss dev OSS_SUPABASE_SECRET_KEY
 ```
 
 首次部署命令会把 `.env.dev` 中的 Secret 写入权限为 `0600` 的临时文件，使用 Wrangler
 同时创建 Worker 和 Secret，并在命令结束后删除临时文件。
 
-Worker 已存在后，可以分别更新 Secret 和部署代码：
+Worker 已存在后，可以更新 Supabase Secret 并部署代码：
 
 ```bash
-node --import tsx scripts/put-wrangler-secret.ts oss OSS_INTERNAL_API_KEY dev
 node --import tsx scripts/put-wrangler-secret.ts oss OSS_SUPABASE_SECRET_KEY dev
-make cloud-secret WAYLINE_CLOUD_ENV=dev
 make cloud-deploy-oss WAYLINE_CLOUD_ENV=dev
 ```
 
-前两个脚本分别更新 OSS Worker 的内部密钥与 Supabase Secret；`cloud-secret` 会把同一内部密钥
-来源值以 `USER_OSS_API_KEY` 和 `HUB_OSS_API_KEY` 名称分别写入 User、Hub Worker。三个 Worker
-必须持有相同的内部密钥值，但运行时配置名称保持各自服务前缀。
+User 与 Hub 调用 OSS 不再需要任何 Secret：`OssClient` 随写请求发送固定的 `X-Tenant-ID`
+内部调用标记（`internalCallerTenant`）。
 
 随后运行 `make deploy dev` 会按照 User、Hub、AI、OSS、Gateway 的顺序部署全套服务。
 
 ## API
 
-写接口仅供内部服务调用；读接口不要求 User ID、JWT 或内部 Key。
+写接口仅供内部服务调用；读接口不要求 User ID、JWT 或内部标记。
 
 ### 上传二进制内容
 
 ```http
 POST /api/v1/objects
 Content-Type: multipart/form-data
-X-Internal-API-Key: <oss-internal-api-key>
+X-Tenant-ID: wayline-internal
 
 file=<binary>
 business_code=avatar
@@ -122,7 +117,7 @@ Supabase 时会按 `OSS_OBJECT_CACHE_MAX_AGE_SECONDS` 写入对象的 `Cache-Con
 ```http
 POST /api/v1/objects/upload-url
 Content-Type: application/json
-X-Internal-API-Key: <oss-internal-api-key>
+X-Tenant-ID: wayline-internal
 
 {
   "business_code": "avatar",
@@ -153,10 +148,10 @@ await fetch(data.upload_url, {
 
 ### 其他接口
 
-- `POST /oss/api/v1/objects/download-url`：无需 Key，为对象签发限时下载 URL；
-- `GET /oss/api/v1/objects/content/<path>`：无需 Key，重定向到对象内容，`path` 可包含多级目录；
+- `POST /oss/api/v1/objects/download-url`：无需内部标记，为对象签发限时下载 URL；
+- `GET /oss/api/v1/objects/content/<path>`：无需内部标记，重定向到对象内容，`path` 可包含多级目录；
 - `GET /oss/api/v1/objects/metadata?path=...`：读取对象大小、MIME、ETag 和时间；
-- `DELETE /api/v1/objects`：内部写接口，必须携带 `X-Internal-API-Key`。
+- `DELETE /api/v1/objects`：内部写接口，必须携带 `X-Tenant-ID`。
 
 `download-url` 的 `expires_in` 可选（秒），省略时取 `OSS_SIGNED_URL_TTL_SECONDS`；无论是否提供，
 实际有效期都会被裁剪到 `min(expires_in, OSS_MAX_SIGNED_URL_TTL_SECONDS)`，响应中的 `expires_at`
@@ -164,7 +159,7 @@ await fetch(data.upload_url, {
 
 写接口示例使用 Worker 相对路径，因为它们只供 Service Binding 内部调用；读接口示例使用经
 Gateway 的 `/oss` 前缀路径。经 Gateway 访问内部写接口并不被允许：Gateway 会删除外部请求携带的
-`X-Internal-API-Key`。
+`X-Tenant-ID`。
 
 例如修改头像时，客户端先调用 `POST /user/api/v1/user/avatar`，以 multipart 的 `file` 字段
 上传图片。User 校验登录身份、文件大小、声明 MIME 与文件魔数后，通过 Service Binding 把图片
@@ -174,7 +169,7 @@ Gateway 的 `/oss` 前缀路径。经 Gateway 访问内部写接口并不被允�
 Developer Profile 采用相同的两步流程。Admin 先调用
 `POST /hub/api/v1/admin/developer-profiles/avatar` 上传图片，再调用
 `PATCH /hub/api/v1/admin/developer-profiles/{id}/avatar` 设置头像。Hub 通过独立的
-`HUB_OSS_SERVICE` Binding 和 `HUB_OSS_API_KEY` 调用 OSS；User 与 Hub 的头像都使用
+`HUB_OSS_SERVICE` Binding 调用 OSS；User 与 Hub 的头像都使用
 `avatar/<原图内容 MD5>.jpg`。
 
 Supabase Storage 不支持对象版本控制，删除对象不可恢复。业务表中保存的头像、任务附件等引用

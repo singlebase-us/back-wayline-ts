@@ -10,8 +10,7 @@
 - `wrangler.template.jsonc`：受版本管理的静态 Worker 结构，不包含任何环境配置；
 - `apps/*/wrangler.jsonc`：由模板和 `.env.dev`、`.env.prod` 动态生成，始终忽略且不提交；
 - Cloudflare Secret：`USER_JWT_PRIVATE_KEY_PEM`、`USER_CLI_TOKEN_HMAC_SECRET`、
-  `USER_OSS_API_KEY`、`HUB_OSS_API_KEY`、
-  `OSS_SUPABASE_SECRET_KEY` 与 `OSS_INTERNAL_API_KEY`，均不写入 `wrangler.jsonc`；
+  `OSS_SUPABASE_SECRET_KEY`，均不写入 `wrangler.jsonc`；
   启用组织邀请邮件时还要追加 `HUB_RESEND_API_KEY`（源值 `RESEND_API_KEY`，见下文）；
 - `secrets/jwt_private_key.<environment>.pem`：本机 JWT 私钥，不提交。
 
@@ -21,10 +20,11 @@
 微服务，`E` 是配置语义。例如：
 
 - User：`USER_JWT_ISSUER`、`USER_DATABASE`、`USER_JWT_PRIVATE_KEY_PEM`；
-- Hub：`HUB_DATABASE`、`HUB_OSS_SERVICE`、`HUB_OSS_API_KEY`、`HUB_CACHE`；
+- Hub：`HUB_DATABASE`、`HUB_OSS_SERVICE`、`HUB_CACHE`；
 - Gateway：`GATEWAY_UPSTREAM_TIMEOUT_MS`、`GATEWAY_USER_SERVICE`。
-- OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_INTERNAL_API_KEY`、`OSS_BUCKET`、
-  `OSS_OBJECT_CACHE_MAX_AGE_SECONDS`。
+- OSS：`OSS_SUPABASE_URL`、`OSS_SUPABASE_SECRET_KEY`、`OSS_BUCKET`、
+  `OSS_OBJECT_CACHE_MAX_AGE_SECONDS`。OSS 写接口不设共享密钥，只要求 `X-Tenant-ID`
+  内部调用标记，见 [Supabase 对象存储](./OSS.md)。
 
 Access JWT contract 被 User 和 Gateway 分别消费，因此分别配置 `USER_JWT_ISSUER` 与
 `GATEWAY_JWT_ISSUER`。Refresh JWT 只由 User Worker 签发和验证，使用独立的
@@ -54,8 +54,8 @@ cp .env.example .env.prod
 
 复制后，将 `.env.prod` 的 `GATEWAY_WORKERS_DEV` 改为 `false`，并将 JWT issuer、audience、
 key ID、Supabase Project、Hyperdrive ID 和 Cloudflare token 全部替换为 PROD 专用值。
-使用 `openssl rand -hex 32` 为 DEV 和 PROD 分别生成 `OSS_INTERNAL_API_KEY` 与
-`USER_CLI_TOKEN_HMAC_SECRET`，两套环境不能复用。
+使用 `openssl rand -hex 32` 为 DEV 和 PROD 分别生成 `USER_CLI_TOKEN_HMAC_SECRET`，两套环境
+不能复用。
 
 编辑任一环境文件后，可以人工重新生成配置：
 
@@ -167,8 +167,8 @@ make cloud-key WAYLINE_CLOUD_ENV=dev
 ```
 
 私钥只上传到对应 User Worker 的 `USER_JWT_PRIVATE_KEY_PEM` Secret。CLI code/token 的 HMAC
-密钥通过同一套 secret 流程上传为 `USER_CLI_TOKEN_HMAC_SECRET`，不能复用 JWT 私钥或
-`OSS_INTERNAL_API_KEY`。Gateway 通过 User Worker 的 JWKS 接口获得公钥。私钥文件权限为 `0600`，位于
+密钥通过同一套 secret 流程上传为 `USER_CLI_TOKEN_HMAC_SECRET`，不能复用 JWT 私钥。
+Gateway 通过 User Worker 的 JWKS 接口获得公钥。私钥文件权限为 `0600`，位于
 `secrets/jwt_private_key.<environment>.pem`，不得提交。
 
 #### 首次部署 User Worker
@@ -194,9 +194,7 @@ if (environment !== "dev" && environment !== "prod") {
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "wayline-secrets-"));
 const secretsFile = join(temporaryDirectory, "secrets.json");
 const environmentValues = parseEnv(readFileSync(`.env.${environment}`, "utf8"));
-const ossInternalApiKey = environmentValues.OSS_INTERNAL_API_KEY?.trim();
 const cliTokenHmacSecret = environmentValues.USER_CLI_TOKEN_HMAC_SECRET?.trim();
-if (!ossInternalApiKey) throw new Error(`.env.${environment}: OSS_INTERNAL_API_KEY is required`);
 if (!cliTokenHmacSecret) {
   throw new Error(`.env.${environment}: USER_CLI_TOKEN_HMAC_SECRET is required`);
 }
@@ -211,7 +209,6 @@ try {
         "utf8",
       ),
       USER_CLI_TOKEN_HMAC_SECRET: cliTokenHmacSecret,
-      USER_OSS_API_KEY: ossInternalApiKey,
     }),
     { mode: 0o600 },
   );
@@ -247,15 +244,15 @@ NODE
 make cloud-secret WAYLINE_CLOUD_ENV=dev
 ```
 
-Hub Worker 首次部署同样需要随代码上传 OSS 内部密钥：
+Hub 调用 OSS 只依赖 `X-Tenant-ID` 标记，不再有对应的 Secret。启用组织邀请邮件后，Hub
+首次部署需要随代码上传发信密钥：
 
 ```bash
 node --import tsx scripts/deploy-worker-with-env-secrets.ts \
-  hub dev HUB_OSS_API_KEY=OSS_INTERNAL_API_KEY
+  hub dev HUB_RESEND_API_KEY=RESEND_API_KEY
 ```
 
-脚本的 `目标名称=来源名称` 语法允许 Hub 以自身前缀消费 `.env.dev` 中唯一的
-`OSS_INTERNAL_API_KEY` 来源值。
+脚本的 `目标名称=来源名称` 语法允许 Hub 以自身前缀消费 `.env.dev` 中的来源值。
 
 Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code)。
 
@@ -266,7 +263,7 @@ Cloudflare 的 `--secrets-file` 说明见 [Workers Secrets 文档](https://devel
 
 ```bash
 node --import tsx scripts/deploy-worker-with-env-secrets.ts \
-  oss dev OSS_SUPABASE_SECRET_KEY OSS_INTERNAL_API_KEY
+  oss dev OSS_SUPABASE_SECRET_KEY
 ```
 
 ### 6. 启用组织邀请邮件（可选）
@@ -285,7 +282,7 @@ HUB_INVITE_BASE_URL="https://app.example.com"
 但 `RESEND_API_KEY` 不带 `HUB_` 前缀，因此启用时还需把它追加进 `HUB_REQUIRED_SECRETS`：
 
 ```dotenv
-HUB_REQUIRED_SECRETS="HUB_OSS_API_KEY,HUB_RESEND_API_KEY"
+HUB_REQUIRED_SECRETS="HUB_RESEND_API_KEY"
 ```
 
 再随代码上传一次：

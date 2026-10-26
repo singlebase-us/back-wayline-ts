@@ -27,13 +27,13 @@ const objectContentParamsSchema = z.object({
   }),
 });
 
-export function createObjectRouter(service: ObjectService, internalApiKey: string): OpenAPIHono {
+export function createObjectRouter(service: ObjectService): OpenAPIHono {
   const router = new OpenAPIHono({
     defaultHook(result) {
       if (!result.success) throw ossErrors.invalidInput;
     },
   });
-  const requireInternalApiKey = internalApiKeyMiddleware(internalApiKey);
+  const requireInternalCaller = internalCallerMiddleware();
 
   router.openapi(
     createRoute({
@@ -42,8 +42,8 @@ export function createObjectRouter(service: ObjectService, internalApiKey: strin
       summary: "上传对象内容",
       description: "内部业务服务上传二进制内容；可通过 compress_image=true 请求图片压缩。",
       tags: ["对象存储"],
-      security: [{ InternalApiKey: [] }],
-      middleware: [requireInternalApiKey],
+      security: [{ InternalTenantMarker: [] }],
+      middleware: [requireInternalCaller],
       request: {
         body: {
           required: true,
@@ -81,8 +81,8 @@ export function createObjectRouter(service: ObjectService, internalApiKey: strin
       description:
         "内部业务服务申请上传地址；对象路径由 OSS 生成，客户端使用 PUT 直接上传到 Supabase Storage。",
       tags: ["对象存储"],
-      security: [{ InternalApiKey: [] }],
-      middleware: [requireInternalApiKey],
+      security: [{ InternalTenantMarker: [] }],
+      middleware: [requireInternalCaller],
       request: { body: jsonBody(createUploadRequestSchema, "上传对象信息") },
       responses: internalObjectResponses(
         201,
@@ -159,8 +159,8 @@ export function createObjectRouter(service: ObjectService, internalApiKey: strin
       path: "/api/v1/objects",
       summary: "删除对象",
       tags: ["对象存储"],
-      security: [{ InternalApiKey: [] }],
-      middleware: [requireInternalApiKey],
+      security: [{ InternalTenantMarker: [] }],
+      middleware: [requireInternalCaller],
       request: { body: jsonBody(deleteObjectRequestSchema, "待删除对象路径") },
       responses: internalObjectResponses(200, "对象已删除", "DeleteObjectSuccess", z.object({})),
     }),
@@ -231,7 +231,7 @@ function internalObjectResponses<Status extends 200 | 201, T extends z.ZodType>(
   return {
     [status]: { description, content: { "application/json": { schema: success } } },
     400: jsonResponse("请求无效", errorSchema),
-    401: jsonResponse("内部 API Key 无效", errorSchema),
+    401: jsonResponse("缺少内部调用标识", errorSchema),
     404: jsonResponse("对象不存在", errorSchema),
     503: jsonResponse("对象存储不可用", errorSchema),
   };
@@ -241,27 +241,14 @@ function jsonResponse<T extends z.ZodType>(description: string, schema: T) {
   return { description, content: { "application/json": { schema } } };
 }
 
-function internalApiKeyMiddleware(expected: string): MiddlewareHandler {
+/**
+ * 写接口只接受带 `X-Tenant-ID` 的内部调用。防护完全依赖两条不变量——Gateway 在转发前无条件删除
+ * `X-Tenant-ID` 且从不注入它，以及 OSS Worker 不直接暴露公网。任一前提失效时，这里必须升级为
+ * 共享密钥校验。
+ */
+function internalCallerMiddleware(): MiddlewareHandler {
   return async (c, next) => {
-    const supplied = c.req.header(internalHeaders.apiKey);
-    if (!supplied || !(await secureEqual(supplied, expected))) {
-      throw ossErrors.invalidInternalApiKey;
-    }
+    if (!c.req.header(internalHeaders.tenantId)) throw ossErrors.internalCallerRequired;
     await next();
   };
-}
-
-async function secureEqual(left: string, right: string): Promise<boolean> {
-  const encoder = new TextEncoder();
-  const [leftDigest, rightDigest] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(left)),
-    crypto.subtle.digest("SHA-256", encoder.encode(right)),
-  ]);
-  const leftBytes = new Uint8Array(leftDigest);
-  const rightBytes = new Uint8Array(rightDigest);
-  let difference = 0;
-  for (let index = 0; index < leftBytes.length; index += 1) {
-    difference |= leftBytes[index]! ^ rightBytes[index]!;
-  }
-  return difference === 0;
 }

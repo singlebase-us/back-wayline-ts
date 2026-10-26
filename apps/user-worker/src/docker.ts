@@ -51,7 +51,6 @@ const app = createUserApp({
   avatarStorage: new OssAvatarStorage(
     new OssClient(
       { fetch: async (request) => await fetch(request) },
-      requiredEnvironment("USER_OSS_API_KEY"),
       requiredEnvironment("USER_OSS_SERVICE_URL"),
     ),
   ),

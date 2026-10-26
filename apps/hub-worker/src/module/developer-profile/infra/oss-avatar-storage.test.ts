@@ -28,7 +28,7 @@ describe("OssAvatarStorage", () => {
         },
       }),
     );
-    const storage = new OssAvatarStorage(new OssClient(transport, "internal-api-key"));
+    const storage = new OssAvatarStorage(new OssClient(transport));
 
     await expect(
       storage.upload({
@@ -51,7 +51,6 @@ describe("OssAvatarStorage", () => {
         new TestTransport(() =>
           Response.json({ code: 440004, message: "object not found" }, { status: 404 }),
         ),
-        "internal-api-key",
       ),
     );
 

@@ -78,5 +78,5 @@ describe("OssAvatarStorage", () => {
 });
 
 function createStorage(handler: (request: Request) => Response): OssAvatarStorage {
-  return new OssAvatarStorage(new OssClient(new TestTransport(handler), "internal-api-key"));
+  return new OssAvatarStorage(new OssClient(new TestTransport(handler)));
 }

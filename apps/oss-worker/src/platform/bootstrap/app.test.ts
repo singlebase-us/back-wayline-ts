@@ -8,7 +8,7 @@ import type {
 } from "../../module/object/domain/object-storage";
 import { configFromBindings, createOssApp, type OssBindings } from "./app";
 
-const internalApiKey = "test-internal-api-key-at-least-32-chars";
+import { internalCallerTenant } from "@wayline/contracts";
 
 class TestStorage implements ObjectStorage {
   deletedPath?: string;
@@ -47,7 +47,6 @@ function fixture() {
     storage,
     app: createOssApp(storage, {
       bucket: "wayline",
-      internalApiKey,
       signedUrlTtlSeconds: 3600,
       maxSignedUrlTtlSeconds: 86400,
     }),
@@ -59,7 +58,6 @@ describe("oss worker", () => {
     const bindings = {
       OSS_SUPABASE_URL: "https://project.supabase.co",
       OSS_SUPABASE_SECRET_KEY: "sb_secret_test",
-      OSS_INTERNAL_API_KEY: internalApiKey,
       OSS_BUCKET: "wayline",
       OSS_OBJECT_CACHE_MAX_AGE_SECONDS: "7200",
       OSS_SIGNED_URL_TTL_SECONDS: "3600",
@@ -73,7 +71,6 @@ describe("oss worker", () => {
     const bindings = {
       OSS_SUPABASE_URL: "https://project.supabase.co",
       OSS_SUPABASE_SECRET_KEY: "sb_secret_test",
-      OSS_INTERNAL_API_KEY: internalApiKey,
       OSS_BUCKET: "wayline",
       OSS_SIGNED_URL_TTL_SECONDS: "3600",
       OSS_MAX_SIGNED_URL_TTL_SECONDS: "86400",
@@ -88,7 +85,7 @@ describe("oss worker", () => {
     expect(await response.json()).toEqual({ code: 0, message: "ok", data: { status: "ok" } });
   });
 
-  it("rejects missing or incorrect internal API keys for uploads", async () => {
+  it("rejects internal write requests without the tenant marker", async () => {
     const request = (headers: Record<string, string> = {}) =>
       fixture().app.request("http://oss/api/v1/objects/upload-url", {
         method: "POST",
@@ -96,17 +93,20 @@ describe("oss worker", () => {
         body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
       });
     const missing = await request();
-    const incorrect = await request({ "X-Internal-API-Key": "incorrect" });
+    const staleApiKey = await request({ "X-Internal-API-Key": "incorrect" });
 
     expect(missing.status).toBe(401);
-    expect(incorrect.status).toBe(401);
-    expect(await missing.json()).toEqual({ code: 440002, message: "invalid internal API key" });
+    expect(staleApiKey.status).toBe(401);
+    expect(await missing.json()).toEqual({
+      code: 440002,
+      message: "internal caller marker required",
+    });
   });
 
-  it("creates a signed upload for an internal service", async () => {
+  it("creates a signed upload for a service bound caller", async () => {
     const response = await fixture().app.request("http://oss/api/v1/objects/upload-url", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
+      headers: { "Content-Type": "application/json", "X-Tenant-ID": internalCallerTenant },
       body: JSON.stringify({ business_code: "avatar", filename: "avatar.png" }),
     });
     expect(response.status).toBe(201);
@@ -121,7 +121,7 @@ describe("oss worker", () => {
     });
   });
 
-  it("accepts a multipart binary upload from an internal service", async () => {
+  it("accepts a multipart binary upload from a service bound caller", async () => {
     const { app, storage } = fixture();
     const form = new FormData();
     form.set("business_code", "avatar-user");
@@ -129,7 +129,7 @@ describe("oss worker", () => {
 
     const response = await app.request("http://oss/api/v1/objects", {
       method: "POST",
-      headers: { "X-Internal-API-Key": internalApiKey },
+      headers: { "X-Tenant-ID": internalCallerTenant },
       body: form,
     });
 
@@ -159,7 +159,7 @@ describe("oss worker", () => {
 
     const response = await app.request("http://oss/api/v1/objects", {
       method: "POST",
-      headers: { "X-Internal-API-Key": internalApiKey },
+      headers: { "X-Tenant-ID": internalCallerTenant },
       body: form,
     });
 
@@ -174,7 +174,7 @@ describe("oss worker", () => {
     const objectName = "Alice-d41d8cd98f00b204e9800998ecf8427e";
     const response = await fixture().app.request("http://oss/api/v1/objects/upload-url", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
+      headers: { "Content-Type": "application/json", "X-Tenant-ID": internalCallerTenant },
       body: JSON.stringify({
         business_code: "avatar-user",
         filename: "avatar.png",
@@ -188,7 +188,7 @@ describe("oss worker", () => {
     });
   });
 
-  it("creates signed downloads without identity or API key headers", async () => {
+  it("creates signed downloads without any internal headers", async () => {
     const response = await fixture().app.request("http://oss/api/v1/objects/download-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -197,7 +197,7 @@ describe("oss worker", () => {
     expect(response.status).toBe(200);
   });
 
-  it("reads metadata without identity or API key headers", async () => {
+  it("reads metadata without any internal headers", async () => {
     const response = await fixture().app.request(
       "http://oss/api/v1/objects/metadata?path=avatar%2Fobject-id-avatar.png",
     );
@@ -216,7 +216,7 @@ describe("oss worker", () => {
     expect(response.headers.get("Location")).toBe("https://storage.example/download?token=signed");
   });
 
-  it("requires the internal API key for deletes", async () => {
+  it("requires the tenant marker for deletes", async () => {
     const path = "avatar/object-id-avatar.png";
     const { app, storage } = fixture();
     const rejected = await app.request("http://oss/api/v1/objects", {
@@ -226,7 +226,7 @@ describe("oss worker", () => {
     });
     const accepted = await app.request("http://oss/api/v1/objects", {
       method: "DELETE",
-      headers: { "Content-Type": "application/json", "X-Internal-API-Key": internalApiKey },
+      headers: { "Content-Type": "application/json", "X-Tenant-ID": internalCallerTenant },
       body: JSON.stringify({ path }),
     });
 

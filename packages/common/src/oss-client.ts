@@ -1,4 +1,4 @@
-import { internalHeaders } from "@wayline/contracts";
+import { internalCallerTenant, internalHeaders } from "@wayline/contracts";
 
 export interface OssTransport {
   fetch(request: Request): Promise<Response>;
@@ -59,10 +59,8 @@ export class OssClient {
 
   constructor(
     private readonly transport: OssTransport,
-    private readonly internalApiKey: string,
     baseUrl = "https://oss.internal/",
   ) {
-    if (!internalApiKey.trim()) throw new Error("OSS internal API key is required");
     this.baseUrl = new URL(ensureTrailingSlash(baseUrl));
   }
 
@@ -81,7 +79,7 @@ export class OssClient {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        [internalHeaders.apiKey]: this.internalApiKey,
+        [internalHeaders.tenantId]: internalCallerTenant,
       },
       body: JSON.stringify(body),
     });
@@ -107,7 +105,7 @@ export class OssClient {
     const data = requiredRecord(
       await this.request("api/v1/objects", {
         method: "POST",
-        headers: { [internalHeaders.apiKey]: this.internalApiKey },
+        headers: { [internalHeaders.tenantId]: internalCallerTenant },
         body: form,
       }),
       "uploaded object",

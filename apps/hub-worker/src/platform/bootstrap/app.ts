@@ -48,7 +48,6 @@ export type { HubServices };
 export interface HubBindings {
   HUB_DATABASE: Hyperdrive;
   HUB_OSS_SERVICE: OssTransport;
-  HUB_OSS_API_KEY: string;
   HUB_AGENT_API_KEY?: string;
   HUB_CACHE?: KVNamespace;
   HUB_ORG_ACCESS_CACHE_TTL_SECONDS?: string;
@@ -126,7 +125,6 @@ export async function fetchHubWorker(
 ): Promise<Response> {
   const key = [
     env.HUB_DATABASE.connectionString,
-    env.HUB_OSS_API_KEY,
     env.HUB_AGENT_API_KEY,
     env.HUB_ORG_ACCESS_CACHE_TTL_SECONDS,
     env.HUB_GRAPH_VERSION_CACHE_TTL_SECONDS,
@@ -167,9 +165,7 @@ export async function fetchHubWorker(
           organizationAccess: organizationAccessCache,
           workflowVersions: workflowVersionCache,
         }),
-        avatarStorage: new OssAvatarStorage(
-          new OssClient(env.HUB_OSS_SERVICE, env.HUB_OSS_API_KEY),
-        ),
+        avatarStorage: new OssAvatarStorage(new OssClient(env.HUB_OSS_SERVICE)),
         organizationAccessCache,
         userDirectory,
         emailSender,

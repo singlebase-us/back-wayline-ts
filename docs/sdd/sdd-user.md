@@ -429,11 +429,9 @@ apps/user-worker/
 | `USER_GITHUB_CLIENT_SECRET`                              | secret           | GitHub OAuth App Client Secret                   |
 | `USER_GITHUB_REDIRECT_URI`                               | URL              | GitHub OAuth callback URI                        |
 | `USER_OSS_SERVICE` / `USER_OSS_SERVICE_URL`              | Binding / URL    | Cloudflare OSS Binding 或 Docker 地址            |
-| `USER_OSS_API_KEY`                                       | secret           | User Worker 调用 OSS 写接口的内部密钥            |
 
-`USER_OSS_API_KEY` 与 OSS Worker 的 `OSS_INTERNAL_API_KEY` 使用同一密钥值，但以各自服务前缀
-分别写入两个 Worker Secret；`make cloud-secret` 会从环境文件的 `OSS_INTERNAL_API_KEY` 安全
-复制到 User Worker，不把密钥写入生成的 Wrangler 配置。
+User 调用 OSS 写接口不持有密钥，`OssClient` 随请求发送 `X-Tenant-ID` 内部调用标记；OSS 只检查
+该标记是否存在，防护依赖 Gateway 无条件剥离外部提交的 `X-Tenant-ID`。
 
 管理员初始化命令额外使用 `USER_ALLOW_DATABASE_WRITE`、`USER_BOOTSTRAP_ADMIN_USERNAME`、
 `USER_BOOTSTRAP_ADMIN_EMAIL` 和 `USER_BOOTSTRAP_ADMIN_PASSWORD`，避免误连接真实数据库后

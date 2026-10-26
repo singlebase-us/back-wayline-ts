@@ -58,7 +58,6 @@ export interface UserBindings {
   USER_GITHUB_CLIENT_SECRET?: string;
   USER_GITHUB_REDIRECT_URI?: string;
   USER_OSS_SERVICE: OssTransport;
-  USER_OSS_API_KEY: string;
   USER_RESEND_API_KEY?: string;
   USER_RESEND_FROM_EMAIL?: string;
   USER_RESET_BASE_URL?: string;
@@ -180,9 +179,7 @@ export async function fetchUserWorker(
           "USER_JWT_HUB_REFRESH_TTL_SECONDS",
         ),
         readiness: new PostgresReadinessProbe(database),
-        avatarStorage: new OssAvatarStorage(
-          new OssClient(env.USER_OSS_SERVICE, env.USER_OSS_API_KEY),
-        ),
+        avatarStorage: new OssAvatarStorage(new OssClient(env.USER_OSS_SERVICE)),
         oauthProviders: createOAuthProviders({
           googleClientId: env.USER_GOOGLE_CLIENT_ID,
           githubClientId: env.USER_GITHUB_CLIENT_ID,
@@ -253,7 +250,6 @@ function environmentKey(env: UserBindings): string {
     env.USER_GITHUB_CLIENT_ID,
     env.USER_GITHUB_CLIENT_SECRET,
     env.USER_GITHUB_REDIRECT_URI,
-    env.USER_OSS_API_KEY,
     env.USER_RESEND_API_KEY,
     env.USER_RESEND_FROM_EMAIL,
     env.USER_RESET_BASE_URL,
