@@ -629,6 +629,68 @@ describe("workflow HTTP contracts", () => {
       is_autosaved: false,
     });
   });
+  it("embeds the delivery request snapshot into the workspace payload", async () => {
+    const at = new Date("2026-10-25T00:00:00Z");
+    const { app, services } = fixture();
+    vi.mocked(services.workflow.workspace).mockResolvedValue({
+      request: {
+        id,
+        organizationId,
+        taskGroupId: versionId,
+        title: "Workspace title",
+        description: "Workspace description",
+        status: "planning" as const,
+        currentVersionId: versionId,
+        publishedVersionId: versionId,
+        lockVersion: 3,
+        userId: id,
+        isDeleted: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+      current: {
+        id: versionId,
+        deliveryRequestId: id,
+        versionPayload: payload,
+        contentHash: "ab".repeat(32),
+        name: null,
+        description: null,
+        isAutosaved: false,
+        sourceAgentAnalysisId: null,
+        createdByType: "user" as const,
+        createdById: id,
+        createdAt: at,
+      },
+      published: {
+        id: versionId,
+        deliveryRequestId: id,
+        versionPayload: payload,
+        contentHash: "ab".repeat(32),
+        name: null,
+        description: null,
+        isAutosaved: false,
+        sourceAgentAnalysisId: null,
+        createdByType: "user" as const,
+        createdById: id,
+        createdAt: at,
+      },
+      change: null,
+      lease: null,
+    });
+
+    const response = await app.request(`/api/v1/delivery-requests/${id}/workspace`, {
+      headers: { "X-User-ID": id },
+    });
+    expect(response.status).toBe(200);
+    const workspace = await response.json<{ data: { request: Record<string, unknown> } }>();
+    expect(workspace.data.request).toMatchObject({
+      id,
+      organization_id: organizationId,
+      title: "Workspace title",
+      status: "planning",
+      lock_version: 3,
+    });
+  });
   it("serves workflow reads without the Delivery Request row lock but keeps it for commands", async () => {
     const at = new Date("2026-10-25T00:00:00Z");
     const request = {

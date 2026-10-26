@@ -20,6 +20,8 @@ import {
   versionSchema,
   versionSummarySchema,
 } from "../app/workflow-presentation";
+import { deliveryRequestSchema } from "../app/dto";
+import { presentDeliveryRequest } from "./delivery-request-http";
 import {
   changeCommandSchema,
   userChangeCommandSchema,
@@ -72,6 +74,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
           successSchema(
             label + "Workspace",
             z.object({
+              request: deliveryRequestSchema,
               current: versionSchema,
               published: versionSchema,
               change: changeSchema.nullable(),
@@ -91,6 +94,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       );
       return c.json(
         successBody({
+          request: presentDeliveryRequest(result.request),
           current: presentVersion(result.current),
           published: presentVersion(result.published),
           change: result.change ? presentChange(result.change) : null,

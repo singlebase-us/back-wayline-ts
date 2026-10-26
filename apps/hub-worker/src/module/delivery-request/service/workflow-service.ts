@@ -119,6 +119,7 @@ export class WorkflowService {
           : await this.version(repos, id, request.publishedVersionId);
       const lease = await repos.workflow.findLease(id);
       return {
+        request,
         current,
         published,
         change: await repos.workflow.findOpenChange(id),

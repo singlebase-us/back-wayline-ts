@@ -532,7 +532,7 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `GET`                 | `/api/v1/delivery-requests/{id}`                                     | Member 读取当前快照                                                |
 | `PATCH`               | `/api/v1/delivery-requests/{id}/content`                             | 修改标题与描述，提交 `expected_lock_version`                       |
 | `PUT`                 | `/api/v1/delivery-requests/{id}/task-group`                          | Member 移动 Delivery Request                                       |
-| `GET`                 | `/api/v1/delivery-requests/{id}/workspace`                           | 读取 Current/Published 与在途 Change                               |
+| `GET`                 | `/api/v1/delivery-requests/{id}/workspace`                           | 读取请求快照、Current/Published 与在途 Change                      |
 | `POST`/`PUT`/`DELETE` | `/api/v1/delivery-requests/{id}/edit-lease`                          | 获取、心跳续约、释放 Graph Edit Lease                              |
 | `POST` / `GET`        | `/api/v1/delivery-requests/{id}/versions`                            | 保存快照（需 Lease）或分页列出版本（列表项不含 `version_payload`） |
 | `GET`                 | `/api/v1/delivery-requests/{id}/versions/{versionId}`                | 读取指定版本                                                       |

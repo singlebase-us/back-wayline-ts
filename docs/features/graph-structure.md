@@ -98,7 +98,7 @@ PATCH /api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}
 User 与 Admin 使用同一组工作流路由，只差 `/api/v1/admin` 前缀：
 
 ```text
-GET    /delivery-requests/{id}/workspace
+GET    /delivery-requests/{id}/workspace        # 响应内嵌完整 request 快照，详情页无需再单独读取
 POST   /delivery-requests/{id}/edit-lease
 PUT    /delivery-requests/{id}/edit-lease
 DELETE /delivery-requests/{id}/edit-lease
