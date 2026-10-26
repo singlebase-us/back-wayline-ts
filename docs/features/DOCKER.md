@@ -9,11 +9,10 @@ localhost:8080
    Gateway
    ├── /user/* ──> User ──> PostgreSQL
    ├── /hub/*  ──> Hub  ──> PostgreSQL
-   ├── /ai/*   ──> AI
    └── /oss/*  ──> OSS  ──> Supabase Storage
 ```
 
-Gateway 是唯一公开的应用容器；User、Hub、AI、OSS 只连接 Compose 私有网络。PostgreSQL
+Gateway 是唯一公开的应用容器；User、Hub、OSS 只连接 Compose 私有网络。PostgreSQL
 只绑定宿主机回环地址，便于本地调试。
 
 ## 前置条件
@@ -34,9 +33,9 @@ make up
 1. 从 `.env.example` 创建被 Git 忽略的 `.env.compose`；
 2. 生成被 Git 忽略的本地 RS256 私钥 `secrets/jwt_private_key.pem`；
 3. 校验 Compose 模型；
-4. 构建包含五个 Node.js bundle 的共享镜像；
-5. 启动 PostgreSQL、User、Hub、AI、OSS、Gateway，并等待健康检查通过；
-6. 使用 `golang-migrate` 依次执行 User、Hub、AI 数据库 migration。
+4. 构建包含四个 Node.js bundle 的共享镜像；
+5. 启动 PostgreSQL、User、Hub、OSS、Gateway，并等待健康检查通过；
+6. 使用 `golang-migrate` 依次执行 User、Hub 数据库 migration。
 
 健康检查探针是各容器的 `GET /readyz`，`interval 5s`、`timeout 3s`、`retries 20`、
 `start_period 5s`。启动顺序由 `depends_on: service_healthy` 约束：User 依赖 PostgreSQL 与 OSS，
@@ -54,7 +53,7 @@ OSS Worker 的健康检查不会访问外部存储。需要在 Compose 中实际
 ## 数据库 migration
 
 `make up` 等待 PostgreSQL 与各服务就绪后，会自动依次执行 `make db-migrate user docker`、
-`make db-migrate hub docker` 和 `make db-migrate ai docker`（AI 为遗留服务，仍在部署链路中）。
+`make db-migrate hub docker`。
 也可以随时手工执行其中一个命令；每次只应用指定 `migrations/<folder>/` 内尚未应用的
 `*.up.sql`，按文件名顺序逐个执行，不在文档里枚举具体文件。
 
@@ -89,7 +88,6 @@ Resend 沙箱地址 `onboarding@resend.dev` 只接受注册到你本人账号的
 curl http://localhost:8080/healthz
 curl http://localhost:8080/user/healthz
 curl http://localhost:8080/hub/healthz
-curl http://localhost:8080/ai/healthz
 curl http://localhost:8080/oss/healthz
 curl http://localhost:8080/user/.well-known/jwks.json
 ```

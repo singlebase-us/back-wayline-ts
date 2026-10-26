@@ -5,7 +5,6 @@ await build({
     gateway: "apps/gateway-worker/src/docker.ts",
     user: "apps/user-worker/src/docker.ts",
     hub: "apps/hub-worker/src/docker.ts",
-    ai: "apps/ai-worker/src/docker.ts",
     oss: "apps/oss-worker/src/docker.ts",
   },
   outdir: "docker-dist",

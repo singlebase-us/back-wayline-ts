@@ -11,8 +11,6 @@ Wayline 后端 TypeScript/Hono 微服务 monorepo。
   设备授权与会话；
 - `hub-worker`：Hub 组织、成员与邀请、Developer Profile、审计，以及交付需求与 Task Graph
   版本/执行/评论工作流；
-- `ai-worker`：已废弃的 AI 服务边界；源码暂时保留，产品流程不再依赖，也不承载新功能，但仍
-  随 `make deploy` 部署、随 `make db-migrate ai` 迁移，直到正式下线；
 - `oss-worker`：Supabase Storage 防腐层、对象路径授权和签名 URL。
 
 ## 本地质量检查
@@ -26,18 +24,16 @@ pnpm check
 服务 port 上使用按用例配置的 mock，不维护通用 In-Memory Repository，也不连接真实
 PostgreSQL、Cloudflare 或 Supabase。
 
-真实 PostgreSQL 契约测试（`*.postgres.test.ts`）覆盖 AI Worker 的仓库契约与 Hub Worker 的邀请、
-工作流契约，必须使用独立测试库执行：
+真实 PostgreSQL 契约测试（`*.postgres.test.ts`）覆盖 Hub Worker 的邀请与工作流契约，
+必须使用独立测试库执行：
 
 ```bash
-AI_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_ai_test \
 HUB_TEST_DATABASE_URL=postgresql://user:password@localhost:5432/wayline_hub_test \
   pnpm test:postgres-contract
 ```
 
-两个变量分别被各自服务的用例读取，数据库名必须以 `_test` 结尾。该命令会删除并重建测试库中的
-对应 schema，缺少连接配置时会直接失败，不会静默跳过；只配置其中一个时，另一个服务的用例仍会
-失败而不是跳过。
+该变量被契约用例读取，数据库名必须以 `_test` 结尾。命令会删除并重建测试库中的
+对应 schema，缺少连接配置时会直接失败，不会静默跳过。
 
 产品范围和验收标准见 [工作台 PRD](./docs/prd/prd.md)，User Worker 的当前设计与实施状态见
 [User Worker 软件设计说明](./docs/sdd/sdd-user.md)。Hub Worker 的领域与装配见
@@ -56,13 +52,10 @@ Google/GitHub 应用创建、环境变量和前端交换流程见
 ```bash
 make db-migrate user docker
 make db-migrate hub docker
-make db-migrate ai docker
 make db-migrate user dev
 make db-migrate hub dev
-make db-migrate ai dev
 make db-migrate user prod
 make db-migrate hub prod
-make db-migrate ai prod
 make admin-create dev
 make deploy dev
 make deploy prod
@@ -83,7 +76,7 @@ make api
 
 ## Docker Compose
 
-安装 Docker Compose v2、OpenSSL 与 Go 后，可一次启动 PostgreSQL 和全部五个后端服务：
+安装 Docker Compose v2、OpenSSL 与 Go 后，可一次启动 PostgreSQL 和全部四个后端服务：
 
 ```bash
 make up
@@ -94,7 +87,7 @@ Gateway 默认监听 `http://localhost:8080`。完整拓扑、初始化和管理
 
 ## 安全边界
 
-- `gateway-worker` 是唯一预期公开的 Worker；User、Hub、AI、OSS 配置均关闭
+- `gateway-worker` 是唯一预期公开的 Worker；User、Hub、OSS 配置均关闭
   `workers.dev` 与预览 URL，只允许通过 Service Binding 访问。
 - DEV/PROD Hyperdrive ID 与 `HUB_KV_NAMESPACE_ID` 初始为全零占位符，创建资源后写入对应
   `.env`；`wrangler.jsonc`

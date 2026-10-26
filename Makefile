@@ -1,4 +1,4 @@
-.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-ai api-oss docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install admin-create dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-ai cloud-deploy-oss cloud-deploy-gateway cloud-deploy
+.PHONY: help install format format-check lint typecheck test build qa api api-check api-gateway api-user api-hub api-oss docker-build env key compose-config up down restart ps logs smoke clean cf-config deploy db-migrate migrate-install admin-create dev prod docker cloud-key cloud-secret cloud-deploy-user cloud-deploy-hub cloud-deploy-oss cloud-deploy-gateway cloud-deploy
 
 PNPM ?= pnpm
 DOCKER ?= docker
@@ -17,12 +17,11 @@ TOOLS_DIR ?= $(CURDIR)/.tools
 MIGRATE ?= $(TOOLS_DIR)/migrate
 WRANGLER_TEMPLATE := wrangler.template.jsonc
 WRANGLER_ENV_FILES := $(wildcard .env.*)
-AI_WRANGLER_CONFIG := apps/ai-worker/wrangler.jsonc
 OSS_WRANGLER_CONFIG := apps/oss-worker/wrangler.jsonc
 GATEWAY_WRANGLER_CONFIG := apps/gateway-worker/wrangler.jsonc
 HUB_WRANGLER_CONFIG := apps/hub-worker/wrangler.jsonc
 USER_WRANGLER_CONFIG := apps/user-worker/wrangler.jsonc
-WRANGLER_CONFIGS := $(AI_WRANGLER_CONFIG) $(GATEWAY_WRANGLER_CONFIG) $(HUB_WRANGLER_CONFIG) $(OSS_WRANGLER_CONFIG) $(USER_WRANGLER_CONFIG)
+WRANGLER_CONFIGS := $(GATEWAY_WRANGLER_CONFIG) $(HUB_WRANGLER_CONFIG) $(OSS_WRANGLER_CONFIG) $(USER_WRANGLER_CONFIG)
 
 ifeq ($(firstword $(MAKECMDGOALS)),db-migrate)
 MIGRATION_FOLDER_GOALS := $(patsubst migrations/%/,%,$(wildcard migrations/*/))
@@ -45,7 +44,7 @@ help:
 		'make api-check       Fail when generated OpenAPI files are stale' \
 		'make api-user        Generate OpenAPI files for one service' \
 		'make docker-build    Build the shared Docker image' \
-		'make up              Build and start PostgreSQL plus all five services' \
+		'make up              Build and start PostgreSQL plus all four services' \
 		'make down            Stop the Compose stack' \
 		'make restart         Restart the Compose stack' \
 		'make ps              Show Compose service status' \
@@ -102,9 +101,6 @@ api-user:
 api-hub:
 	$(PNPM) api:generate -- --service hub
 
-api-ai:
-	$(PNPM) api:generate -- --service ai
-
 api-oss:
 	$(PNPM) api:generate -- --service oss
 
@@ -129,7 +125,6 @@ up: env key compose-config
 	$(COMPOSE) up -d --build --wait
 	$(MAKE) db-migrate user docker
 	$(MAKE) db-migrate hub docker
-	$(MAKE) db-migrate ai docker
 
 down: env
 	$(COMPOSE) down
@@ -199,9 +194,6 @@ cloud-deploy-user: $(USER_WRANGLER_CONFIG)
 cloud-deploy-hub: $(HUB_WRANGLER_CONFIG)
 	$(DEPLOY_WORKER) hub $(WAYLINE_CLOUD_ENV)
 
-cloud-deploy-ai: $(AI_WRANGLER_CONFIG)
-	$(DEPLOY_WORKER) ai $(WAYLINE_CLOUD_ENV)
-
 cloud-deploy-oss: $(OSS_WRANGLER_CONFIG)
 	$(DEPLOY_WORKER) oss $(WAYLINE_CLOUD_ENV)
 
@@ -211,6 +203,5 @@ cloud-deploy-gateway: $(GATEWAY_WRANGLER_CONFIG)
 cloud-deploy:
 	$(MAKE) cloud-deploy-user WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-hub WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
-	$(MAKE) cloud-deploy-ai WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-oss WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)
 	$(MAKE) cloud-deploy-gateway WAYLINE_CLOUD_ENV=$(WAYLINE_CLOUD_ENV)

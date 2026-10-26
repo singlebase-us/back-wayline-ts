@@ -1,4 +1,4 @@
-export type RouteTarget = "user" | "hub" | "ai" | "oss";
+export type RouteTarget = "user" | "hub" | "oss";
 
 export interface RouteDefinition {
   prefix: string;

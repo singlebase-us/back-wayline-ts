@@ -97,25 +97,6 @@ services:
           "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
         ]
 
-  ai:
-    <<: *wayline-service
-    command: ["/app/ai.mjs"]
-    env_file: *env-files
-    environment:
-      AI_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      <<: *healthcheck
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:8080/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-
   oss:
     <<: *wayline-service
     command: ["/app/oss.mjs"]
@@ -148,15 +129,12 @@ services:
     environment:
       GATEWAY_USER_SERVICE_URL: http://user:8080
       GATEWAY_HUB_SERVICE_URL: http://hub:8080
-      GATEWAY_AI_SERVICE_URL: http://ai:8080
       GATEWAY_OSS_SERVICE_URL: http://oss:8080
       GATEWAY_VERSION: ${APP_VERSION}
     depends_on:
       user:
         condition: service_healthy
       hub:
-        condition: service_healthy
-      ai:
         condition: service_healthy
       oss:
         condition: service_healthy

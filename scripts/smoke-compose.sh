@@ -72,7 +72,7 @@ request 'gateway live' 200 GET '/healthz'
 request 'gateway ready' 200 GET '/readyz'
 request 'gateway api health' 200 GET '/api/v1/health'
 
-for service in user hub ai; do
+for service in user hub oss; do
   request "${service} live" 200 GET "/${service}/healthz"
   request "${service} ready" 200 GET "/${service}/readyz"
   request "${service} api health" 200 GET "/${service}/api/v1/health"

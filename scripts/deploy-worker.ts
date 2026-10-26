@@ -7,7 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const services = ["user", "hub", "ai", "oss", "gateway"] as const;
+const services = ["user", "hub", "oss", "gateway"] as const;
 const environments = ["dev", "prod"] as const;
 
 type Environment = (typeof environments)[number];

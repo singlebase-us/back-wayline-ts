@@ -10,7 +10,6 @@ function testEnv(userService: MockFetcher): GatewayBindings {
   return {
     GATEWAY_USER_SERVICE: userService,
     GATEWAY_HUB_SERVICE: new MockFetcher(() => new Response("hub")),
-    GATEWAY_AI_SERVICE: new MockFetcher(() => new Response("ai")),
     GATEWAY_OSS_SERVICE: new MockFetcher(() => new Response("oss")),
     GATEWAY_VERSION: "test",
   };

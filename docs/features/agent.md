@@ -11,7 +11,7 @@
 >
 > **协议前置：**[`graph-document/v3`](../contracts/task-graph/graph-document.v3.schema.json) 与 [`task-graph-version/v1`](../contracts/task-graph/task-graph-version.v1.schema.json) 是 Agent、Skill、CLI 与 Hub 之间所有 Task Graph 通信的权威基础。任何 Agent 接入都必须按 [Task Graph 协议契约](../contracts/task-graph/README.md) 读取和生成任务图，不得自定义平行格式。
 
-> **运行边界：**第一版只使用本地 Skill + CLI。`apps/ai-worker` 已废弃但暂时保留，当前不保存
+> **运行边界：**第一版只使用本地 Skill + CLI。`apps/ai-worker` 已删除，服务端不保存
 > Agent Analysis、Conversation 或 Model Run，也不执行服务端模型推理。
 
 用户、Agent 和管理员通过一个共享工作区维护 Delivery Request 及其 Task Graph。Hub User 和管理员的
@@ -105,7 +105,7 @@ changes_requested
 Agent 宿主保存自己的 Conversation 并在本地分析代码库。Wayline 不复制对话、思考过程或模型运行，
 Agent 通过 CLI 走 Gateway 的 CLI 白名单复用 Hub User API，获得 Organization 和执行态只读，以及当前
 Hub User 有权执行的任务分组、需求、Version 和 User 一侧审批能力。节点评论属于执行态，Agent 不能写入。
-旧的 `/internal/v1/...` Hub Agent API 与 `HUB_AGENT_API_KEY` 属于已废弃 AI Worker 接入方案，只为兼容
+旧的 `/internal/v1/...` Hub Agent API 与 `HUB_AGENT_API_KEY` 属于已删除 AI Worker 的接入方案，只为兼容
 暂时保留，当前产品不得使用。
 
 代码库默认不上传 Wayline 服务端；CLI 只传输用户明确提交的最终 Task Graph、必要的业务字段和可选
