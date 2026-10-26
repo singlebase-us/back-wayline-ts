@@ -9,18 +9,26 @@ import {
   successSchema,
 } from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
+import { deliveryRequestPathSchema } from "../../delivery-request/app/dto";
 import {
   createTaskNodeCommentRequestSchema,
+  listCommentsByNodesQuerySchema,
   listCommentsQuerySchema,
+  nodeCommentsBatchSchema,
+  parseNodeRefs,
   taskNodeCommentPathSchema,
   taskNodeCommentSchema,
 } from "../app/dto";
 import { taskDiscussionErrors } from "../domain/error";
 import type { TaskDiscussionService } from "../service/task-discussion-service";
-import { presentComment } from "./task-discussion-http";
+import { presentComment, presentCommentBatch } from "./task-discussion-http";
 
 const commentSuccess = successSchema("AdminTaskNodeCommentSuccess", taskNodeCommentSchema);
 const commentPageSuccess = pageSchema("AdminTaskNodeCommentPageSuccess", taskNodeCommentSchema);
+const commentsBatchSuccess = successSchema(
+  "AdminTaskNodeCommentsBatchSuccess",
+  nodeCommentsBatchSchema,
+);
 const commonErrors = {
   400: jsonResponse("请求不合法", errorResponseSchema),
   401: jsonResponse("未认证", errorResponseSchema),
@@ -89,6 +97,30 @@ export function createAdminTaskDiscussionRouter(service: TaskDiscussionService):
         ),
         200,
       );
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/admin/delivery-requests/{id}/task-graph/comments",
+      summary: "后台按节点批量列出任务评论",
+      tags: ["后台任务评论"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        params: deliveryRequestPathSchema,
+        query: listCommentsByNodesQuerySchema,
+      },
+      responses: { 200: jsonResponse("评论批量列表", commentsBatchSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const query = c.req.valid("query");
+      const batch = await service.listCommentsByNodes(
+        actorFromRequest(c.req.raw, ActorType.AdminUser),
+        c.req.valid("param").id,
+        parseNodeRefs(query.node_refs),
+      );
+      return c.json(successBody(presentCommentBatch(batch)), 200);
     },
   );
 

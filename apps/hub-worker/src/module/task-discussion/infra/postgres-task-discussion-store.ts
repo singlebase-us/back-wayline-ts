@@ -1,8 +1,15 @@
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { deliveryRequests } from "../../delivery-request/domain/delivery-request";
 import { taskNodeIdentities } from "../../task-execution/domain/task-execution";
-import type { CommentListQuery, TaskDiscussionStore, TaskNodeContext } from "../domain/store";
+import { developerProfiles } from "../../developer-profile/domain/developer-profile";
+import type {
+  CommentListQuery,
+  NodeCommentRow,
+  TaskDiscussionStore,
+  TaskNodeContext,
+  TaskNodeRefContext,
+} from "../domain/store";
 import { taskNodeComments, type TaskNodeComment } from "../domain/task-node-comment";
 
 export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
@@ -50,6 +57,59 @@ export class PostgresTaskDiscussionStore implements TaskDiscussionStore {
         .orderBy(asc(taskNodeComments.createdAt), asc(taskNodeComments.id))
         .limit(query.limit);
     });
+  }
+
+  async listCommentsForNodes(taskNodeIds: string[]): Promise<NodeCommentRow[]> {
+    if (taskNodeIds.length === 0) return [];
+    return await this.database.withDatabase(async (database) => {
+      return (
+        await database
+          .select({
+            taskNodeId: taskNodeComments.taskNodeId,
+            comment: taskNodeComments,
+            authorId: developerProfiles.id,
+            authorName: developerProfiles.name,
+            authorAvatarUrl: developerProfiles.avatarUrl,
+          })
+          .from(taskNodeComments)
+          .innerJoin(
+            developerProfiles,
+            eq(taskNodeComments.developerProfileId, developerProfiles.id),
+          )
+          .where(
+            and(
+              inArray(taskNodeComments.taskNodeId, taskNodeIds),
+              eq(taskNodeComments.isDeleted, false),
+            ),
+          )
+          .orderBy(asc(taskNodeComments.createdAt), asc(taskNodeComments.id))
+      ).map((row) => ({
+        taskNodeId: row.taskNodeId,
+        comment: row.comment,
+        author: { id: row.authorId, name: row.authorName, avatarUrl: row.authorAvatarUrl },
+      }));
+    });
+  }
+
+  async findNodes(deliveryRequestId: string, nodeRefs: string[]): Promise<TaskNodeRefContext[]> {
+    if (nodeRefs.length === 0) return [];
+    return await this.database.withDatabase(async (database) =>
+      database
+        .select({
+          taskNodeId: taskNodeIdentities.id,
+          nodeRef: taskNodeIdentities.nodeRef,
+          organizationId: deliveryRequests.organizationId,
+        })
+        .from(taskNodeIdentities)
+        .innerJoin(deliveryRequests, eq(taskNodeIdentities.deliveryRequestId, deliveryRequests.id))
+        .where(
+          and(
+            eq(taskNodeIdentities.deliveryRequestId, deliveryRequestId),
+            inArray(taskNodeIdentities.nodeRef, nodeRefs),
+            eq(deliveryRequests.isDeleted, false),
+          ),
+        ),
+    );
   }
 
   private async readNode(

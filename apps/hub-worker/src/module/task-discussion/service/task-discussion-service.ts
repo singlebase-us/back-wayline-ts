@@ -6,8 +6,14 @@ import type { TaskDiscussionTransaction } from "../../shared/app/transaction";
 import type { OrganizationBoundary } from "../../shared/app/context";
 import { isUuid } from "../../shared/domain/validation";
 import type { CreateTaskNodeCommentRequest, ListCommentsRequest } from "../app/dto";
+import { maxNodeRefsPerBatch } from "../app/dto";
 import { taskDiscussionErrors } from "../domain/error";
 import type { TaskNodeComment } from "../domain/task-node-comment";
+import type { NodeCommentRow } from "../domain/store";
+
+export interface NodeCommentsBatch {
+  items: Array<{ nodeRef: string; comments: NodeCommentRow[] }>;
+}
 
 export class TaskDiscussionService {
   constructor(
@@ -89,6 +95,48 @@ export class TaskDiscussionService {
         cursorOf: (comment) => ({ createdAt: comment.createdAt, id: comment.id }),
       });
       return { ...page, nodeRef };
+    });
+  }
+
+  async listCommentsByNodes(
+    actor: ActorContext | null,
+    deliveryRequestId: string,
+    nodeRefs: string[],
+    boundary: OrganizationBoundary = {},
+  ): Promise<NodeCommentsBatch> {
+    const authenticated = requireActor(actor);
+    requireUuid(deliveryRequestId);
+    if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
+    const refs = [...new Set(nodeRefs)];
+    if (refs.length === 0 || refs.length > maxNodeRefsPerBatch) {
+      throw taskDiscussionErrors.invalidInput;
+    }
+    return await this.transaction.run(async ({ organizationAccess, taskDiscussions }) => {
+      const nodes = await taskDiscussions.findNodes(deliveryRequestId, refs);
+      if (
+        nodes.some(
+          (node) =>
+            boundary.expectedOrganizationId &&
+            node.organizationId !== boundary.expectedOrganizationId,
+        )
+      )
+        throw taskDiscussionErrors.notFound;
+      if (nodes.length > 0 && authenticated.type === ActorType.HubUser) {
+        await requireMembership(organizationAccess, nodes[0]!.organizationId, authenticated.id);
+      }
+      const rows = await taskDiscussions.listCommentsForNodes(nodes.map((node) => node.taskNodeId));
+      const commentsByNode = new Map<string, NodeCommentRow[]>();
+      for (const row of rows) {
+        const group = commentsByNode.get(row.taskNodeId) ?? [];
+        group.push(row);
+        commentsByNode.set(row.taskNodeId, group);
+      }
+      return {
+        items: nodes.map((node) => ({
+          nodeRef: node.nodeRef,
+          comments: commentsByNode.get(node.taskNodeId) ?? [],
+        })),
+      };
     });
   }
 }

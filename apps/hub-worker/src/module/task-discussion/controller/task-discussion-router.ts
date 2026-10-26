@@ -1,18 +1,31 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { ActorType } from "@wayline/common/identity";
-import { jsonResponse, pageBody, pageSchema } from "@wayline/platform/http/contract";
+import {
+  jsonResponse,
+  pageBody,
+  pageSchema,
+  successBody,
+  successSchema,
+} from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
+  organizationBoundaryQuerySchema,
+  deliveryRequestPathSchema,
+} from "../../delivery-request/app/dto";
+import {
+  listCommentsByNodesQuerySchema,
   listCommentsQuerySchema,
+  nodeCommentsBatchSchema,
+  parseNodeRefs,
   taskNodeCommentPathSchema,
   taskNodeCommentSchema,
 } from "../app/dto";
 import { taskDiscussionErrors } from "../domain/error";
 import type { TaskDiscussionService } from "../service/task-discussion-service";
-import { presentComment } from "./task-discussion-http";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
+import { presentComment, presentCommentBatch } from "./task-discussion-http";
 
 const commentPageSuccess = pageSchema("TaskNodeCommentPageSuccess", taskNodeCommentSchema);
+const commentsBatchSuccess = successSchema("TaskNodeCommentsBatchSuccess", nodeCommentsBatchSchema);
 const commonErrors = {
   400: jsonResponse("请求不合法", errorResponseSchema),
   401: jsonResponse("未认证", errorResponseSchema),
@@ -57,6 +70,31 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
         ),
         200,
       );
+    },
+  );
+
+  router.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/delivery-requests/{id}/task-graph/comments",
+      summary: "按节点批量列出任务评论",
+      tags: ["任务评论"],
+      security: [{ BearerAuth: [] }],
+      request: {
+        params: deliveryRequestPathSchema,
+        query: listCommentsByNodesQuerySchema,
+      },
+      responses: { 200: jsonResponse("评论批量列表", commentsBatchSuccess), ...commonErrors },
+    }),
+    async (c) => {
+      const query = c.req.valid("query");
+      const batch = await service.listCommentsByNodes(
+        actorFromRequest(c.req.raw, ActorType.HubUser),
+        c.req.valid("param").id,
+        parseNodeRefs(query.node_refs),
+        boundary(query.organization_id),
+      );
+      return c.json(successBody(presentCommentBatch(batch)), 200);
     },
   );
 

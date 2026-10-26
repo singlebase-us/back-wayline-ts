@@ -15,6 +15,7 @@ const userId = "9f723f10-b43b-4a79-9a22-97c1de38cf27";
 const developerProfileId = "efc37172-8460-4b26-821f-b712d594a387";
 const deliveryRequestId = "a4f5a41a-9fd9-407a-bfc6-b6eaf2b9d17f";
 const taskNodeId = "97ec17e5-71b9-49c6-82ce-9cdacfa9e20f";
+const summaryNodeId = "26a0f264-01b2-4a5f-ac7a-1efe2c68234d";
 const organizationId = "fb0a0ddb-5c65-43ad-8ea5-c9beeeae23ce";
 const fixedNow = new Date("2026-10-22T08:00:00.000Z");
 
@@ -74,6 +75,94 @@ describe("task discussion service", () => {
       ),
     ).rejects.toBe(taskDiscussionErrors.invalidInput);
   });
+
+  it("lists comments batched by nodes with embedded authors", async () => {
+    const { discussions, service } = fixture();
+    const comment = {
+      id: "33851ab2-5a7c-4b6e-9f9a-0d9b6bbcf001",
+      taskNodeId,
+      developerProfileId,
+      content: "Implemented by Alex",
+      isDeleted: false,
+      createdAt: fixedNow,
+      updatedAt: fixedNow,
+    };
+    const otherComment = { ...comment, taskNodeId: summaryNodeId, content: "Wrapped up" };
+    vi.mocked(discussions.findNodes).mockResolvedValue([
+      { taskNodeId, nodeRef: "n_TASK001", organizationId },
+      { taskNodeId: summaryNodeId, nodeRef: "n_SUMMARY", organizationId },
+    ]);
+    vi.mocked(discussions.listCommentsForNodes).mockResolvedValue([
+      {
+        taskNodeId: summaryNodeId,
+        comment: otherComment,
+        author: { id: developerProfileId, name: "Alex", avatarUrl: null },
+      },
+      { taskNodeId, comment, author: { id: developerProfileId, name: "Alex", avatarUrl: null } },
+    ]);
+
+    const batch = await service.listCommentsByNodes(
+      { type: ActorType.AdminUser, id: adminId },
+      deliveryRequestId,
+      ["n_TASK001", "n_SUMMARY", "n_UNKNOWN"],
+    );
+
+    expect(discussions.findNodes).toHaveBeenCalledWith(deliveryRequestId, [
+      "n_TASK001",
+      "n_SUMMARY",
+      "n_UNKNOWN",
+    ]);
+    expect(discussions.listCommentsForNodes).toHaveBeenCalledWith([taskNodeId, summaryNodeId]);
+    expect(batch.items).toEqual([
+      {
+        nodeRef: "n_TASK001",
+        comments: [
+          {
+            taskNodeId,
+            comment,
+            author: { id: developerProfileId, name: "Alex", avatarUrl: null },
+          },
+        ],
+      },
+      {
+        nodeRef: "n_SUMMARY",
+        comments: [
+          {
+            taskNodeId: summaryNodeId,
+            comment: otherComment,
+            author: { id: developerProfileId, name: "Alex", avatarUrl: null },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("rejects Hub Users without membership on batched comment reads", async () => {
+    const { organizationAccess, discussions, service } = fixture();
+    vi.mocked(organizationAccess.hasMembership).mockResolvedValue(false);
+    vi.mocked(discussions.findNodes).mockResolvedValue([
+      { taskNodeId, nodeRef: "n_TASK001", organizationId },
+    ]);
+
+    await expect(
+      service.listCommentsByNodes({ type: ActorType.HubUser, id: userId }, deliveryRequestId, [
+        "n_TASK001",
+      ]),
+    ).rejects.toBe(taskDiscussionErrors.notFound);
+    expect(organizationAccess.hasMembership).toHaveBeenCalledWith(organizationId, userId);
+    expect(discussions.listCommentsForNodes).not.toHaveBeenCalled();
+  });
+
+  it("rejects node refs outside the batch limit", async () => {
+    const { service } = fixture();
+    await expect(
+      service.listCommentsByNodes(
+        { type: ActorType.AdminUser, id: adminId },
+        deliveryRequestId,
+        Array.from({ length: 101 }, (_, index) => `n_${String(index).padStart(6, "0")}`),
+      ),
+    ).rejects.toBe(taskDiscussionErrors.invalidInput);
+  });
 });
 
 function fixture() {
@@ -96,6 +185,7 @@ function fixture() {
     audits,
     developerEligibility,
     discussions,
+    organizationAccess,
     service: new TaskDiscussionService(transaction, () => fixedNow),
   };
 }

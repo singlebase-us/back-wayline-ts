@@ -544,10 +544,11 @@ Developer Profile 只是展示实体；Hub User 读取它不会获得任何 Admi
 | `GET`                 | `/api/v1/delivery-requests/{id}/task-graph`                          | 读取 Published 的 `graph-document/v3`                              |
 | `GET`                 | `/api/v1/delivery-requests/{id}/task-execution`                      | 读取执行态，默认投影 Current 版本节点，可带 `version_id`           |
 | `GET`                 | `/api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | Member 分页读取节点评论（只读）                                    |
+| `GET`                 | `/api/v1/delivery-requests/{id}/task-graph/comments`                 | Member 按 `node_refs` 批量读取节点评论，响应内嵌评论作者           |
 | `GET`                 | `/api/v1/delivery-requests/{id}/context`                             | CLI 离线分析上下文                                                 |
 | `POST`                | `/api/v1/delivery-requests/{id}/version-submissions`                 | CLI 无 Lease 提交新版本                                            |
 
-Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外资源通过所属 Delivery Request 和服务端生成的 `nodeRef` 定位。User 侧不提供评论创建接口。
+Task Node 的数据库 UUID 不出现在 Graph JSON 或评论路由中；图外资源通过所属 Delivery Request 和服务端生成的 `nodeRef` 定位。User 侧不提供评论创建接口。批量评论路由单次最多接受 100 个 `node_refs`，返回按节点分组的评论，每条评论内嵌 `developer_profile`，客户端无需再回查开发者资料。
 
 ### 6.6 Admin User 任务系统 API
 
@@ -564,6 +565,7 @@ changes/{id}/commands、task-graph、task-execution），另有 Admin 专属：
 | `GET`          | `/api/v1/admin/delivery-requests/{id}/task-execution`                      | 后台读取执行态                                                     |
 | `PATCH`        | `/api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}`      | 后台更新状态、优先级、排期与负责人                                 |
 | `GET` / `POST` | `/api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | 后台读取评论，或代表 Developer Profile 创建评论                    |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/task-graph/comments`                 | 后台按 `node_refs` 批量读取节点评论，响应内嵌评论作者              |
 
 Admin 没有离线 `context` / `version-submissions` 入口，写入必须取得 Edit Lease。历史设计中的
 `delivery-requests/{id}/revisions`、`task-graph/mutation-previews`、`task-graph/mutations` 及其

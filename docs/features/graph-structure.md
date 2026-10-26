@@ -121,9 +121,14 @@ Version。Version 携带 `source_agent_analysis_id`，标记由 Agent 或 CLI �
 
 ```text
 GET  /api/v1/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
+GET  /api/v1/delivery-requests/{id}/task-graph/comments          # node_refs 逗号分隔，单次 ≤100
 GET  /api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
 POST /api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments
+GET  /api/v1/admin/delivery-requests/{id}/task-graph/comments
 ```
+
+批量路由按节点分组返回评论，每条评论内嵌 `developer_profile`（`id`、`name`、`avatar_uri`），
+客户端渲染一次图的全部评论只需一个请求，不必再逐个节点分页或回查开发者资料。
 
 User 侧只读评论，尚不提供创建入口；评论创建目前仅 Admin 可用。
 
