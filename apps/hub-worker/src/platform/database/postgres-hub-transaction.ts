@@ -10,7 +10,7 @@ import { PostgresOrganizationRepository } from "../../module/organization/infra/
 import { PostgresTaskExecutionStore } from "../../module/task-execution/infra/postgres-task-execution-store";
 import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
 import type { OrganizationAccessCache, WorkflowVersionCache } from "../../module/shared/app/cache";
-import type { HubRepositories, HubTransaction } from "../../module/shared/app/transaction";
+import type { HubRepositories, HubTransaction } from "./hub-repositories";
 import type { PostgresClient, PostgresDatabase, PostgresDatabaseProvider } from "./postgres-client";
 
 export interface HubTransactionCaches {

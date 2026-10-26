@@ -11,7 +11,7 @@ import type { WorkflowStore } from "../../delivery-request/domain/workflow-store
 import type { TaskExecutionStore } from "../../task-execution/domain/store";
 import type { TaskDiscussionStore } from "../../task-discussion/domain/store";
 
-interface Transaction<Repositories> {
+export interface Transaction<Repositories> {
   run<T>(operation: (repositories: Repositories) => Promise<T>): Promise<T>;
 }
 
@@ -65,14 +65,6 @@ export type DeliveryRequestContextTransaction = Transaction<
   OrganizationRepositories & DeliveryRequestRepositories
 >;
 
-export type HubRepositories = OrganizationRepositories &
-  InvitationRepositories &
-  DeveloperProfileRepositories &
-  DeliveryRequestRepositories &
-  TaskGraphRepositories &
-  TaskExecutionRepositories &
-  TaskDiscussionRepositories;
-
 export type OrganizationTransaction = Transaction<OrganizationRepositories>;
 export type InvitationTransaction = Transaction<InvitationRepositories>;
 export type DeveloperProfileTransaction = Transaction<DeveloperProfileRepositories>;
@@ -80,4 +72,3 @@ export type DeliveryRequestTransaction = Transaction<DeliveryRequestRepositories
 export type TaskGraphTransaction = Transaction<TaskGraphRepositories>;
 export type TaskExecutionTransaction = Transaction<TaskExecutionRepositories>;
 export type TaskDiscussionTransaction = Transaction<TaskDiscussionRepositories>;
-export type HubTransaction = Transaction<HubRepositories>;

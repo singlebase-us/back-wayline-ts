@@ -11,7 +11,7 @@ import type {
   InvitationRepository,
   OrganizationRepository,
 } from "../../module/organization/domain/repository";
-import type { HubRepositories } from "../../module/shared/app/transaction";
+import type { HubRepositories } from "../database/hub-repositories";
 import type { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
 import type { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
 import type { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";

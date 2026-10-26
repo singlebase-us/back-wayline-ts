@@ -1,6 +1,5 @@
 import { createAgentWorkflowRouter } from "../../module/delivery-request/controller/agent-workflow-router";
 import { ActorType } from "@wayline/common/identity";
-import { WorkflowService } from "../../module/delivery-request/service/workflow-service";
 import { createWorkflowRouter } from "../../module/delivery-request/controller/workflow-router";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { OssClient, type OssTransport } from "@wayline/common/oss-client";
@@ -11,29 +10,21 @@ import { createAdminDeveloperProfileRouter } from "../../module/developer-profil
 import { createDeveloperProfileRouter } from "../../module/developer-profile/controller/developer-profile-router";
 import type { AvatarStorage } from "../../module/developer-profile/domain/avatar-storage";
 import { OssAvatarStorage } from "../../module/developer-profile/infra/oss-avatar-storage";
-import { DeveloperProfileService } from "../../module/developer-profile/service/developer-profile-service";
 import { createAdminDeliveryRequestRouter } from "../../module/delivery-request/controller/admin-delivery-request-router";
 import { createDeliveryRequestRouter } from "../../module/delivery-request/controller/delivery-request-router";
 import { createOfflineWorkflowRouter } from "../../module/delivery-request/controller/offline-workflow-router";
-import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
-import { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import { createAdminOrganizationRouter } from "../../module/organization/controller/admin-organization-router";
 import { createOrganizationRouter } from "../../module/organization/controller/organization-router";
 import { createInvitationRouter } from "../../module/organization/controller/invitation-router";
 import { createOrganizationInvitationRouter } from "../../module/organization/controller/organization-invitation-router";
-import { InvitationService } from "../../module/organization/service/invitation-service";
-import { OrganizationService } from "../../module/organization/service/organization-service";
 import { createAdminTaskGraphRouter } from "../../module/task-graph/controller/admin-task-graph-router";
 import { createTaskGraphRouter } from "../../module/task-graph/controller/task-graph-router";
-import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import { createAdminTaskExecutionRouter } from "../../module/task-execution/controller/admin-task-execution-router";
 import { createTaskExecutionRouter } from "../../module/task-execution/controller/task-execution-router";
-import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import { createAdminTaskDiscussionRouter } from "../../module/task-discussion/controller/admin-task-discussion-router";
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
-import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
-import type { HubTransaction } from "../../module/shared/app/transaction";
+import type { HubTransaction } from "../database/hub-repositories";
 import type { CacheStore, OrganizationAccessCache } from "../../module/shared/app/cache";
 import type { UserDirectory } from "../../module/organization/domain/user-directory";
 import {
@@ -51,6 +42,8 @@ import { WorkflowVersionCacheAdapter } from "../../module/delivery-request/infra
 import { KvCacheStore } from "../cache/kv-cache-store";
 import { PostgresClient } from "../database/postgres-client";
 import { PostgresHubTransaction } from "../database/postgres-hub-transaction";
+import { createDefaultHubServices, type HubServices } from "./default-services";
+export type { HubServices };
 
 export interface HubBindings {
   HUB_DATABASE: Hyperdrive;
@@ -80,18 +73,6 @@ interface HubInfrastructureDependencies {
   emailSender?: InvitationEmailSender | undefined;
 }
 
-export interface HubServices {
-  organizations: OrganizationService;
-  invitations: InvitationService;
-  developerProfiles: DeveloperProfileService;
-  deliveryRequests: DeliveryRequestService;
-  deliveryRequestContext: DeliveryRequestContextQuery;
-  taskGraphs: TaskGraphService;
-  taskExecutions: TaskExecutionService;
-  workflow: WorkflowService;
-  taskDiscussions: TaskDiscussionService;
-}
-
 interface HubServiceDependencies {
   readiness: ReadinessProbe;
   agentApiKey?: string | undefined;
@@ -104,34 +85,7 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use("*", requestId, accessLog);
   app.onError((error, c) => errorResponse(c, error));
-  const services =
-    "services" in dependencies
-      ? dependencies.services
-      : {
-          organizations: new OrganizationService(
-            dependencies.transaction,
-            undefined,
-            dependencies.organizationAccessCache,
-            dependencies.userDirectory,
-          ),
-          invitations: new InvitationService(
-            dependencies.transaction,
-            undefined,
-            dependencies.organizationAccessCache,
-            dependencies.emailSender,
-            dependencies.userDirectory,
-          ),
-          developerProfiles: new DeveloperProfileService(
-            dependencies.transaction,
-            dependencies.avatarStorage,
-          ),
-          deliveryRequests: new DeliveryRequestService(dependencies.transaction),
-          deliveryRequestContext: new DeliveryRequestContextQuery(dependencies.transaction),
-          workflow: new WorkflowService(dependencies.transaction),
-          taskGraphs: new TaskGraphService(dependencies.transaction),
-          taskExecutions: new TaskExecutionService(dependencies.transaction),
-          taskDiscussions: new TaskDiscussionService(dependencies.transaction),
-        };
+  const services = resolveHubServices(dependencies);
   app.route("/", createHealthRouter({ readiness: dependencies.readiness }));
   app.route("/", createOrganizationRouter(services.organizations));
   app.route("/", createAdminOrganizationRouter(services.organizations));
@@ -152,6 +106,12 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
   app.route("/", createAdminTaskDiscussionRouter(services.taskDiscussions));
   return app;
+}
+
+function resolveHubServices(dependencies: HubAppDependencies): HubServices {
+  return "services" in dependencies
+    ? dependencies.services
+    : createDefaultHubServices(dependencies);
 }
 
 let cached: { key: string; app: OpenAPIHono } | undefined;

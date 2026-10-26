@@ -1,6 +1,6 @@
 import type { ReadinessProbe } from "@wayline/platform/health";
 import type { AvatarStorage } from "./module/developer-profile/domain/avatar-storage";
-import type { HubTransaction } from "./module/shared/app/transaction";
+import type { HubTransaction } from "./platform/database/hub-repositories";
 import { createHubApp } from "./platform/bootstrap/app";
 
 const unavailableReadiness: ReadinessProbe = {
