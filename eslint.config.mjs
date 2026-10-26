@@ -33,6 +33,20 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/*-worker/src/module/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.object.property.name='console']",
+          message:
+            "Use the injected Logger (@wayline/platform/observability/logger); domain and service layers do not log directly.",
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/*-worker/src/module/*/domain/**/*.ts"],
     rules: {
       "no-restricted-imports": [
@@ -40,6 +54,7 @@ export default tseslint.config(
         {
           patterns: [
             {
+              // 豁免见 docs/architecture/DDD.md：domain 承载 Drizzle table 映射与数据契约 Zod。
               group: [
                 "hono",
                 "@hono/**",

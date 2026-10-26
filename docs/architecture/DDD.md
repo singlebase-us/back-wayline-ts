@@ -30,15 +30,15 @@ OSS、User、AI 只有 `bootstrap` 加 `database`（OSS 连 `database` 也不建
 
 ## 各层职责
 
-| 目录         | 职责                                                                     | 可以依赖                            |
-| ------------ | ------------------------------------------------------------------------ | ----------------------------------- |
-| `domain`     | Entity、Value、不变量、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping |
-| `app`        | Zod 输入输出契约、由 Schema 推导的 DTO、用例所需契约                     | domain、Zod                         |
-| `service`    | 用例编排与业务规则                                                       | app、domain                         |
-| `controller` | Hono/Web 输入输出翻译                                                    | service、app、domain、platform HTTP |
-| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                        | domain、必要的 app contract         |
-| `platform`   | Worker bootstrap、数据库连接、运行时装配                                 | 所有 module 的公开 interface        |
-| `index.ts`   | Cloudflare Worker 入口                                                   | platform bootstrap                  |
+| 目录         | 职责                                                                     | 可以依赖                                          |
+| ------------ | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| `domain`     | Entity、Value、不变量、数据契约、Drizzle table、领域错误、port interface | 同一 domain、Drizzle schema mapping、Zod 数据契约 |
+| `app`        | Zod 输入输出契约、由 Schema 推导的 DTO、用例所需契约                     | domain、Zod                                       |
+| `service`    | 用例编排与业务规则                                                       | app、domain                                       |
+| `controller` | Hono/Web 输入输出翻译                                                    | service、app、domain、platform HTTP               |
+| `infra`      | PostgreSQL、JOSE、bcrypt、Service Binding adapter                        | domain、必要的 app contract                       |
+| `platform`   | Worker bootstrap、数据库连接、运行时装配                                 | 所有 module 的公开 interface                      |
+| `index.ts`   | Cloudflare Worker 入口                                                   | platform bootstrap                                |
 
 ## 固定依赖方向
 
@@ -55,7 +55,13 @@ index
 - `app → Hono / OpenAPI / controller / infra`
 - `service → Hono / pg / Drizzle / jose / bcrypt / controller / infra`
 - `controller → 具体 infra adapter`
+- `module/**` 直接调用 `console.*`：传输与错误日志由 platform 中间件和 `errorResponse`
+  统一输出，controller 需要记录时使用注入的 Logger（`@wayline/platform/observability/logger`）；
+  domain 与 service 不做日志。
 - 一个 Worker 深度导入另一个 Worker 的 `src/module` 或 `src/platform`
+
+`domain` 对 `drizzle-orm`（表映射，见「数据库边界」）和 `zod`（数据契约与 Schema 推导 DTO）
+的依赖是显式豁免，不视为框架依赖；ESLint 的 domain 禁入清单据此不含这两项。
 
 Service 使用的业务错误和具名内部错误必须统一定义在所属 module 的 `domain/error.ts`；不得在
 service 文件内声明错误类型，也不使用复数 `errors.ts` 分散维护。
