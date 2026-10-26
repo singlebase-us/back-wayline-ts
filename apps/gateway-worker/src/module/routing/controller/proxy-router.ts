@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudflare/bindings";
 import type { GatewayEnvironment } from "../../../platform/http/context";
 import type { GatewayErrorBody } from "../app/gateway-error-dto";
+import { isCliRouteAllowed } from "../domain/cli-route-policy";
 import { gatewayErrors } from "../domain/errors";
 import type { GatewayErrorStatus, GatewayRoutingError } from "../domain/errors";
 import type { RouteResolver } from "../domain/route";
@@ -24,7 +25,7 @@ export function createProxyRouter(
     const route = resolver.resolve(sourceUrl.pathname);
     if (!route) return gatewayError(c, gatewayErrors.routeNotFound);
     const principal = c.get("principal");
-    if (principal?.cli && !cliRouteAllowed(c.req.method, sourceUrl)) {
+    if (principal?.cli && !isCliRouteAllowed(c.req.method, sourceUrl)) {
       return gatewayError(c, gatewayErrors.cliRouteForbidden);
     }
 
@@ -86,42 +87,6 @@ function trustedHeaders(
     headers.set(internalHeaders.authSessionId, principal.cli.sessionId);
   }
   return headers;
-}
-
-function cliRouteAllowed(method: string, url: URL): boolean {
-  const path = url.pathname;
-  if (path === "/user/api/v1/user/cli/session") return method === "GET" || method === "DELETE";
-  const rules: Array<[string, RegExp, organizationBounded?: boolean]> = [
-    ["GET", /^\/hub\/api\/v1\/organizations(?:\/[^/]+)?$/u],
-    ["GET", /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests)$/u],
-    ["POST", /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests)$/u],
-    ["PATCH", /^\/hub\/api\/v1\/task-groups\/[^/]+$/u, true],
-    ["DELETE", /^\/hub\/api\/v1\/task-groups\/[^/]+$/u, true],
-    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+$/u, true],
-    ["PATCH", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/content$/u, true],
-    ["PUT", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-group$/u, true],
-    [
-      "GET",
-      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:context|versions|version-diff|changes|task-graph|task-execution)$/u,
-      true,
-    ],
-    ["POST", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:version-submissions|changes)$/u, true],
-    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/versions\/[^/]+$/u, true],
-    ["GET", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/changes\/[^/]+$/u, true],
-    ["POST", /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/changes\/[^/]+\/commands$/u, true],
-    [
-      "GET",
-      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-graph\/nodes\/[^/]+\/comments$/u,
-      true,
-    ],
-    ["GET", /^\/hub\/api\/v1\/developer-profiles(?:\/[^/]+)?$/u],
-  ];
-  return rules.some(
-    ([allowedMethod, pattern, organizationBounded]) =>
-      method === allowedMethod &&
-      pattern.test(path) &&
-      (!organizationBounded || Boolean(url.searchParams.get("organization_id"))),
-  );
 }
 
 function gatewayError(

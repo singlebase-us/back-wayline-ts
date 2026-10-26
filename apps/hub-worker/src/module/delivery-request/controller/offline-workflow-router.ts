@@ -15,7 +15,12 @@ import { deliveryRequestErrors as errors } from "../domain/error";
 import type { DeliveryRequestContextQuery } from "../service/delivery-request-context-query";
 import type { WorkflowService } from "../service/workflow-service";
 import { presentDeliveryRequest } from "./delivery-request-http";
-import { changeSchema, presentChange, presentVersion, versionSchema } from "./workflow-router";
+import {
+  changeSchema,
+  presentChange,
+  presentVersion,
+  versionSchema,
+} from "../app/workflow-presentation";
 
 const organizationQuerySchema = z.object({ organization_id: z.uuid() });
 const contextSchema = z

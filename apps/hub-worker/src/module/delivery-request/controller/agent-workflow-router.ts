@@ -9,7 +9,7 @@ import { errorResponseSchema } from "../../shared/controller/http";
 import { agentSaveVersionSchema } from "../app/workflow-dto";
 import { deliveryRequestErrors as errors } from "../domain/error";
 import type { WorkflowService } from "../service/workflow-service";
-import { presentVersion, versionSchema } from "./workflow-router";
+import { presentVersion, versionSchema } from "../app/workflow-presentation";
 
 // This identity belongs to the authenticated AI service, never to a user-supplied header.
 const agent = { type: "agent" as const, id: "00000000-0000-4000-8000-000000000001" };
