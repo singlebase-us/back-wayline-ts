@@ -256,22 +256,22 @@ Developer Profile 是展示实体，不代表登录身份、Admin 权限、Organ
 
 ### 4.1 对外 API
 
-| 方法     | 客户端路径                                                         | Hub User       | 说明                             |
-| -------- | ------------------------------------------------------------------ | -------------- | -------------------------------- |
-| `POST`   | `/hub/api/v1/organizations`                                        | 是             | 创建组织并成为 Owner             |
-| `GET`    | `/hub/api/v1/organizations`                                        | 是             | 列出自己的成员组织               |
-| `GET`    | `/hub/api/v1/organizations/{id}`                                   | Member         | 获取组织详情                     |
-| `GET`    | `/hub/api/v1/organizations/{id}/members`                           | Member         | 列出组织成员                     |
-| `PATCH`  | `/hub/api/v1/organizations/{id}`                                   | Owner          | 重命名或变更组织状态             |
-| `POST`   | `/hub/api/v1/organizations/{id}/invitations`                       | Member         | 创建邮箱邀请，响应含一次性邀请码 |
-| `GET`    | `/hub/api/v1/organizations/{id}/invitations`                       | Member         | 列出组织邀请                     |
-| `POST`   | `/hub/api/v1/organizations/{id}/invitations/{invitationId}/resend` | Owner 或发起人 | 重发邀请，响应含新一次性邀请码   |
-| `DELETE` | `/hub/api/v1/organizations/{id}/invitations/{invitationId}`        | Owner 或发起人 | 撤销邀请                         |
-| `GET`    | `/hub/api/v1/invitations`                                          | 匿名           | 预览邀请（token 走 query）       |
-| `POST`   | `/hub/api/v1/invitations/accept`                                   | 是             | 接受邀请并成为 Collaborator      |
-| `GET`    | `/hub/api/v1/developer-profiles`                                   | 是             | 列出 Developer Profile           |
-| `POST`   | `/hub/api/v1/developer-profiles/batch`                             | 是             | 批量获取 Developer Profile       |
-| `GET`    | `/hub/api/v1/developer-profiles/{id}`                              | 是             | 获取 Developer Profile           |
+| 方法     | 客户端路径                                                         | Hub User   | 说明                             |
+| -------- | ------------------------------------------------------------------ | ---------- | -------------------------------- |
+| `POST`   | `/hub/api/v1/organizations`                                        | 是         | 创建组织并成为 Owner             |
+| `GET`    | `/hub/api/v1/organizations`                                        | 是         | 列出自己的成员组织               |
+| `GET`    | `/hub/api/v1/organizations/{id}`                                   | Member     | 获取组织详情                     |
+| `GET`    | `/hub/api/v1/organizations/{id}/members`                           | Member     | 列出组织成员                     |
+| `PATCH`  | `/hub/api/v1/organizations/{id}`                                   | Owner      | 重命名或变更组织状态             |
+| `POST`   | `/hub/api/v1/organizations/{id}/invitations`                       | Member     | 创建邮箱邀请，响应含一次性邀请码 |
+| `GET`    | `/hub/api/v1/organizations/{id}/invitations`                       | 发起人本人 | 列出自己发出的邀请               |
+| `POST`   | `/hub/api/v1/organizations/{id}/invitations/{invitationId}/resend` | 发起人本人 | 重发邀请，响应含新一次性邀请码   |
+| `DELETE` | `/hub/api/v1/organizations/{id}/invitations/{invitationId}`        | 发起人本人 | 撤销邀请                         |
+| `GET`    | `/hub/api/v1/invitations`                                          | 匿名       | 预览邀请（token 走 query）       |
+| `POST`   | `/hub/api/v1/invitations/accept`                                   | 是         | 接受邀请并成为 Collaborator      |
+| `GET`    | `/hub/api/v1/developer-profiles`                                   | 是         | 列出 Developer Profile           |
+| `POST`   | `/hub/api/v1/developer-profiles/batch`                             | 是         | 批量获取 Developer Profile       |
+| `GET`    | `/hub/api/v1/developer-profiles/{id}`                              | 是         | 获取 Developer Profile           |
 
 ### 4.2 后台 API
 
@@ -503,7 +503,7 @@ Content-Type: application/json
 
 可能状态：`201`, `400`, `401`, `403`, `404`, `409`, `500`, `503`。
 
-### 6.2 列出组织邀请
+### 6.2 列出我发出的邀请
 
 ```http
 GET /hub/api/v1/organizations/{id}/invitations?limit=20&cursor=<opaque>&status=pending
@@ -518,7 +518,8 @@ Authorization: Bearer <hub-user-token>
 | `cursor` | 否   | 不透明 cursor                               |
 | `status` | 否   | `pending`, `accepted`, `expired`, `revoked` |
 
-只返回该组织的邀请；读取时惰性判定过期，已过期的 `pending` 以 `expired` 返回并落库。发起者与接受者的
+只返回当前用户自己发出的邀请；他人发出的邀请对本接口不可见，受邀人只能通过邮件链接 `preview`/`accept` 访问。
+读取时惰性判定过期，已过期的 `pending` 以 `expired` 返回并落库。发起者与接受者的
 `*_username` 与成员视图共用一次批量解析，整页最多一次跨服务调用。
 
 成功：`200 OK`，`items` 为 `OrganizationInvitationView[]`。
@@ -535,7 +536,7 @@ Authorization: Bearer <hub-user-token>
 重发是**作废旧行 + 新建一行**，新行持有新的 token 和新的 7 天有效期，因此响应返回 `201` 而不是 `200`：
 
 - 旧行不存在或不属于该组织：`420004`；
-- Collaborator 重发他人邀请：`420003`；
+- 重发他人发出的邀请（Owner 也不例外）：`420004`；
 - 旧行已是 `accepted` 或 `revoked`：`422003`；
 - 距上一次投递不足 60 秒：`422005`；
 - 受邀邮箱与当前重发人的账号邮箱相同：`409 / 422006`；无法核验邮箱：`503 / 422007`。两者均保留旧邀请；
@@ -553,8 +554,8 @@ DELETE /hub/api/v1/organizations/{id}/invitations/{invitationId}
 Authorization: Bearer <hub-user-token>
 ```
 
-任何 Membership 都可以撤销本组织的邀请；已处于终态的邀请返回 `420005`。撤销是不可逆的，受邀者手里的链接
-随即失效。
+只有发起人可以撤销自己发出的邀请；他人发出的邀请返回 `420004`，Owner 也不例外。已处于终态的邀请返回
+`420005`。撤销是不可逆的，受邀者手里的链接随即失效。
 
 成功：`200 OK`，`data` 为 `{ "id": "...", "status": "revoked" }`。
 

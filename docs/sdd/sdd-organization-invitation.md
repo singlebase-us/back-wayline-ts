@@ -92,20 +92,23 @@ export const invitationRoles = ["collaborator"] as const;
 
 发起入口只信任 Gateway 注入的可信 Header 构造出的 `ActorContext`。
 
-| 能力     | Owner | Collaborator | 非成员 | Admin                        | 匿名 |
-| -------- | ----- | ------------ | ------ | ---------------------------- | ---- |
-| 创建邀请 | 是    | 是           | 否     | 否                           | 否   |
-| 列出邀请 | 是    | 是           | 否     | 否                           | 否   |
-| 撤销邀请 | 是    | 仅限自己发出 | 否     | 否                           | 否   |
-| 重发邀请 | 是    | 仅限自己发出 | 否     | 否                           | 否   |
-| 预览邀请 | —     | —            | —      | —                            | 是   |
-| 接受邀请 | —     | —            | 是     | 否                           | 否   |
-| 列出成员 | 是    | 是           | 否     | Service 层允许，无 HTTP 入口 | 否   |
+| 能力     | Owner        | Collaborator | 非成员 | Admin                        | 匿名 |
+| -------- | ------------ | ------------ | ------ | ---------------------------- | ---- |
+| 创建邀请 | 是           | 是           | 否     | 否                           | 否   |
+| 列出邀请 | 仅限自己发出 | 仅限自己发出 | 否     | 否                           | 否   |
+| 撤销邀请 | 仅限自己发出 | 仅限自己发出 | 否     | 否                           | 否   |
+| 重发邀请 | 仅限自己发出 | 仅限自己发出 | 否     | 否                           | 否   |
+| 预览邀请 | —            | —            | —      | —                            | 是   |
+| 接受邀请 | —            | —            | 是     | 否                           | 否   |
+| 列出成员 | 是           | 是           | 否     | Service 层允许，无 HTTP 入口 | 否   |
 
 非成员访问组织内邀请资源一律返回 `404`（`420004`）而非 `403`：Membership 的存在性本身是私有信息。
 
-`requireInvitationAuthor()` 只要求有效 Membership，`resend`/`revoke` 额外检查 `invited_by` 归属，Owner 可以
-处理任意一条邀请，Collaborator 只能处理自己发出的。协作者可以邀请是产品决定，不是历史遗留。
+邀请具有发起人排他性：一条邀请只对其发起人（`invited_by`）与受邀人可见，受邀人通过邮件链接（`preview`/`accept`）
+访问，其余成员连其存在都看不到。`requireInvitationAuthor()` 只要求有效 Membership，`resend`/`revoke` 再用
+`requireOwnInvitation()` 校验 `invited_by` 归属，Owner 身份不构成越权例外；`list()` 把 `invitedBy` 下推到 SQL
+（`organization_invitations` 上已有 `(organization_id, invited_by, created_at DESC)` 索引）。协作者可以邀请是
+产品决定，不是历史遗留。
 
 `listMembers()` 不按 Actor 类型分叉：Hub User 必须先是成员，Admin 主体跳过成员检查（供后续后台入口复用），
 但对外 Router 只接受 `X-User-ID`，因此 Admin 目前无法经由 HTTP 读取成员列表。
@@ -213,15 +216,15 @@ API 流量里推断它。
 
 ## 9. HTTP 契约
 
-| 方法     | 客户端路径                                                         | 权限           | 成功 |
-| -------- | ------------------------------------------------------------------ | -------------- | ---- |
-| `POST`   | `/hub/api/v1/organizations/{id}/invitations`                       | Member         | 201  |
-| `GET`    | `/hub/api/v1/organizations/{id}/invitations`                       | Member         | 200  |
-| `POST`   | `/hub/api/v1/organizations/{id}/invitations/{invitationId}/resend` | Owner 或发起人 | 201  |
-| `DELETE` | `/hub/api/v1/organizations/{id}/invitations/{invitationId}`        | Owner 或发起人 | 200  |
-| `GET`    | `/hub/api/v1/invitations?token=...`                                | 匿名           | 200  |
-| `POST`   | `/hub/api/v1/invitations/accept`                                   | Hub User       | 200  |
-| `GET`    | `/hub/api/v1/organizations/{id}/members`                           | Member         | 200  |
+| 方法     | 客户端路径                                                         | 权限       | 成功 |
+| -------- | ------------------------------------------------------------------ | ---------- | ---- |
+| `POST`   | `/hub/api/v1/organizations/{id}/invitations`                       | Member     | 201  |
+| `GET`    | `/hub/api/v1/organizations/{id}/invitations`                       | 发起人本人 | 200  |
+| `POST`   | `/hub/api/v1/organizations/{id}/invitations/{invitationId}/resend` | 发起人本人 | 201  |
+| `DELETE` | `/hub/api/v1/organizations/{id}/invitations/{invitationId}`        | 发起人本人 | 200  |
+| `GET`    | `/hub/api/v1/invitations?token=...`                                | 匿名       | 200  |
+| `POST`   | `/hub/api/v1/invitations/accept`                                   | Hub User   | 200  |
+| `GET`    | `/hub/api/v1/organizations/{id}/members`                           | Member     | 200  |
 
 响应视图由 `controller/invitation-http.ts` 统一呈现：
 

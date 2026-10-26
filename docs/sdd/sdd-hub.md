@@ -33,7 +33,7 @@ Hub Worker 是 Wayline 的客户协作领域服务。完整目标是承载 Organ
 - Admin User 通过独立的后台 API 列出、查看和软删除 Organization；
 - 创建 Organization 时，在同一事务中建立唯一 Owner Membership；
 - Organization Member 只读查询自己具有 Membership 的 Organization，并可以列出组织成员；
-- Organization Member 发起定向邮箱邀请，Owner 或发起人可以重发与撤销，受邀者匿名预览并接受后成为 Collaborator；
+- Organization Member 发起定向邮箱邀请，邀请列表、重发与撤销只对发起人本人开放，受邀者匿名预览并接受后成为 Collaborator；
 - Hub User 通过对外 API 查询 Developer Profile，Admin User 通过后台 API 创建、搜索、查询、修改和软删除 Developer Profile；
 - Hub User 管理任务分组、创建和修订 Delivery Request，并只读任务图与节点评论；
 - Admin User 管理 Delivery Request 状态，并通过带编辑租约的共享工作区 Version 与双确认流程维护正式任务图；
@@ -454,13 +454,14 @@ Gateway 对外地址以 `/hub` 开头；下表列出 Hub Worker 内部路径。�
 | `GET`    | `/api/v1/organizations/{id}/members`                           | Member 分页列出组织成员，可按角色筛选              |
 | `PATCH`  | `/api/v1/organizations/{id}`                                   | Owner 重命名，或执行允许的暂停、恢复和归档状态转换 |
 | `POST`   | `/api/v1/organizations/{id}/invitations`                       | Member 创建定向邮箱邀请                            |
-| `GET`    | `/api/v1/organizations/{id}/invitations`                       | Member 分页列出邀请，可按状态筛选                  |
-| `POST`   | `/api/v1/organizations/{id}/invitations/{invitationId}/resend` | Owner 或发起人作废旧邀请并重发（返回 `201`）       |
-| `DELETE` | `/api/v1/organizations/{id}/invitations/{invitationId}`        | Owner 或发起人撤销邀请                             |
+| `GET`    | `/api/v1/organizations/{id}/invitations`                       | 发起人分页列出自己发出的邀请，可按状态筛选         |
+| `POST`   | `/api/v1/organizations/{id}/invitations/{invitationId}/resend` | 发起人作废旧邀请并重发（返回 `201`）               |
+| `DELETE` | `/api/v1/organizations/{id}/invitations/{invitationId}`        | 发起人撤销自己发出的邀请                           |
 | `GET`    | `/api/v1/invitations?token=...`                                | 匿名预览邀请，不消费 token                         |
 | `POST`   | `/api/v1/invitations/accept`                                   | 已登录 Hub User 接受邀请并成为 Collaborator        |
 
-未加入目标 Organization 的 Hub User 统一获得 `404`，不区分资源不存在与无权访问，避免枚举组织。
+未加入目标 Organization 的 Hub User 统一获得 `404`，不区分资源不存在与无权访问，避免枚举组织。邀请额外具有
+发起人排他性：同组织的其他成员查看、重发或撤销他人发出的邀请同样获得 `404`，受邀人只经由邮件链接预览与接受。
 
 创建请求：
 
