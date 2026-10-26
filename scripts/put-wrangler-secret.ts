@@ -29,7 +29,10 @@ if (secretName === "sync") {
 
 function runSync(service: string, environment: string): void {
   const required = requiredSecrets(service, environment);
-  if (required.length === 0) fail(`no required secrets for environment ${environment}`);
+  if (required.length === 0) {
+    process.stdout.write(`${service}/${environment}: no required secrets; skipping\n`);
+    return;
+  }
   const envValues = parseEnv(readFileSync(resolve(root, `.env.${environment}`), "utf8"));
   for (const name of required) {
     const value = secretValue(name, environment, envValues);
@@ -48,9 +51,13 @@ function requiredSecrets(service: string, environment: string): string[] {
   const config = JSON.parse(readFileSync(configPath, "utf8")) as {
     env?: Record<string, { secrets?: { required?: unknown } }>;
   };
-  const required = config.env?.[environment]?.secrets?.required;
+  const environmentConfig = config.env?.[environment];
+  if (!environmentConfig) fail(`${configPath}: env.${environment} is missing`);
+  const required = environmentConfig.secrets?.required;
+  // 生成器只在存在必需 Secret 时写出 secrets 块，缺失即该环境不需要上传任何 Secret。
+  if (required === undefined) return [];
   if (!Array.isArray(required))
-    fail(`${configPath}: env.${environment}.secrets.required is missing`);
+    fail(`${configPath}: env.${environment}.secrets.required is invalid`);
   for (const name of required) {
     if (typeof name !== "string" || !/^[A-Z][A-Z\d_]*$/.test(name)) {
       fail(`${configPath}: invalid secret name ${String(name)}`);
@@ -68,7 +75,6 @@ function secretValue(
   if (direct) return direct;
   // Hub retains its existing alias; User password reset uses an independent key.
   if (name === "HUB_RESEND_API_KEY") return envValues["RESEND_API_KEY"]?.trim();
-  if (name.endsWith("_OSS_API_KEY")) return envValues["OSS_INTERNAL_API_KEY"]?.trim();
   if (name === "USER_JWT_PRIVATE_KEY_PEM") {
     const keyFile = resolve(
       root,

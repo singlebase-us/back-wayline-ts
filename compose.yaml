@@ -44,7 +44,6 @@ services:
       USER_CLI_TOKEN_HMAC_SECRET: ${USER_CLI_TOKEN_HMAC_SECRET:-local-development-cli-token-hmac-secret-change-me}
       USER_CLI_VERIFICATION_URI: ${USER_CLI_VERIFICATION_URI:-http://localhost:5173/cli/activate}
       USER_OSS_SERVICE_URL: http://oss:8080
-      USER_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
       USER_RESEND_API_KEY: ${USER_RESEND_API_KEY:-}
       USER_RESEND_FROM_EMAIL: ${USER_RESEND_FROM_EMAIL:-}
       USER_RESET_BASE_URL: ${USER_RESET_BASE_URL:-}
@@ -74,7 +73,6 @@ services:
       HUB_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       HUB_AGENT_API_KEY: ${HUB_AGENT_API_KEY:-}
       HUB_OSS_SERVICE_URL: http://oss:8080
-      HUB_OSS_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
       HUB_USER_SERVICE_URL: http://user:8080
       # 未同时配齐这三项时 hub 不发信，邀请退回「只复制链接」的分发方式。
       HUB_RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -104,7 +102,6 @@ services:
     environment:
       OSS_SUPABASE_URL: ${OSS_SUPABASE_URL:-http://127.0.0.1:54321}
       OSS_SUPABASE_SECRET_KEY: ${OSS_SUPABASE_SECRET_KEY:-local-development-only}
-      OSS_INTERNAL_API_KEY: ${OSS_INTERNAL_API_KEY:-local-development-internal-api-key}
       OSS_BUCKET: ${OSS_BUCKET:-wayline}
       OSS_OBJECT_CACHE_MAX_AGE_SECONDS: ${OSS_OBJECT_CACHE_MAX_AGE_SECONDS:-3600}
       OSS_SIGNED_URL_TTL_SECONDS: ${OSS_SIGNED_URL_TTL_SECONDS:-3600}
