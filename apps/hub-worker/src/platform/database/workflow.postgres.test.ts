@@ -191,6 +191,41 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     expect((await list()).openChange).toBeNull();
   });
 
+  it("filters admin Delivery Request lists by open Change status", async () => {
+    const ids = async (changeStatus?: "open" | "waiting_review" | "changes_requested") =>
+      (
+        await requests.listDeliveryRequests(admin, {
+          limit: 20,
+          organization_id: organizationId,
+          ...(changeStatus ? { change_status: changeStatus } : {}),
+        })
+      ).items.map((item) => item.request.id);
+
+    expect(await ids()).toEqual([request.id]);
+    expect(await ids("open")).toEqual([]);
+
+    const { version } = await candidate();
+    const change = await review(version.id);
+    expect(await ids("open")).toEqual([request.id]);
+    expect(await ids("waiting_review")).toEqual([request.id]);
+    expect(await ids("changes_requested")).toEqual([]);
+
+    await workflow.command(
+      admin,
+      request.id,
+      change.id,
+      {
+        action: "request_changes",
+        feedback: "Please revise",
+        expected_lock_version: change.lockVersion,
+      },
+      "test",
+    );
+    expect(await ids("open")).toEqual([request.id]);
+    expect(await ids("waiting_review")).toEqual([]);
+    expect(await ids("changes_requested")).toEqual([request.id]);
+  });
+
   it("lets an organization member update display content without creating a graph version", async () => {
     const { version } = await candidate();
     const before = await requests.getDeliveryRequest(user, request.id);

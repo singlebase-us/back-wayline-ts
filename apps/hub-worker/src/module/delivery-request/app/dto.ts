@@ -91,6 +91,7 @@ export const listAdminDeliveryRequestsQuerySchema = listDeliveryRequestsQuerySch
   id: z.uuid().optional(),
   user_id: z.uuid().optional(),
   organization_id: z.uuid().optional(),
+  change_status: z.enum(["open", "waiting_review", "changes_requested"]).optional(),
 });
 
 export const updateDeliveryRequestStatusSchema = z

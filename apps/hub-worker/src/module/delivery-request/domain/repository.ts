@@ -17,6 +17,7 @@ export interface DeliveryRequestListQuery {
   organizationId?: string;
   taskGroupId?: string;
   status?: DeliveryRequest["status"];
+  openChangeStatus?: "open" | "waiting_review" | "changes_requested";
 }
 
 export interface DeliveryRequestReadModel {

@@ -256,6 +256,7 @@ export class DeliveryRequestService {
             ...(filterOrganizationId ? { organizationId: filterOrganizationId } : {}),
             ...(request.task_group_id ? { taskGroupId: request.task_group_id } : {}),
             ...(request.status ? { status: request.status } : {}),
+            ...(request.change_status ? { openChangeStatus: request.change_status } : {}),
           }),
         cursorOf: (item) => ({
           createdAt: item.request.createdAt,

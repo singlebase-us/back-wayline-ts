@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { PostgresDatabaseProvider } from "../../../platform/database/postgres-client";
 import { organizations } from "../../organization/domain/organization";
 import {
@@ -181,6 +181,11 @@ export class PostgresDeliveryRequestRepository implements DeliveryRequestReposit
       }
       if (query.taskGroupId) conditions.push(eq(deliveryRequests.taskGroupId, query.taskGroupId));
       if (query.status) conditions.push(eq(deliveryRequests.status, query.status));
+      if (query.openChangeStatus === "open") {
+        conditions.push(isNotNull(deliveryRequestChanges.id));
+      } else if (query.openChangeStatus) {
+        conditions.push(eq(deliveryRequestChanges.status, query.openChangeStatus));
+      }
       if (query.cursor) {
         conditions.push(
           or(
