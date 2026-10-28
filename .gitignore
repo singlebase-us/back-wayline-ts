@@ -14,3 +14,4 @@ openapi/
 apps/*/wrangler.jsonc
 tmp/
 .state/
+.qoder/
