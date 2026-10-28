@@ -17,8 +17,9 @@ interface Keypress {
 }
 
 async function main(): Promise<void> {
-  if (process.argv[2] === "dev") {
-    await createDevelopmentAdmin();
+  const target = process.argv[2];
+  if (target === "dev" || target === "prod") {
+    await createInteractiveAdmin(target);
     return;
   }
 
@@ -42,12 +43,12 @@ async function main(): Promise<void> {
   process.stdout.write(`created admin ${user.id} (${user.email})\n`);
 }
 
-async function createDevelopmentAdmin(): Promise<void> {
+async function createInteractiveAdmin(target: "dev" | "prod"): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new Error("make admin-create dev requires an interactive terminal");
+    throw new Error(`make admin-create ${target} requires an interactive terminal`);
   }
 
-  const environmentPath = resolve(root, ".env.dev");
+  const environmentPath = resolve(root, `.env.${target}`);
   const environment = parseEnv(readFileSync(environmentPath, "utf8"));
   const input = createInterface({ input: process.stdin, output: process.stdout });
   let username: string;
@@ -68,7 +69,7 @@ async function createDevelopmentAdmin(): Promise<void> {
   const user = await createAdmin({
     connectionString: requiredValue(
       environment.SUPABASE_MIGRATION_DATABASE_URL,
-      ".env.dev: SUPABASE_MIGRATION_DATABASE_URL",
+      `.env.${target}: SUPABASE_MIGRATION_DATABASE_URL`,
     ),
     schema: environment.USER_DATABASE_SCHEMA?.trim() || "user",
     bcryptCost: environment.USER_BCRYPT_COST?.trim() || "12",
@@ -76,7 +77,7 @@ async function createDevelopmentAdmin(): Promise<void> {
     email,
     password,
   });
-  process.stdout.write(`created DEV admin ${user.id} (${user.email})\n`);
+  process.stdout.write(`created ${target.toUpperCase()} admin ${user.id} (${user.email})\n`);
 }
 
 async function secretQuestion(message: string): Promise<string> {

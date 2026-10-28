@@ -57,7 +57,7 @@ help:
 		'make cf-config                                      Generate ignored Wrangler configs from .env' \
 		'make deploy dev|prod                                Deploy all Workers to one environment' \
 		'make deploy dev DEPLOY_FORCE=1                       Force redeploy all Workers' \
-		'make admin-create dev                                Interactively create a DEV admin' \
+		'make admin-create dev|prod                           Interactively create an admin' \
 		'make db-migrate <folder> dev|prod                   Apply one folder to Supabase' \
 		'make cloud-key WAYLINE_CLOUD_ENV=dev              Generate an environment JWT key' \
 		'make cloud-secret WAYLINE_CLOUD_ENV=dev           Upload User JWT and OSS client secrets'
@@ -161,9 +161,15 @@ db-migrate:
 	@WAYLINE_ENV_FILE="$(ENV_FILE)" bash scripts/db-migrate.sh $(word 2,$(MAKECMDGOALS)) $(word 3,$(MAKECMDGOALS)) "$(MIGRATE)"
 
 admin-create:
-	@if [ "$(words $(MAKECMDGOALS))" -ne 2 ] || [ "$(word 2,$(MAKECMDGOALS))" != "dev" ]; then printf '%s\n' 'usage: make admin-create dev'; exit 2; fi
-	@$(MAKE) --no-print-directory db-migrate user dev
-	@node --import tsx apps/user-worker/scripts/create-admin.ts dev
+	@if [ "$(words $(MAKECMDGOALS))" -ne 2 ]; then printf '%s\n' 'usage: make admin-create <dev|prod>'; exit 2; fi
+	@case "$(word 2,$(MAKECMDGOALS))" in dev|prod) ;; *) printf '%s\n' 'usage: make admin-create <dev|prod>'; exit 2;; esac
+	@if [ "$(word 2,$(MAKECMDGOALS))" = "prod" ]; then \
+		printf '%s' 'This migrates and writes to the PROD user database (.env.prod). Type prod to continue: '; \
+		read -r answer; \
+		if [ "$$answer" != "prod" ]; then printf '%s\n' 'aborted'; exit 1; fi; \
+	fi
+	@$(MAKE) --no-print-directory db-migrate user $(word 2,$(MAKECMDGOALS))
+	@node --import tsx apps/user-worker/scripts/create-admin.ts $(word 2,$(MAKECMDGOALS))
 
 migrate-install:
 	@if [ ! -x "$(MIGRATE)" ]; then \
