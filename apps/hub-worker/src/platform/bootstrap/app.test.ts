@@ -28,6 +28,7 @@ import type { WorkflowService } from "../../module/delivery-request/service/work
 import type { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import type { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import type { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
+import type { ServicePointService } from "../../module/service-point/service/service-point-service";
 import { createHubApp, type HubServices } from "./app";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -473,6 +474,7 @@ function fixture(readiness: { check(): Promise<void> } = { check: async () => un
     taskGraphs: mockPort<TaskGraphService>(),
     taskExecutions: mockPort<TaskExecutionService>(),
     taskDiscussions: mockPort<TaskDiscussionService>(),
+    servicePoints: mockPort<ServicePointService>(),
   };
   return { services, app: createHubApp({ readiness, services }) };
 }

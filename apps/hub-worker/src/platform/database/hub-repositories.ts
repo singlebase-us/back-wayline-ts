@@ -4,6 +4,7 @@ import type {
   DeveloperProfileRepositories,
   InvitationRepositories,
   OrganizationRepositories,
+  ServicePointRepositories,
   TaskDiscussionRepositories,
   TaskExecutionRepositories,
   TaskGraphRepositories,
@@ -16,6 +17,7 @@ export type HubRepositories = OrganizationRepositories &
   DeliveryRequestRepositories &
   TaskGraphRepositories &
   TaskExecutionRepositories &
-  TaskDiscussionRepositories;
+  TaskDiscussionRepositories &
+  ServicePointRepositories;
 
 export type HubTransaction = Transaction<HubRepositories>;

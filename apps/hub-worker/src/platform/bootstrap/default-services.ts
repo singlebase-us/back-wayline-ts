@@ -5,6 +5,7 @@ import { DeveloperProfileService } from "../../module/developer-profile/service/
 import { InvitationService } from "../../module/organization/service/invitation-service";
 import { OrganizationService } from "../../module/organization/service/organization-service";
 import { TaskDiscussionService } from "../../module/task-discussion/service/task-discussion-service";
+import { ServicePointService } from "../../module/service-point/service/service-point-service";
 import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
 import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import type { AvatarStorage } from "../../module/developer-profile/domain/avatar-storage";
@@ -23,6 +24,7 @@ export interface HubServices {
   taskExecutions: TaskExecutionService;
   workflow: WorkflowService;
   taskDiscussions: TaskDiscussionService;
+  servicePoints: ServicePointService;
 }
 
 export interface HubInfrastructureServices {
@@ -59,5 +61,6 @@ export function createDefaultHubServices(dependencies: HubInfrastructureServices
     taskGraphs: new TaskGraphService(dependencies.transaction),
     taskExecutions: new TaskExecutionService(dependencies.transaction),
     taskDiscussions: new TaskDiscussionService(dependencies.transaction),
+    servicePoints: new ServicePointService(dependencies.transaction),
   };
 }

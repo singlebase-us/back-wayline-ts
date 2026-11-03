@@ -10,7 +10,8 @@ export type AuditResourceType =
   | "delivery_request_change"
   | "task_node"
   | "task_node_comment"
-  | "dependency_edge";
+  | "dependency_edge"
+  | "service_point_ledger_entry";
 
 const hubSchema = pgSchema("hub");
 

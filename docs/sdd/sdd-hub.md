@@ -416,6 +416,43 @@ OrganizationInvitation
 邀请不是访问凭证的载体之外的一切：邮箱只决定邮件送达对象，能出示 token 即可接受，因此接受后立即消费并清空
 邮箱。详细设计见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。
 
+### 5.10 Service Point
+
+```text
+ServicePointAccount（每个 Organization 一行，首次写入时按需创建）
+├── organizationId: UUID（主键，逻辑引用）
+├── balancePoints: int（1 点 = 1 分钟，流水之和的缓存）
+├── lockVersion: int（写入的乐观并发版本）
+├── createdAt: timestamptz
+└── updatedAt: timestamptz
+
+ServicePointLedgerEntry（只追加）
+├── id: UUID
+├── organizationId: UUID
+├── kind: grant | adjustment | task_deduction
+├── points: int（入账为正，扣除为负）
+├── deliveryRequestId / taskNodeId: UUID | null（仅 task_deduction，taskNodeId 为跨版本稳定的节点身份）
+├── workMinutes: int | null（扣除工时 Y）
+├── rateType: workday | weekend | null
+├── multiplierBp: int | null（扣除时的倍率快照，10000 = ×1.0）
+├── note: string
+├── actorAdminUserId: UUID
+└── createdAt: timestamptz
+```
+
+业务规则全部在 `service-point` Module 的 domain / service 层校验，数据库只保留主键、非空与查询索引，
+不设置外键或 `CHECK`：
+
+- 只有 Admin 写入；充值必须为正、调整不能为 0、备注必填，结果余额不能为负；
+- 扣除以 Published Version 中节点的 `estimated_minutes` 为任务额度 X，同一节点身份的累计扣除工时
+  `sum(Y) ≤ X`，X 取当前正式版本，已发生的扣除在 X 下调或节点删除后保持有效；
+- 倍率是服务端常量（`workday` 10000、`weekend` 15000），扣除点数为 `ceil(Y × 倍率)`；
+- 不提供冲正，误扣通过人工充值补发；
+- 同一组织的全部写入先 `INSERT … ON CONFLICT DO NOTHING` 再 `SELECT … FOR UPDATE` 锁定账户行，并比对
+  `expected_lock_version`；扣除时的 X、正式版本和扣后余额写入审计 `changes`。
+
+产品规则见 [服务工时 PRD](../prd/prd-service-hour.md)。
+
 ## 6. API 契约
 
 Gateway 对外地址以 `/hub` 开头；下表列出 Hub Worker 内部路径。例如，客户端访问 `/hub/api/v1/organizations`，Hub Worker 收到 `/api/v1/organizations`。
@@ -614,10 +651,35 @@ Agent 内部链路另有一组 `/internal/v1/delivery-requests/{id}/workspace` �
 | `421003` | 403  | 当前身份类型无权执行任务操作                      |
 | `421004` | 404  | 任务资源不存在或 Hub User 不是目标组织成员        |
 | `421005` | 409  | 分组、修订或任务资源冲突                          |
+| `423001` | 400  | 服务点数请求字段不合法                            |
+| `423002` | 401  | 服务点数接口缺少可信身份                          |
+| `423003` | 403  | 当前身份类型无权执行服务点数操作                  |
+| `423004` | 404  | 组织、需求或节点不存在，或 Hub User 不是组织成员  |
+| `423005` | 409  | `expected_lock_version` 已过期                    |
+| `423006` | 409  | 余额不足，写入会使余额为负                        |
+| `423007` | 409  | 超出任务额度，累计扣除工时将超过 X                |
+| `423008` | 409  | 节点不可扣除：不在正式版本、是 Summary 或 X 为空  |
 | `500000` | 500  | 未处理的服务错误                                  |
 | `500000` | 503  | 数据库等依赖不可用                                |
 
 Graph 错误在统一响应的 `code` 字段使用稳定字符串，例如 `GRAPH_REVISION_CONFLICT`、`GRAPH_MUTATION_ID_CONFLICT`、`GRAPH_INVALID` 和 `GRAPH_NODE_HAS_EDGES`；定位到具体 operation 时同时返回 JSON Pointer `path` 和结构化 `details`。其他参数校验、领域错误和数据库唯一约束映射为稳定数字错误码，不能把 SQL 错误内容返回给客户端。
+
+### 6.10 服务点数 API
+
+Hub User 版本只读并校验 Membership；Admin 版本位于 `/api/v1/admin` 前缀，使用独立 Router。
+
+| 方法   | 内部路径（`/api/v1` 之后）                                            | Admin | Hub User | 说明                                                          |
+| ------ | --------------------------------------------------------------------- | ----- | -------- | ------------------------------------------------------------- |
+| `GET`  | `/organizations/{id}/service-point-account`                           | 是    | 是       | 余额与 `lock_version`；无账户行时返回 0 与 `updated_at: null` |
+| `GET`  | `/organizations/{id}/service-point-entries`                           | 是    | 是       | 组织流水，按时间倒序分页，可按 `kind` 过滤                    |
+| `POST` | `/admin/organizations/{id}/service-point-entries`                     | 是    | 否       | 充值或调整，携带 `expected_lock_version`                      |
+| `POST` | `/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/deductions` | 是    | 否       | 按任务节点扣除，提交 `work_minutes` 与 `rate_type`            |
+| `GET`  | `/delivery-requests/{id}/task-graph/nodes/{nodeRef}/deductions`       | 是    | 是       | 节点扣费记录；节点已从正式版本删除时仍可查询                  |
+| `GET`  | `/delivery-requests/{id}/deductions`                                  | 是    | 是       | 需求扣费记录                                                  |
+| `GET`  | `/delivery-requests/{id}/service-point-usage`                         | 是    | 是       | 正式版本各 task 节点的 X、已扣、剩余与账户信息                |
+
+对外只暴露 `node_ref`，不暴露 `task_node_id`；`actor_admin_user_id` 只在 Admin 响应中返回。需求子资源
+接受可选 `organization_id` 作为组织边界，CLI 调用时由 Gateway 强制要求。
 
 ## 7. 权限矩阵
 
@@ -642,6 +704,8 @@ Graph 错误在统一响应的 `code` 字段使用稳定字符串，例如 `GRAP
 | 变更 Delivery Request 状态    | 否   | 否               | 否                    | 404                | 全部七种状态                 |
 | 创建 Task Node 评论           | 否   | 否               | 否                    | 404                | 是，须指定 Developer Profile |
 | 读取 Task Node 评论           | 否   | 是               | 是                    | 404                | 是                           |
+| 充值/调整/扣除服务点数        | 否   | 否               | 否                    | 404                | 是                           |
+| 读取服务点数余额、流水与扣费  | 否   | 是               | 是                    | 404                | 是                           |
 | 读取 Developer Profile        | 否   | 对外只读         | 对外只读              | 对外只读           | 后台只读                     |
 | 创建/修改 Developer Profile   | 否   | 否               | 否                    | 否                 | 是                           |
 
@@ -717,6 +781,7 @@ apps/hub-worker/src/
 │   ├── task-graph/           # graph-document/v3 只读投影与 ref 解析
 │   ├── task-execution/       # 跨版本共享的节点执行态
 │   ├── task-discussion/      # 节点评论
+│   ├── service-point/        # 组织服务点数账户、流水与按任务扣除
 │   └── shared/
 └── platform/
     ├── bootstrap/

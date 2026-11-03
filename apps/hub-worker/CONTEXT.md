@@ -41,3 +41,18 @@ _Avoid_: Project, workflow definition
 **Graph Mutation**:
 An atomic, revision-checked and idempotent batch of explicit task-graph operations. It is validated against the final in-memory graph before persistence.
 _Avoid_: JSON Patch, full graph replacement
+
+**Service Point Account**:
+An Organization's balance of service time, counted in whole minutes (1 point = 1 minute). Only Admin Users change it, by
+appending ledger entries; Hub Users and their CLI read it.
+_Avoid_: Wallet, credit, subscription quota, user balance
+
+**Service Point Ledger Entry**:
+An append-only record of a grant, an adjustment or a task deduction. Entries are never edited or reversed; a mistaken
+deduction is compensated with a new grant.
+_Avoid_: Transaction, refund, reversal
+
+**Task Deduction**:
+An Admin-entered charge of Y work minutes against one task node, weighted by a server-side `workday` or `weekend`
+multiplier. The node's cumulative Y may not exceed its estimate X in the current Published Version.
+_Avoid_: Time entry, billing event, automatic deduction

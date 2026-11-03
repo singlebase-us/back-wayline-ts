@@ -10,6 +10,7 @@ import type { OrganizationService } from "../../organization/service/organizatio
 import type { InvitationService } from "../../organization/service/invitation-service";
 import type { DeveloperProfileService } from "../../developer-profile/service/developer-profile-service";
 import type { DeliveryRequestContextQuery } from "../../delivery-request/service/delivery-request-context-query";
+import type { ServicePointService } from "../../service-point/service/service-point-service";
 import type { TaskDiscussionService } from "../service/task-discussion-service";
 
 const requestId = "10000000-0000-4000-8000-000000000001";
@@ -29,6 +30,7 @@ function fixture() {
     organizations: mockPort<OrganizationService>(),
     invitations: mockPort<InvitationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
+    servicePoints: mockPort<ServicePointService>(),
   };
   return {
     services,

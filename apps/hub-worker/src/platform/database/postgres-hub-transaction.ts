@@ -9,6 +9,7 @@ import { PostgresOrganizationInvitationRepository } from "../../module/organizat
 import { PostgresOrganizationRepository } from "../../module/organization/infra/postgres-organization-repository";
 import { PostgresTaskExecutionStore } from "../../module/task-execution/infra/postgres-task-execution-store";
 import { PostgresTaskDiscussionStore } from "../../module/task-discussion/infra/postgres-task-discussion-store";
+import { PostgresServicePointStore } from "../../module/service-point/infra/postgres-service-point-store";
 import type { OrganizationAccessCache, WorkflowVersionCache } from "../../module/shared/app/cache";
 import type { HubRepositories, HubTransaction } from "./hub-repositories";
 import type { PostgresClient, PostgresDatabase, PostgresDatabaseProvider } from "./postgres-client";
@@ -43,6 +44,7 @@ export class PostgresHubTransaction implements HubTransaction {
           : workflow,
         deliveryRequests: new PostgresDeliveryRequestRepository(provider),
         taskDiscussions: new PostgresTaskDiscussionStore(provider),
+        servicePoints: new PostgresServicePointStore(provider),
         audits: new PostgresAuditRepository(provider),
       });
     });

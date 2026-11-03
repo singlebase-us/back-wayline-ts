@@ -10,6 +10,7 @@ import type {
 import type { WorkflowStore } from "../../delivery-request/domain/workflow-store";
 import type { TaskExecutionStore } from "../../task-execution/domain/store";
 import type { TaskDiscussionStore } from "../../task-discussion/domain/store";
+import type { ServicePointStore } from "../../service-point/domain/store";
 
 export interface Transaction<Repositories> {
   run<T>(operation: (repositories: Repositories) => Promise<T>): Promise<T>;
@@ -59,6 +60,13 @@ export interface TaskDiscussionRepositories extends AuditedRepositories {
   taskDiscussions: TaskDiscussionStore;
 }
 
+export interface ServicePointRepositories extends AuditedRepositories {
+  organizationAccess: OrganizationAccessPolicy;
+  deliveryRequests: DeliveryRequestRepository;
+  workflow: WorkflowStore;
+  servicePoints: ServicePointStore;
+}
+
 export type WorkflowRepositories = DeliveryRequestRepositories & TaskGraphRepositories;
 export type WorkflowTransaction = Transaction<WorkflowRepositories>;
 export type DeliveryRequestContextTransaction = Transaction<
@@ -72,3 +80,4 @@ export type DeliveryRequestTransaction = Transaction<DeliveryRequestRepositories
 export type TaskGraphTransaction = Transaction<TaskGraphRepositories>;
 export type TaskExecutionTransaction = Transaction<TaskExecutionRepositories>;
 export type TaskDiscussionTransaction = Transaction<TaskDiscussionRepositories>;
+export type ServicePointTransaction = Transaction<ServicePointRepositories>;

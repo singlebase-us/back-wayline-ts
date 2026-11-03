@@ -7,6 +7,7 @@ import type { DeliveryRequestService } from "../service/delivery-request-service
 import { WorkflowService } from "../service/workflow-service";
 import type { TaskGraphService } from "../../task-graph/service/task-graph-service";
 import type { TaskExecutionService } from "../../task-execution/service/task-execution-service";
+import type { ServicePointService } from "../../service-point/service/service-point-service";
 import type { TaskDiscussionService } from "../../task-discussion/service/task-discussion-service";
 import type { OrganizationService } from "../../organization/service/organization-service";
 import type { InvitationService } from "../../organization/service/invitation-service";
@@ -28,6 +29,7 @@ function fixture() {
     organizations: mockPort<OrganizationService>(),
     invitations: mockPort<InvitationService>(),
     developerProfiles: mockPort<DeveloperProfileService>(),
+    servicePoints: mockPort<ServicePointService>(),
   };
   return {
     services,

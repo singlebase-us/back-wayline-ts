@@ -24,6 +24,8 @@ import { createAdminTaskExecutionRouter } from "../../module/task-execution/cont
 import { createTaskExecutionRouter } from "../../module/task-execution/controller/task-execution-router";
 import { createAdminTaskDiscussionRouter } from "../../module/task-discussion/controller/admin-task-discussion-router";
 import { createTaskDiscussionRouter } from "../../module/task-discussion/controller/task-discussion-router";
+import { createAdminServicePointRouter } from "../../module/service-point/controller/admin-service-point-router";
+import { createServicePointRouter } from "../../module/service-point/controller/service-point-router";
 import type { HubTransaction } from "../database/hub-repositories";
 import type { CacheStore, OrganizationAccessCache } from "../../module/shared/app/cache";
 import type { UserDirectory } from "../../module/organization/domain/user-directory";
@@ -104,6 +106,8 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createAdminTaskExecutionRouter(services.taskExecutions));
   app.route("/", createTaskDiscussionRouter(services.taskDiscussions));
   app.route("/", createAdminTaskDiscussionRouter(services.taskDiscussions));
+  app.route("/", createServicePointRouter(services.servicePoints));
+  app.route("/", createAdminServicePointRouter(services.servicePoints));
   return app;
 }
 
