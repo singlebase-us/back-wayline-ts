@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { beforeAll, beforeEach, afterAll, describe, it, expect } from "vitest";
 import { ActorType } from "@wayline/common/identity";
 import { DeliveryRequestService } from "../../module/delivery-request/service/delivery-request-service";
+import { DeliveryRequestContextQuery } from "../../module/delivery-request/service/delivery-request-context-query";
 import { WorkflowService } from "../../module/delivery-request/service/workflow-service";
 import { TaskGraphService } from "../../module/task-graph/service/task-graph-service";
 import { TaskExecutionService } from "../../module/task-execution/service/task-execution-service";
@@ -24,6 +25,7 @@ const workflow = new WorkflowService(transaction);
 const requests = new DeliveryRequestService(transaction);
 const graphs = new TaskGraphService(transaction);
 const executions = new TaskExecutionService(transaction);
+const contexts = new DeliveryRequestContextQuery(transaction);
 const user = { type: ActorType.HubUser, id: crypto.randomUUID() };
 const admin = { type: ActorType.AdminUser, id: crypto.randomUUID() };
 const agent: WorkflowActor = { type: "agent", id: crypto.randomUUID() };
@@ -1005,5 +1007,69 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
     await expect(
       workflow.listVersions(user, request.id, { limit: 1, cursor: "garbage" }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("lets the Admin CLI read context and restore a historical version without a lease", async () => {
+    const { version: first } = await candidate(payload("First plan"));
+    const after = await requests.getDeliveryRequest(user, request.id);
+    const second = await workflow.submitVersion(
+      user,
+      request.id,
+      {
+        expected_current_version_id: after.currentVersionId,
+        source: { type: "payload", payload: payload("Second plan") },
+      },
+      "test",
+    );
+
+    const context = await contexts.get(admin, request.id);
+    expect(context.currentUserRole).toBeNull();
+    expect(context.organization.id).toBe(organizationId);
+    expect(context.current.id).toBe(second.id);
+
+    const restored = await workflow.submitVersion(
+      admin,
+      request.id,
+      { expected_current_version_id: second.id, source: { type: "version", version_id: first.id } },
+      "test",
+    );
+    expect(restored).toMatchObject({
+      createdByType: "admin",
+      description: `Restored from ${first.id}`,
+      contentHash: first.contentHash,
+    });
+    expect((await requests.getDeliveryRequest(admin, request.id)).currentVersionId).toBe(
+      restored.id,
+    );
+
+    await expect(
+      workflow.submitVersion(
+        admin,
+        request.id,
+        {
+          expected_current_version_id: second.id,
+          source: { type: "version", version_id: first.id },
+        },
+        "stale",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const other = await requests.createDeliveryRequest(
+      user,
+      organizationId,
+      { title: "Other", description: "" },
+      "test",
+    );
+    await expect(
+      workflow.submitVersion(
+        admin,
+        request.id,
+        {
+          expected_current_version_id: restored.id,
+          source: { type: "version", version_id: other.currentVersionId },
+        },
+        "foreign",
+      ),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

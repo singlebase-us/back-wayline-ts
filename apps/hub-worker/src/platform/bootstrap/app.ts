@@ -13,6 +13,7 @@ import { OssAvatarStorage } from "../../module/developer-profile/infra/oss-avata
 import { createAdminDeliveryRequestRouter } from "../../module/delivery-request/controller/admin-delivery-request-router";
 import { createDeliveryRequestRouter } from "../../module/delivery-request/controller/delivery-request-router";
 import { createOfflineWorkflowRouter } from "../../module/delivery-request/controller/offline-workflow-router";
+import { createAdminOfflineWorkflowRouter } from "../../module/delivery-request/controller/admin-offline-workflow-router";
 import { PostgresReadinessProbe } from "../../module/health/infra/postgres-readiness-probe";
 import { createAdminOrganizationRouter } from "../../module/organization/controller/admin-organization-router";
 import { createOrganizationRouter } from "../../module/organization/controller/organization-router";
@@ -97,6 +98,10 @@ export function createHubApp(dependencies: HubAppDependencies): OpenAPIHono {
   app.route("/", createDeliveryRequestRouter(services.deliveryRequests));
   app.route("/", createAdminDeliveryRequestRouter(services.deliveryRequests));
   app.route("/", createOfflineWorkflowRouter(services.deliveryRequestContext, services.workflow));
+  app.route(
+    "/",
+    createAdminOfflineWorkflowRouter(services.deliveryRequestContext, services.workflow),
+  );
   app.route("/", createAgentWorkflowRouter(services.workflow, dependencies.agentApiKey));
   app.route("/", createWorkflowRouter(services.workflow, ActorType.HubUser));
   app.route("/", createWorkflowRouter(services.workflow, ActorType.AdminUser));

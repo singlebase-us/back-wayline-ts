@@ -226,6 +226,62 @@ describe("workflow HTTP contracts", () => {
     expect(paths["/api/v1/delivery-requests/{id}/context"]?.get).toBeDefined();
     expect(paths["/api/v1/delivery-requests/{id}/version-submissions"]?.post).toBeDefined();
     expect(Object.keys(paths).some((path) => path.startsWith("/api/v1/agent/"))).toBe(false);
+
+    // The User offline entry accepts only full payloads; restoring history stays an Admin source.
+    const restoreAsUser = await app.request(
+      `/api/v1/delivery-requests/${id}/version-submissions`,
+      body({
+        expected_current_version_id: versionId,
+        source: { type: "version", version_id: versionId },
+      }),
+    );
+    expect(restoreAsUser.status).toBe(400);
+    expect(services.workflow.submitVersion).toHaveBeenCalledTimes(1);
+
+    // Admin CLI: the same context without a membership role, and payload or historical sources.
+    const adminHeaders = { "X-Admin-ID": id };
+    vi.mocked(services.deliveryRequestContext.get).mockResolvedValue({
+      ...(await services.deliveryRequestContext.get(null, id)),
+      currentUserRole: null,
+    });
+    const adminContext = await app.request(`/api/v1/admin/delivery-requests/${id}/context`, {
+      headers: adminHeaders,
+    });
+    expect(adminContext.status).toBe(200);
+    const adminBody = await adminContext.json<{
+      data: { organization: Record<string, unknown> };
+    }>();
+    expect(adminBody.data.organization).toMatchObject({ id: organizationId, name: "Wayline" });
+    expect(adminBody.data.organization).not.toHaveProperty("current_user_role");
+    expect(services.deliveryRequestContext.get).toHaveBeenLastCalledWith(
+      { type: ActorType.AdminUser, id },
+      id,
+    );
+
+    for (const source of [
+      { type: "payload", payload },
+      { type: "version", version_id: versionId },
+    ]) {
+      const adminInput = { expected_current_version_id: versionId, source };
+      const response = await app.request(
+        `/api/v1/admin/delivery-requests/${id}/version-submissions`,
+        body(adminInput, adminHeaders),
+      );
+      expect(response.status).toBe(201);
+      expect(services.workflow.submitVersion).toHaveBeenLastCalledWith(
+        { type: ActorType.AdminUser, id },
+        id,
+        adminInput,
+        expect.any(String),
+      );
+    }
+    expect(paths["/api/v1/admin/delivery-requests/{id}/context"]?.get).toBeDefined();
+    expect(paths["/api/v1/admin/delivery-requests/{id}/version-submissions"]?.post).toBeDefined();
+
+    const adminAsUser = await app.request(`/api/v1/admin/delivery-requests/${id}/context`, {
+      headers: { "X-User-ID": id },
+    });
+    expect(adminAsUser.status).toBe(403);
   });
 
   it("exposes lease, save and restore routes to Hub users", async () => {

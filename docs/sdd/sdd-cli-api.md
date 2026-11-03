@@ -216,8 +216,11 @@ Admin API 或直接发布接口。服务点数只读接口会暴露余额与节�
 
 ## 6. Admin CLI API
 
-下表是尚未实现的设计：Hub 目前只在 User 前缀注册 `/context` 与 `/version-submissions`
-（`createOfflineWorkflowRouter` 使用完整绝对路径），Admin 前缀没有对应入口。
+Admin 的 `/context` 与 `/version-submissions` 由独立的 `createAdminOfflineWorkflowRouter` 注册，与 User 的
+`createOfflineWorkflowRouter` 共用 `DeliveryRequestContextQuery`、`WorkflowService.submitVersion` 与上下文
+Presenter。Admin 上下文中的 Organization 使用后台表示，不含 `current_user_role`；Admin 提交的 `source`
+可以是完整 `payload`，也可以是同一需求的历史 `version`（生成新的 Current，默认说明为
+`Restored from <id>`）。User 离线入口仍只接受 `payload`。
 
 Admin CLI 复用现有 `/api/v1/admin` API，不复制只读和执行态端点。仅新增一个与在线保存语义不同的
 Version Submission 入口：
@@ -348,7 +351,8 @@ Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接�
 5. **已完成：**共享 `WorkflowService.submitVersion`、Version Submission DTO 与并发校验，不增加幂等
    存储；
 6. **已完成：**User CLI 的 Version/Change API 接入；
-7. 接入 Admin 无 Lease Version Submission，并回归在线 Lease 保存；
+7. **已完成：**接入 Admin 无 Lease Version Submission（payload / 历史 Version source）与 Admin context，
+   在线 Lease 保存不变；
 8. **已完成：**Task Graph、Execution、Developer Profile 和 Discussion 只读路由进入 CLI 白名单；
 9. **已完成：**CLI 复用 Hub 完整 OpenAPI，不生成 Agent 子集文档；
 10. 新链路稳定后移除旧 Internal Agent API、共享密钥和 `source_agent_analysis_id`；

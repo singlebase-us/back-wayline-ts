@@ -603,8 +603,11 @@ changes/{id}/commands、task-graph、task-execution），另有 Admin 专属：
 | `PATCH`        | `/api/v1/admin/delivery-requests/{id}/task-execution/nodes/{nodeRef}`      | 后台更新状态、优先级、排期与负责人                                 |
 | `GET` / `POST` | `/api/v1/admin/delivery-requests/{id}/task-graph/nodes/{nodeRef}/comments` | 后台读取评论，或代表 Developer Profile 创建评论                    |
 | `GET`          | `/api/v1/admin/delivery-requests/{id}/task-graph/comments`                 | 后台按 `node_refs` 批量读取节点评论，响应内嵌评论作者              |
+| `GET`          | `/api/v1/admin/delivery-requests/{id}/context`                             | Admin CLI 一致性分析上下文，组织为后台表示                         |
+| `POST`         | `/api/v1/admin/delivery-requests/{id}/version-submissions`                 | Admin CLI 无 Lease 提交完整 payload 或以历史版本生成新 Current     |
 
-Admin 没有离线 `context` / `version-submissions` 入口，写入必须取得 Edit Lease。历史设计中的
+在线 Admin 编辑器仍须取得 Edit Lease；离线 `version-submissions` 只服务 Admin CLI，DTO 中不存在
+`lease_token`。历史设计中的
 `delivery-requests/{id}/revisions`、`task-graph/mutation-previews`、`task-graph/mutations` 及其
 `base_revision`、`graphRevision` 语义均无实现，请求会落到 404。
 

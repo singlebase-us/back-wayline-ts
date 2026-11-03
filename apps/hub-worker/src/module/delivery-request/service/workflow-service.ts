@@ -5,7 +5,7 @@ import type {
   SaveVersionInput,
   CreateChangeInput,
   ChangeCommand,
-  OfflineVersionSubmission,
+  VersionSubmission,
 } from "../app/workflow-dto";
 import {
   canonicalPayload,
@@ -454,13 +454,21 @@ export class WorkflowService {
   async submitVersion(
     actor: WorkflowActor | null,
     id: string,
-    input: OfflineVersionSubmission,
+    input: VersionSubmission,
     requestId: string,
   ): Promise<DeliveryRequestVersion> {
     if (actor?.type === "agent") throw errors.forbidden;
     return this.access(actor, id, async (repos, request, owner) => {
       if (request.currentVersionId !== input.expected_current_version_id) throw errors.conflict;
-      const payload = canonicalPayload(input.source.payload);
+      let description = input.description ?? null;
+      let source = input.source.type === "payload" ? input.source.payload : null;
+      if (input.source.type === "version") {
+        // 历史版本必须属于同一个需求；复制其结构生成新的 Current，不改写历史。
+        const historical = await this.version(repos, id, input.source.version_id);
+        source = historical.versionPayload;
+        description ??= `Restored from ${historical.id}`;
+      }
+      const payload = canonicalPayload(source!);
       const now = await repos.workflow.now();
       const version: DeliveryRequestVersion = {
         id: crypto.randomUUID(),
@@ -468,7 +476,7 @@ export class WorkflowService {
         versionPayload: payload,
         contentHash: await payloadHash(payload),
         name: input.name ?? null,
-        description: input.description ?? null,
+        description,
         isAutosaved: false,
         sourceAgentAnalysisId: null,
         createdByType: owner.type,
