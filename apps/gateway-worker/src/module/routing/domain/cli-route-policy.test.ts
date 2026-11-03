@@ -39,4 +39,22 @@ describe("CLI route policy", () => {
       ),
     ).toBe(true);
   });
+
+  it("allows read-only service point routes and keeps writes admin-only", () => {
+    const organization = "/hub/api/v1/organizations/10000000-0000-4000-8000-000000000001";
+    const request = "/hub/api/v1/delivery-requests/10000000-0000-4000-8000-000000000002";
+    expect(isCliRouteAllowed("GET", url(`${organization}/service-point-account`))).toBe(true);
+    expect(isCliRouteAllowed("GET", url(`${organization}/service-point-entries`))).toBe(true);
+    expect(isCliRouteAllowed("POST", url(`${organization}/service-point-entries`))).toBe(false);
+    for (const suffix of ["deductions", "service-point-usage", "task-graph/nodes/n_A/deductions"]) {
+      expect(isCliRouteAllowed("GET", url(`${request}/${suffix}`))).toBe(false);
+      expect(isCliRouteAllowed("GET", url(`${request}/${suffix}?organization_id=1`))).toBe(true);
+    }
+    expect(
+      isCliRouteAllowed(
+        "POST",
+        url(`${request}/task-graph/nodes/n_A/deductions?organization_id=1`),
+      ),
+    ).toBe(false);
+  });
 });

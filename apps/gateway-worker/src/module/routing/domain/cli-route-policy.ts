@@ -16,7 +16,8 @@ const resourceRules: readonly CliRouteRule[] = [
   { method: "GET", pattern: /^\/hub\/api\/v1\/organizations(?:\/[^/]+)?$/u },
   {
     method: "GET",
-    pattern: /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests)$/u,
+    pattern:
+      /^\/hub\/api\/v1\/organizations\/[^/]+\/(?:task-groups|delivery-requests|service-point-account|service-point-entries)$/u,
   },
   {
     method: "POST",
@@ -42,7 +43,7 @@ const resourceRules: readonly CliRouteRule[] = [
   {
     method: "GET",
     pattern:
-      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:context|versions|version-diff|changes|task-graph|task-execution)$/u,
+      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/(?:context|versions|version-diff|changes|task-graph|task-execution|deductions|service-point-usage)$/u,
     organizationBounded: true,
   },
   {
@@ -67,7 +68,8 @@ const resourceRules: readonly CliRouteRule[] = [
   },
   {
     method: "GET",
-    pattern: /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-graph\/nodes\/[^/]+\/comments$/u,
+    pattern:
+      /^\/hub\/api\/v1\/delivery-requests\/[^/]+\/task-graph\/nodes\/[^/]+\/(?:comments|deductions)$/u,
     organizationBounded: true,
   },
   { method: "GET", pattern: /^\/hub\/api\/v1\/developer-profiles(?:\/[^/]+)?$/u },

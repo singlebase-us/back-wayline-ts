@@ -182,23 +182,26 @@ User CLI 不使用独立 Agent API，也不产生第三种业务身份。它持�
 继续执行相同的 Membership、领域权限和乐观并发校验。Delivery Request 子资源通过必填或可选的
 `organization_id` Query 提供显式 Organization boundary，防止客户端仅凭资源 UUID 跨组织定位。
 
-| 方法           | 路径                                                                                    | Service                           |
-| -------------- | --------------------------------------------------------------------------------------- | --------------------------------- |
-| GET            | `/organizations`、`/organizations/{organizationId}`                                     | `OrganizationService`             |
-| GET / POST     | `/organizations/{organizationId}/task-groups`                                           | `DeliveryRequestService`          |
-| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                        | `DeliveryRequestService`          |
-| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                     | `DeliveryRequestService`          |
-| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                            | `DeliveryRequestService`          |
-| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                    | `DeliveryRequestService`          |
-| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                 | `DeliveryRequestService.move`     |
-| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                    | `DeliveryRequestContextQuery.get` |
-| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`        | `WorkflowService.submitVersion`   |
-| GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源 | `WorkflowService`                 |
-| GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`  | 对应读取 Service                  |
-| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                       | `DeveloperProfileService`         |
+| 方法           | 路径                                                                                                                    | Service                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| GET            | `/organizations`、`/organizations/{organizationId}`                                                                     | `OrganizationService`             |
+| GET / POST     | `/organizations/{organizationId}/task-groups`                                                                           | `DeliveryRequestService`          |
+| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                                                        | `DeliveryRequestService`          |
+| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                                                     | `DeliveryRequestService`          |
+| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                                                            | `DeliveryRequestService`          |
+| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                                                    | `DeliveryRequestService`          |
+| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                                                 | `DeliveryRequestService.move`     |
+| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                                                    | `DeliveryRequestContextQuery.get` |
+| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`                                        | `WorkflowService.submitVersion`   |
+| GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源                                 | `WorkflowService`                 |
+| GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`                                  | 对应读取 Service                  |
+| GET            | `/organizations/{organizationId}/service-point-account`、`service-point-entries`                                        | `ServicePointService`             |
+| GET            | `/delivery-requests/{deliveryRequestId}/deductions`、`service-point-usage`、节点 `deductions`（均需 `organization_id`） | `ServicePointService`             |
+| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                                                       | `DeveloperProfileService`         |
 
-Gateway 白名单不包含 Organization 写入、Lease、Task Execution 写入、评论写入、Developer Profile 治理、
-Admin API 或直接发布接口。普通浏览器 Access JWT 不受 CLI 白名单约束，仍按 User API 自身权限运行。
+Gateway 白名单不包含 Organization 写入、Lease、Task Execution 写入、评论写入、服务点数写入、Developer Profile 治理、
+Admin API 或直接发布接口。服务点数只读接口会暴露余额与节点已扣工时，估算类 Skill 不得调用（见
+[服务工时 PRD §9](../prd/prd-service-hour.md#9-agent-估算公平性)）。普通浏览器 Access JWT 不受 CLI 白名单约束，仍按 User API 自身权限运行。
 
 ## 6. Admin CLI API
 
