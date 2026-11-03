@@ -63,7 +63,7 @@ Delivery Request 标题和需求描述独立更新，不进入图 Version。Web 
 `PATCH /api/v1/delivery-requests/{id}/content`，Admin 使用
 `PATCH /api/v1/admin/delivery-requests/{id}/content`，User CLI 复用 Web User API，并通过
 `organization_id` Query 提供显式组织范围。两个 API 复用同一内容更新用例并提交
-`expected_lock_version`；CLI 请求还受 Gateway method/path 白名单约束，且 Organization、Delivery
+`expected_lock_version`；CLI 请求还受 Hub 接口级 CLI 声明约束，且 Organization、Delivery
 Request 归属和当前 Membership 必须一致。
 
 节点 ref 满足 `^n_[A-Z0-9]{6,61}$`，边 ref 满足 `^e_[A-Z0-9]{6,61}$`。ref 跨所有 Version 稳定且不得复用；同一 ref 的节点类型不得改变。
@@ -134,7 +134,7 @@ User 侧只读评论，尚不提供创建入口；评论创建目前仅 Admin �
 
 ## CLI 专用入口
 
-User CLI 经 Gateway method/path 白名单访问，读取上下文与提交版本各一个：
+User CLI 经 Hub 声明对 CLI 开放的接口访问，读取上下文与提交版本各一个：
 
 ```text
 GET  /api/v1/delivery-requests/{id}/context

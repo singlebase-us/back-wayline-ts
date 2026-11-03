@@ -25,6 +25,12 @@ export enum TrustedActorFailure {
   ConflictingHeaders = "conflicting_headers",
   UnexpectedType = "unexpected_type",
   InvalidId = "invalid_id",
+  CliNotAllowed = "cli_not_allowed",
+}
+
+export interface TrustedActorOptions {
+  /** CLI 凭据默认被拒绝；只有显式声明对 CLI 开放的接口才传 true。 */
+  allowCli?: boolean;
 }
 
 export type TrustedActorResult =
@@ -35,11 +41,15 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 export function resolveTrustedActor(
   headers: Headers,
   expectedType?: ActorType,
+  options: TrustedActorOptions = {},
 ): TrustedActorResult {
   const userId = headerValue(headers, internalHeaders.userId);
   const adminId = headerValue(headers, internalHeaders.adminId);
 
   if (userId && adminId) return failure(TrustedActorFailure.ConflictingHeaders);
+  if (!options.allowCli && isTrustedCliRequest(headers)) {
+    return failure(TrustedActorFailure.CliNotAllowed);
+  }
 
   let actor: ActorContext | null = null;
   if (userId) {
@@ -55,6 +65,14 @@ export function resolveTrustedActor(
   if (!uuidPattern.test(actor.id)) return failure(TrustedActorFailure.InvalidId);
 
   return { success: true, actor };
+}
+
+/** Gateway 只为 CLI 凭据注入 X-Auth-* 头，并剥离客户端自带的同名头；出现任一即视为 CLI 请求。 */
+export function isTrustedCliRequest(headers: Headers): boolean {
+  return Boolean(
+    headerValue(headers, internalHeaders.authClientId) ||
+    headerValue(headers, internalHeaders.authSessionId),
+  );
 }
 
 export function resolveTrustedCliAuthorization(headers: Headers): CliAuthorizationContext | null {

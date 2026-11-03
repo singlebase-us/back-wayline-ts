@@ -67,7 +67,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const groups = await service.listGroups(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
       );
       return c.json(successBody(groups.map(presentTaskGroup)), 200);
@@ -89,7 +89,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const group = await service.createGroup(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
@@ -114,7 +114,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const group = await service.updateGroup(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
@@ -136,7 +136,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const result = await service.deleteGroup(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.get("requestId"),
         boundary(c.req.valid("query").organization_id),
@@ -160,7 +160,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const request = await service.createDeliveryRequest(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
@@ -181,7 +181,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const page = await service.listDeliveryRequests(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("query"),
         c.req.valid("param").id,
       );
@@ -201,7 +201,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const request = await service.getDeliveryRequest(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         boundary(c.req.valid("query").organization_id),
       );
@@ -225,7 +225,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const request = await service.updateContent(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
@@ -251,7 +251,7 @@ export function createDeliveryRequestRouter(service: DeliveryRequestService): Op
     }),
     async (c) => {
       const request = await service.moveDeliveryRequest(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),

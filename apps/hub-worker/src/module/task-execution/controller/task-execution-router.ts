@@ -38,7 +38,7 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
       c.json(
         successBody(
           await service.get(
-            actorFromRequest(c.req.raw, ActorType.HubUser),
+            actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
             c.req.valid("param").id,
             boundary(c.req.valid("query").organization_id),
             c.req.valid("query").version_id,

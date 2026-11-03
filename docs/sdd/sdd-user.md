@@ -175,8 +175,8 @@ Actor Type 是身份种类，不是 Organization Role。
 | `DELETE` | `/api/v1/user/cli/session`                        | CLI                | 撤销当前 CLI Session                                              |
 
 CLI 设备授权链路的完整设计见 [CLI 设备授权与会话](./sdd-agent-cli-auth.md)；`/cli/activate`
-激活页由前端仓库实现，User Worker 只提供 `inspect`/`decision` 接口。Gateway 只对
-`azp=wayline-cli` 的 CLI Access JWT 放行额外的 method/path 白名单。
+激活页由前端仓库实现，User Worker 只提供 `inspect`/`decision` 接口。带 CLI 头的请求在 User Worker
+默认被拒绝（`resolveTrustedActor`），只有当前 CLI Session 的读取与撤销接口显式允许 CLI。
 
 明确不提供 `/api/v1/admin/register`。
 

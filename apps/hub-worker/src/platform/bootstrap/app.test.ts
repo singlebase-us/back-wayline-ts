@@ -76,6 +76,35 @@ describe("hub worker", () => {
     expect(services.organizations.list).toHaveBeenCalledWith(null, { limit: 20 });
   });
 
+  it("enforces per-route CLI access declarations before calling a service", async () => {
+    const { app, services } = fixture();
+    vi.mocked(services.taskGraphs.getGraph).mockResolvedValue(
+      {} as Awaited<ReturnType<TaskGraphService["getGraph"]>>,
+    );
+    const cli = {
+      "X-User-ID": ownerId,
+      "X-Auth-Client-ID": "wayline-cli",
+      "X-Auth-Session-ID": "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    };
+    const requestPath = `http://hub/api/v1/delivery-requests/${organizationId}`;
+
+    const lease = await app.request(`${requestPath}/edit-lease`, { method: "POST", headers: cli });
+    const members = await app.request(`http://hub/api/v1/organizations/${organizationId}/members`, {
+      headers: cli,
+    });
+    for (const response of [lease, members]) {
+      expect(response.status).toBe(403);
+      expect(await response.json<{ code: number }>()).toMatchObject({ code: 420008 });
+    }
+    expect(services.workflow.acquireLease).not.toHaveBeenCalled();
+    expect(services.organizations.listMembers).not.toHaveBeenCalled();
+
+    // organization_id is an optional precondition for every client, never a CLI-only requirement.
+    const graph = await app.request(`${requestPath}/task-graph`, { headers: cli });
+    expect(graph.status).toBe(200);
+    expect(services.taskGraphs.getGraph).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps user and admin organization routes separate", async () => {
     const { app, services } = fixture();
     const organization = organizationRecord();

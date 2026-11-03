@@ -59,7 +59,7 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
     }),
     async (c) => {
       const account = await service.getAccount(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentAccount(account)), 200);
@@ -78,7 +78,7 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
     }),
     async (c) => {
       const page = await service.listEntries(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("query"),
       );
@@ -99,7 +99,7 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
     async (c) => {
       const query = c.req.valid("query");
       const page = await service.listDeductions(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         undefined,
         query,
@@ -123,7 +123,7 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
       const params = c.req.valid("param");
       const query = c.req.valid("query");
       const page = await service.listDeductions(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         params.id,
         params.nodeRef,
         query,
@@ -145,7 +145,7 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
     }),
     async (c) => {
       const usage = await service.getUsage(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         boundary(c.req.valid("query").organization_id),
       );

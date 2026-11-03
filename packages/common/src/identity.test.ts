@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ActorType, resolveTrustedActor, TrustedActorFailure } from "./identity";
+import {
+  ActorType,
+  isTrustedCliRequest,
+  resolveTrustedActor,
+  TrustedActorFailure,
+} from "./identity";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const adminId = "22222222-2222-4222-8222-222222222222";
@@ -40,5 +45,30 @@ describe("resolveTrustedActor", () => {
       success: false,
       failure: expectedFailure,
     });
+  });
+
+  it("rejects CLI credentials unless the caller explicitly allows them", () => {
+    const sessionId = "33333333-3333-4333-8333-333333333333";
+    const cli = new Headers({
+      "X-User-ID": userId,
+      "X-Auth-Client-ID": "wayline-cli",
+      "X-Auth-Session-ID": sessionId,
+    });
+
+    expect(resolveTrustedActor(cli, ActorType.HubUser)).toEqual({
+      success: false,
+      failure: TrustedActorFailure.CliNotAllowed,
+    });
+    expect(resolveTrustedActor(cli, ActorType.HubUser, { allowCli: true })).toEqual({
+      success: true,
+      actor: { type: ActorType.HubUser, id: userId },
+    });
+  });
+
+  it("treats a lone CLI header as a CLI request", () => {
+    const partial = new Headers({ "X-User-ID": userId, "X-Auth-Session-ID": "x" });
+
+    expect(isTrustedCliRequest(partial)).toBe(true);
+    expect(resolveTrustedActor(partial, ActorType.HubUser)).toMatchObject({ success: false });
   });
 });

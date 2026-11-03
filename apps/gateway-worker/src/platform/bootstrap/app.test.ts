@@ -158,100 +158,46 @@ describe("gateway worker", () => {
     });
   });
 
-  it("confines CLI credentials to allowlisted User APIs and current-session routes", async () => {
-    const user = new MockFetcher(() => new Response("user"));
-    const verifier: TokenVerifier = {
-      verify: async () => ({
-        id: userId,
-        actorType: ActorType.HubUser,
-        cli: {
-          clientId: "wayline-cli",
-          sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
-        },
-      }),
-    };
-    const app = createGatewayApp({ verifier });
+  it("keeps CLI credentials away from services that do not enforce CLI access", async () => {
+    const oss = new MockFetcher(() => new Response("oss"));
+    const app = createGatewayApp({ verifier: cliVerifier() });
 
-    const forbidden = await app.request(
-      "http://gateway/user/api/v1/user/me",
-      { headers: { Authorization: "Bearer cli-access-token" } },
-      testEnv(user),
+    const response = await app.request(
+      "http://gateway/oss/api/v1/objects/sign",
+      { method: "POST", headers: { Authorization: "Bearer cli-access-token" } },
+      { ...testEnv(new MockFetcher(() => new Response("user"))), GATEWAY_OSS_SERVICE: oss },
     );
-    expect(forbidden.status).toBe(403);
-    expect(await forbidden.json<{ error: { code: string } }>()).toMatchObject({
+
+    expect(response.status).toBe(403);
+    expect(await response.json<{ error: { code: string } }>()).toMatchObject({
       error: { code: "gateway_cli_route_forbidden" },
     });
-    expect(user.requests).toHaveLength(0);
-
-    const hub = new MockFetcher(() => new Response("hub"));
-    const blockedWrite = await app.request(
-      `http://gateway/hub/api/v1/organizations/${userId}`,
-      { method: "PATCH", headers: { Authorization: "Bearer cli-access-token" } },
-      { ...testEnv(user), GATEWAY_HUB_SERVICE: hub },
-    );
-    expect(blockedWrite.status).toBe(403);
-    expect(hub.requests).toHaveLength(0);
-
-    const session = await app.request(
-      "http://gateway/user/api/v1/user/cli/session",
-      { headers: { Authorization: "Bearer cli-access-token" } },
-      testEnv(user),
-    );
-    expect(session.status).toBe(200);
-    expect(user.requests).toHaveLength(1);
+    expect(oss.requests).toHaveLength(0);
   });
 
-  it("allows CLI workflow tools but blocks online editor and organization writes", async () => {
-    const hub = new MockFetcher(() => new Response("hub"));
-    const verifier: TokenVerifier = {
-      verify: async () => ({
-        id: userId,
-        actorType: ActorType.HubUser,
-        cli: {
-          clientId: "wayline-cli",
-          sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
-        },
+  it("forwards CLI credentials to CLI-aware services with trusted CLI headers", async () => {
+    const hub = new MockFetcher((request) =>
+      Response.json({
+        userId: request.headers.get("X-User-ID"),
+        clientId: request.headers.get("X-Auth-Client-ID"),
+        sessionId: request.headers.get("X-Auth-Session-ID"),
       }),
-    };
-    const app = createGatewayApp({ verifier });
-    const env = {
-      ...testEnv(new MockFetcher(() => new Response("user"))),
-      GATEWAY_HUB_SERVICE: hub,
-    };
-    const headers = { Authorization: "Bearer cli-access-token" };
-    const allowed: Array<[string, string]> = [
-      ["GET", "/hub/api/v1/organizations"],
-      ["POST", `/hub/api/v1/organizations/${userId}/task-groups`],
-      ["PATCH", `/hub/api/v1/task-groups/${userId}?organization_id=${userId}`],
-      ["GET", `/hub/api/v1/delivery-requests/${userId}/context?organization_id=${userId}`],
-      [
-        "POST",
-        `/hub/api/v1/delivery-requests/${userId}/version-submissions?organization_id=${userId}`,
-      ],
-      [
-        "POST",
-        `/hub/api/v1/delivery-requests/${userId}/changes/${userId}/commands?organization_id=${userId}`,
-      ],
-      ["GET", `/hub/api/v1/developer-profiles/${userId}`],
-    ];
-    for (const [method, path] of allowed) {
-      expect((await app.request(`http://gateway${path}`, { method, headers }, env)).status).toBe(
-        200,
-      );
-    }
+    );
+    const app = createGatewayApp({ verifier: cliVerifier() });
 
-    const blocked: Array<[string, string]> = [
-      ["POST", "/hub/api/v1/organizations"],
-      ["POST", `/hub/api/v1/delivery-requests/${userId}/edit-lease`],
-      ["GET", `/hub/api/v1/delivery-requests/${userId}/context`],
-      ["GET", "/hub/api/v1/admin/delivery-requests"],
-    ];
-    for (const [method, path] of blocked) {
-      expect((await app.request(`http://gateway${path}`, { method, headers }, env)).status).toBe(
-        403,
-      );
-    }
-    expect(hub.requests).toHaveLength(allowed.length);
+    // Per-route CLI decisions now live in the service, so the Gateway forwards even routes
+    // the service will reject (such as the online editor lease) instead of matching paths.
+    const response = await app.request(
+      `http://gateway/hub/api/v1/delivery-requests/${userId}/edit-lease`,
+      { method: "POST", headers: { Authorization: "Bearer cli-access-token" } },
+      { ...testEnv(new MockFetcher(() => new Response("user"))), GATEWAY_HUB_SERVICE: hub },
+    );
+
+    expect(await response.json()).toEqual({
+      userId,
+      clientId: "wayline-cli",
+      sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+    });
   });
 
   it("lets browser credentials use the same User APIs without the CLI allowlist", async () => {
@@ -344,4 +290,14 @@ describe("gateway worker", () => {
 
 function rejectingVerifier(): TokenVerifier {
   return { verify: () => Promise.reject(new Error("invalid token")) };
+}
+
+function cliVerifier(): TokenVerifier {
+  return {
+    verify: async () => ({
+      id: userId,
+      actorType: ActorType.HubUser,
+      cli: { clientId: "wayline-cli", sessionId: "3a372ce7-8b2a-4074-bc85-67c66d261f62" },
+    }),
+  };
 }

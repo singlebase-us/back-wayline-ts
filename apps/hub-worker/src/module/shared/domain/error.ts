@@ -14,4 +14,5 @@ export class HubError extends Error {
 
 export const hubAccessErrors = {
   conflictingActorHeaders: new HubError(420003, 403, "forbidden"),
+  cliForbidden: new HubError(420008, 403, "CLI credentials cannot access this route"),
 } as const;

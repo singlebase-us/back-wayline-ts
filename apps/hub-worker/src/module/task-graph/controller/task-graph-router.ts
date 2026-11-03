@@ -35,7 +35,7 @@ export function createTaskGraphRouter(service: TaskGraphService): OpenAPIHono {
     }),
     async (c) => {
       const graph = await service.getGraph(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         boundary(c.req.valid("query").organization_id),
       );

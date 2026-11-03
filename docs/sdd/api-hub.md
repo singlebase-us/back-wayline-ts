@@ -96,17 +96,18 @@ Gateway 验证 JWT 后：
 }
 ```
 
-| 错误码   | HTTP | message                      | 含义                                               |
-| -------- | ---- | ---------------------------- | -------------------------------------------------- |
-| `420001` | 400  | `invalid request`            | JSON、字段、路径参数、筛选或 cursor 不合法         |
-| `420002` | 401  | `authentication required`    | 未认证或缺少当前 API 要求的可信身份                |
-| `420003` | 403  | `forbidden`                  | Actor Type 或 Organization Role 无权执行操作       |
-| `420004` | 404  | `resource not found`         | 资源不存在、已软删除，或 Hub User 不具有组织访问权 |
-| `420005` | 409  | `resource conflict`          | 非法状态转换或其他领域/唯一约束冲突                |
-| `420006` | 400  | `avatar object not found`    | 头像 OSS object path 不存在                        |
-| `420007` | 503  | `avatar storage unavailable` | OSS 服务暂时不可用                                 |
-| `500000` | 500  | `service error`              | 未处理服务错误                                     |
-| `500000` | 503  | `service unavailable`        | 数据库等依赖不可用                                 |
+| 错误码   | HTTP | message                                    | 含义                                               |
+| -------- | ---- | ------------------------------------------ | -------------------------------------------------- |
+| `420001` | 400  | `invalid request`                          | JSON、字段、路径参数、筛选或 cursor 不合法         |
+| `420002` | 401  | `authentication required`                  | 未认证或缺少当前 API 要求的可信身份                |
+| `420003` | 403  | `forbidden`                                | Actor Type 或 Organization Role 无权执行操作       |
+| `420004` | 404  | `resource not found`                       | 资源不存在、已软删除，或 Hub User 不具有组织访问权 |
+| `420005` | 409  | `resource conflict`                        | 非法状态转换或其他领域/唯一约束冲突                |
+| `420006` | 400  | `avatar object not found`                  | 头像 OSS object path 不存在                        |
+| `420007` | 503  | `avatar storage unavailable`               | OSS 服务暂时不可用                                 |
+| `420008` | 403  | `CLI credentials cannot access this route` | 接口未对 CLI 开放                                  |
+| `500000` | 500  | `service error`                            | 未处理服务错误                                     |
+| `500000` | 503  | `service unavailable`                      | 数据库等依赖不可用                                 |
 
 对于 Organization 对外详情，资源不存在、已软删除和非成员统一返回 `420004`，避免枚举其他客户组织。
 

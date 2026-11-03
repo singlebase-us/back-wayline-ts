@@ -141,8 +141,8 @@ JWT，防止已有 CLI Session 代替用户批准另一台设备。
 过期的记录可以被查询，页面不得只凭 URL 参数直接调用决策接口。
 
 Organization 不写入 Token，也不使用隐式默认 Organization。除 Organization 列表外，业务命令必须
-显式携带 Organization ID；所有 Delivery Request 及其子资源路由把 Organization ID 放入
-路径。Hub 在每个请求中重新校验 Membership，因此移除成员权限后无需等待 CLI Session 到期。
+显式携带 Organization ID，并确认 Delivery Request 及其子资源属于该 Organization（见
+[Hub CLI API 设计](./sdd-cli-api.md) §5）；Hub API 按资源 UUID 定位，不把 Organization 嵌入子资源路径。Hub 在每个请求中重新校验 Membership，因此移除成员权限后无需等待 CLI Session 到期。
 
 ### 3.3 Token 交换
 
@@ -184,8 +184,8 @@ CLI Access JWT 使用现有 RS256/JWKS 信任链，建议有效期 10 分钟，�
 ```
 
 `actor_type` 仍然只有 `user` 和 `admin`；不得增加 `agent`。只有 `azp` 与 `sid` 都存在且合法时才
-识别为 CLI Access JWT。Gateway 将 CLI JWT 限制在白名单内的 Hub User API 和当前 CLI Session
-API；普通 Web Access JWT 继续按既有规则调用同一套 User API。
+识别为 CLI Access JWT。CLI JWT 只能访问下游服务显式声明对 CLI 开放的接口（Hub User API 白名单与
+当前 CLI Session API）；普通 Web Access JWT 继续按既有规则调用同一套 User API。
 
 ### 4.2 Refresh Token
 
@@ -289,9 +289,11 @@ X-Auth-Client-ID: wayline-cli
 X-Auth-Session-ID: <sid>
 ```
 
-Gateway 在处理每个公网请求时必须先删除调用者提供的这些头，再根据已验证 Claims 重建。CLI
-Access JWT 只能访问按 HTTP 方法和路径列出的 Hub User API 白名单，以及当前 CLI Session 接口。
-普通浏览器 Access JWT 继续使用同一套 Hub User API，不受 CLI 白名单限制。第一版不提供 Scope。
+Gateway 在处理每个公网请求时必须先删除调用者提供的这些头，再根据已验证 Claims 重建，并只把 CLI
+凭据转发给执行 CLI 声明约定的服务（`user`、`hub`）。逐接口的放行由服务在取身份时声明，默认拒绝：
+`resolveTrustedActor` 遇到 `X-Auth-*` 头时除非接口传入 `allowCli`，否则失败。CLI Access JWT 因此只能
+访问声明开放的 Hub User API 与当前 CLI Session 接口。普通浏览器 Access JWT 继续使用同一套 Hub User
+API，不受 CLI 白名单限制。第一版不提供 Scope。
 
 CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，只能用于兼容性提示和审计展示，
 不能参与授权。
@@ -300,13 +302,13 @@ CLI 的 `User-Agent`、版本号和 Skill 版本都是非可信诊断信息，�
 
 CLI 通过 Gateway 的 `/hub` 路由调用 Hub 已有 `/api/v1` User API，不建立 `/api/v1/agent`
 命名空间，也不接受 `X-Internal-API-Key`。CLI 与 Web 使用相同 Actor、Service、DTO 和领域权限；
-差异仅是 Gateway 对 CLI JWT 应用更小的 method/path 白名单。具体工具与路由以 `skill-wayline`
+差异仅是 CLI JWT 只能访问 Hub 在接口上声明对 CLI 开放的子集（见 [Hub CLI API 设计](./sdd-cli-api.md) §5）。具体工具与路由以 `skill-wayline`
 仓库的 `README.md` 与 `skills/*/SKILL.md` 为准。
 
 每次请求依次验证：
 
 1. Gateway 注入的 Actor 是 Hub User；
-2. 对 CLI Token，Gateway 已验证 `azp=wayline-cli`、CLI Session ID，并确认 method/path 在白名单；
+2. 对 CLI Token，Gateway 已验证 `azp=wayline-cli`、CLI Session ID 并注入 `X-Auth-*` 头，Hub 接口已声明对 CLI 开放；
 3. Hub User 是显式 `organization_id` 或路径中目标 Organization 的有效 Member；Organization 列表只返回当前用户的有效
    Membership；
 4. Organization 可用，路径中的 Delivery Request、Task Group、Version、Change、Comment 等资源
@@ -385,7 +387,7 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 2. **已完成：**Gateway 扩展 JWT Claims、可信授权上下文和 CLI/Web 路由隔离；
 3. **已完成：**CLI 实现双二进制、`~/.wayline` 私有文件存储、登录、缓存刷新和注销；
 4. **已完成：**User Web（`front-wayline-user`）提供 `/cli/activate` 设备授权激活页；
-5. **已完成：**Gateway 为 CLI JWT 增加 User API method/path 白名单，Hub 对子资源校验显式 Organization boundary；
+5. **已完成：**CLI 白名单由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行，Hub 对子资源校验显式 Organization boundary；
 6. **已完成：**Hub 增加 context 与无 Lease、expected Current 提交用例，不增加幂等表；
 7. **已完成：**CLI 使用显式 Organization 参数调用 User API；
 8. **已完成：**Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；
@@ -499,7 +501,7 @@ sequenceDiagram
 1. **Hub User API OpenAPI：**Organization、Task Group、Delivery Request、Current Version、
    Change、执行态只读、409 冲突、分页和稳定错误码；
 2. **Organization 解析：**Organization 不进入 Token，也不使用项目偏好或用户默认值。所有 Delivery
-   Request 及子资源命令和路由显式携带 Organization ID，并由 Hub 实时检查 Membership 与归属；
+   Request 及子资源命令显式确认所属 Organization，并由 Hub 实时检查 Membership 与归属；
 3. **CLI 输出边界：**不提供全局 `--json`。`help`、`version` 和 `auth` 生命周期命令面向人类并
    输出文本；Organization、Delivery Request、Version、Diff、Change 等 Agent 业务/API
    工具命令固定输出版本化 JSON envelope，不提供文本模式。Skill 只解析 JSON，不解析人类文案；

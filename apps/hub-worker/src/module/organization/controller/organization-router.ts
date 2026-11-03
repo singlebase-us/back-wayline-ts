@@ -76,7 +76,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const page = await service.list(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("query"),
       );
       return c.json(pageBody(page.items.map(presentUserOrganization), page.nextCursor), 200);
@@ -100,7 +100,7 @@ export function createOrganizationRouter(service: OrganizationService): OpenAPIH
     }),
     async (c) => {
       const result = await service.get(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
       );
       return c.json(successBody(presentUserOrganization(result)), 200);

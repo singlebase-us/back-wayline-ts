@@ -269,6 +269,20 @@ describe("user worker", () => {
     );
   });
 
+  it("rejects CLI credentials on user routes that do not opt in", async () => {
+    const { app, service } = fixture();
+    const response = await app.request("http://user/api/v1/user/me", {
+      headers: {
+        "X-User-ID": userId,
+        "X-Auth-Client-ID": "wayline-cli",
+        "X-Auth-Session-ID": "3a372ce7-8b2a-4074-bc85-67c66d261f62",
+      },
+    });
+
+    expect(response.status).toBe(403);
+    expect(service.getHubUser).not.toHaveBeenCalled();
+  });
+
   it("does not let an existing CLI token approve another device authorization", async () => {
     const { app, cliAuth } = fixture();
     const response = await app.request(

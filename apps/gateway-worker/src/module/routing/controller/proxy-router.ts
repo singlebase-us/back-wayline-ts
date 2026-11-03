@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import type { GatewayBindings, ServiceBinding } from "../../../platform/cloudflare/bindings";
 import type { GatewayEnvironment } from "../../../platform/http/context";
 import type { GatewayErrorBody } from "../app/gateway-error-dto";
-import { isCliRouteAllowed } from "../domain/cli-route-policy";
+import { acceptsCliCredentials } from "../domain/cli-route-policy";
 import { gatewayErrors } from "../domain/errors";
 import type { GatewayErrorStatus, GatewayRoutingError } from "../domain/errors";
 import type { RouteResolver } from "../domain/route";
@@ -25,7 +25,7 @@ export function createProxyRouter(
     const route = resolver.resolve(sourceUrl.pathname);
     if (!route) return gatewayError(c, gatewayErrors.routeNotFound);
     const principal = c.get("principal");
-    if (principal?.cli && !isCliRouteAllowed(c.req.method, sourceUrl)) {
+    if (principal?.cli && !acceptsCliCredentials(route.target)) {
       return gatewayError(c, gatewayErrors.cliRouteForbidden);
     }
 

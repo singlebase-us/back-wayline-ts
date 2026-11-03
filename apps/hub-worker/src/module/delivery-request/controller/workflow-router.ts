@@ -227,7 +227,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
     async (c) => {
       const query = c.req.valid("query");
       const page = await service.listVersions(
-        actorFromRequest(c.req.raw, type),
+        actorFromRequest(c.req.raw, type, { cli: true }),
         c.req.valid("param").id,
         { limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) },
         boundary(query.organization_id),
@@ -252,7 +252,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         successBody(
           presentVersion(
             await service.getVersion(
-              actorFromRequest(c.req.raw, type),
+              actorFromRequest(c.req.raw, type, { cli: true }),
               c.req.valid("param").id,
               c.req.valid("param").versionId,
               boundary(c.req.valid("query").organization_id),
@@ -306,7 +306,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
       c.json(
         successBody(
           await service.diff(
-            actorFromRequest(c.req.raw, type),
+            actorFromRequest(c.req.raw, type, { cli: true }),
             c.req.valid("param").id,
             c.req.valid("query").before,
             c.req.valid("query").after,
@@ -337,7 +337,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         successBody(
           presentChange(
             await service.createChange(
-              actorFromRequest(c.req.raw, type),
+              actorFromRequest(c.req.raw, type, { cli: true }),
               c.req.valid("param").id,
               c.req.valid("json"),
               c.get("requestId"),
@@ -363,7 +363,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
     async (c) => {
       const query = c.req.valid("query");
       const page = await service.listChanges(
-        actorFromRequest(c.req.raw, type),
+        actorFromRequest(c.req.raw, type, { cli: true }),
         c.req.valid("param").id,
         { limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) },
         boundary(query.organization_id),
@@ -391,7 +391,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
     }),
     async (c) => {
       const result = await service.getChange(
-        actorFromRequest(c.req.raw, type),
+        actorFromRequest(c.req.raw, type, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("param").changeId,
         boundary(c.req.valid("query").organization_id),
@@ -423,7 +423,7 @@ export function createWorkflowRouter(service: WorkflowService, type: ActorType) 
         successBody(
           presentChange(
             await service.command(
-              actorFromRequest(c.req.raw, type),
+              actorFromRequest(c.req.raw, type, { cli: true }),
               c.req.valid("param").id,
               c.req.valid("param").changeId,
               c.req.valid("json"),

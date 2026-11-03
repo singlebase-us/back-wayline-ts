@@ -225,7 +225,7 @@ Delivery Request 正式版本、Task Node Identity 和审计在同一事务中�
 | `apps/hub-worker/CONTEXT.md`                                           | 补充第 3 节术语                                                                                          |
 | Task Execution 文档（可选）                                            | 为每个节点增加 `deducted_minutes` 与 `remaining_minutes`，与预估对照                                     |
 | Admin 候选 Diff（可选）                                                | 对新 X 低于已扣总量的节点给出提示（见 6.6）                                                              |
-| Gateway CLI 白名单                                                     | 开放 10.4 中 Hub User 的五个只读 GET 接口，需求子资源要求 `organization_id`                              |
+| CLI 访问声明                                                           | 10.4 中 Hub User 的五个只读 GET 接口在接口上声明对 CLI 开放                                              |
 | `skill-wayline`（外部仓库）                                            | `wayline-cli` 新增只读余额命令；按第 9 节修改 Skill                                                      |
 
 ### 10.3 数据模型
@@ -289,7 +289,7 @@ Admin 版本位于 `/api/v1/admin` 下，与 Hub User 版本使用独立 Router�
 - 扣费记录接口只返回 `task_deduction`；充值与调整只出现在组织流水中；
 - 写接口返回最新账户与本次流水，扣除额外返回该节点扣除后的额度；
 - Hub User 接口校验 Organization Membership，资源不存在、不属于该组织或非成员统一返回 404；
-- 5、6、7 支持可选的 `organization_id` Query 作为组织边界，CLI 调用时必填（Gateway `organizationBounded`）；
+- 5、6、7 支持可选的 `organization_id` Query 作为组织前置条件，对 Web 与 CLI 一视同仁；
   1、2 的组织 ID 已在路径中，不需要额外参数；3、4 不对 CLI 开放。
 
 错误码（新号段 `423xxx`）：

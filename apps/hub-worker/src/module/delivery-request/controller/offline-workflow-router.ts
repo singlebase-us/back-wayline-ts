@@ -73,7 +73,7 @@ export function createOfflineWorkflowRouter(
     }),
     async (c) => {
       const result = await contextQuery.get(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("query").organization_id,
         c.req.valid("param").id,
       );
@@ -119,7 +119,7 @@ export function createOfflineWorkflowRouter(
     }),
     async (c) => {
       const version = await workflow.submitVersion(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),

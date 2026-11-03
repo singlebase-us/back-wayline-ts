@@ -398,7 +398,8 @@ export function actorFromRequest(request: Request, expectedType: ActorType): Act
   if (result.success) return result.actor;
   if (
     result.failure === TrustedActorFailure.ConflictingHeaders ||
-    result.failure === TrustedActorFailure.UnexpectedType
+    result.failure === TrustedActorFailure.UnexpectedType ||
+    result.failure === TrustedActorFailure.CliNotAllowed
   ) {
     throw userErrors.actorForbidden;
   }

@@ -178,28 +178,46 @@ context，并比较 Current 的完整 Payload 或 `content_hash`，而不是盲�
 ## 5. User API 与 CLI 白名单
 
 User CLI 不使用独立 Agent API，也不产生第三种业务身份。它持有的 CLI Access JWT 仍表示 Hub User，
-调用与 Web 相同的 `/api/v1` User API。Gateway 根据 HTTP 方法和路径维护 CLI 白名单；Hub Service
-继续执行相同的 Membership、领域权限和乐观并发校验。Delivery Request 子资源通过必填或可选的
-`organization_id` Query 提供显式 Organization boundary，防止客户端仅凭资源 UUID 跨组织定位。
+调用与 Web 相同的 `/api/v1` User API。CLI 白名单由拥有路由的服务在接口上声明，而不是由 Gateway
+按路径集中维护：
 
-| 方法           | 路径                                                                                                                    | Service                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| GET            | `/organizations`、`/organizations/{organizationId}`                                                                     | `OrganizationService`             |
-| GET / POST     | `/organizations/{organizationId}/task-groups`                                                                           | `DeliveryRequestService`          |
-| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                                                        | `DeliveryRequestService`          |
-| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                                                     | `DeliveryRequestService`          |
-| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                                                            | `DeliveryRequestService`          |
-| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                                                    | `DeliveryRequestService`          |
-| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                                                 | `DeliveryRequestService.move`     |
-| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                                                    | `DeliveryRequestContextQuery.get` |
-| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`                                        | `WorkflowService.submitVersion`   |
-| GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源                                 | `WorkflowService`                 |
-| GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`                                  | 对应读取 Service                  |
-| GET            | `/organizations/{organizationId}/service-point-account`、`service-point-entries`                                        | `ServicePointService`             |
-| GET            | `/delivery-requests/{deliveryRequestId}/deductions`、`service-point-usage`、节点 `deductions`（均需 `organization_id`） | `ServicePointService`             |
-| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                                                       | `DeveloperProfileService`         |
+- Gateway 识别 CLI Access JWT 后注入可信的 `X-Auth-Client-ID` 与 `X-Auth-Session-ID`（并剥离客户端
+  自带的 `X-Auth-*` 头），只把 CLI 凭据转发给自行执行该约定的服务（当前为 `user` 与 `hub`），其余服务
+  （如 `oss`）直接返回 `gateway_cli_route_forbidden`；
+- `@wayline/common/identity` 的 `resolveTrustedActor` 对带 CLI 头的请求默认失败，只有显式传入
+  `allowCli` 的接口才放行；新增接口不声明即对 CLI 关闭；
+- Hub 的 `actorFromRequest(request, type, { cli: true })` 声明接口对 CLI 开放；未声明返回 `420008`。
+  服务端只区分开放与否，不按客户端类型追加参数要求。
 
-Gateway 白名单不包含 Organization 写入、Lease、Task Execution 写入、评论写入、服务点数写入、Developer Profile 治理、
+Hub Service 继续执行相同的 Membership、领域权限和乐观并发校验。资源按 UUID 定位，权限由「资源所属
+Organization + 实时 Membership」决定；有自己 UUID 的资源保持扁平路径（如 `/delivery-requests/{id}/...`），
+只有 Organization 的子集合使用嵌套路径（如 `/organizations/{id}/delivery-requests`）。
+
+`organization_id` Query 是对 Web 与 CLI 一视同仁的**可选前置条件**：携带时 Hub 断言资源属于该
+Organization，不符返回 404。它不是安全边界——用户本就只能访问自己是成员的组织——只用于防止 Agent
+拿不可信文本中的 UUID 在用户并未打算操作的另一个组织里读写。`wayline-cli` 默认为每个需求子资源
+请求携带解析出的 Organization。
+
+下表是当前声明对 CLI 开放的 Hub User API：
+
+| 方法           | 路径                                                                                          | Service                           |
+| -------------- | --------------------------------------------------------------------------------------------- | --------------------------------- |
+| GET            | `/organizations`、`/organizations/{organizationId}`                                           | `OrganizationService`             |
+| GET / POST     | `/organizations/{organizationId}/task-groups`                                                 | `DeliveryRequestService`          |
+| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                              | `DeliveryRequestService`          |
+| GET / POST     | `/organizations/{organizationId}/delivery-requests`                                           | `DeliveryRequestService`          |
+| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                                  | `DeliveryRequestService`          |
+| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                          | `DeliveryRequestService`          |
+| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                       | `DeliveryRequestService.move`     |
+| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                          | `DeliveryRequestContextQuery.get` |
+| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`              | `WorkflowService.submitVersion`   |
+| GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源       | `WorkflowService`                 |
+| GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`        | 对应读取 Service                  |
+| GET            | `/organizations/{organizationId}/service-point-account`、`service-point-entries`              | `ServicePointService`             |
+| GET            | `/delivery-requests/{deliveryRequestId}/deductions`、`service-point-usage`、节点 `deductions` | `ServicePointService`             |
+| GET            | `/developer-profiles`、`/developer-profiles/{developerProfileId}`                             | `DeveloperProfileService`         |
+
+CLI 白名单不包含 Organization 写入、Lease、Task Execution 写入、评论写入、服务点数写入、Developer Profile 治理、
 Admin API 或直接发布接口。服务点数只读接口会暴露余额与节点已扣工时，估算类 Skill 不得调用（见
 [服务工时 PRD §9](../prd/prd-service-hour.md#9-agent-估算公平性)）。普通浏览器 Access JWT 不受 CLI 白名单约束，仍按 User API 自身权限运行。
 
@@ -305,13 +323,13 @@ v2 的后继。CLI 收到冲突后必须重新读取 context；仅替换 expecte
 
 ## 10. 错误与 OpenAPI
 
-| HTTP | 稳定错误语义                                         |
-| ---- | ---------------------------------------------------- |
-| 400  | DTO、UUID、Task Graph Schema 或领域输入不合法        |
-| 401  | 未认证                                               |
-| 403  | CLI 路径不在 Gateway 白名单，或 Actor 无权执行该操作 |
-| 404  | Organization Membership、资源归属或资源本身不可见    |
-| 409  | expected Current、lock_version、Change 或 Lease 冲突 |
+| HTTP | 稳定错误语义                                           |
+| ---- | ------------------------------------------------------ |
+| 400  | DTO、UUID、Task Graph Schema 或领域输入不合法          |
+| 401  | 未认证                                                 |
+| 403  | 接口未对 CLI 开放（`420008`），或 Actor 无权执行该操作 |
+| 404  | Organization Membership、资源归属或资源本身不可见      |
+| 409  | expected Current、lock_version、Change 或 Lease 冲突   |
 
 Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接校验这份协议，不维护 Agent API
 副本。每个 CLI operation 必须有唯一 `operationId`，CLI 只依赖稳定错误码和字段，不解析错误文案。
@@ -342,4 +360,10 @@ Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接�
 7. 接入 Admin 无 Lease Version Submission，并回归在线 Lease 保存；
 8. **已完成：**Task Graph、Execution、Developer Profile 和 Discussion 只读路由进入 CLI 白名单；
 9. **已完成：**CLI 复用 Hub 完整 OpenAPI，不生成 Agent 子集文档；
-10. 新链路稳定后移除旧 Internal Agent API、共享密钥和 `source_agent_analysis_id`。
+10. 新链路稳定后移除旧 Internal Agent API、共享密钥和 `source_agent_analysis_id`；
+11. **已完成：**CLI 白名单改由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行；服务端不再
+    强制 CLI 携带 `organization_id`；
+12. `wayline-cli` 在操作需求子资源前读取 `delivery-request get` 返回的 `organization_id`，与解析出的
+    Organization 比对（按需求 ID 本地缓存），不一致即本地失败，不再依赖服务端断言；
+13. 第 12 项上线后，移除 Hub 全部 `organization_id` 可选 Query 与 `OrganizationBoundary`，API 只保留
+    UUID 定位。

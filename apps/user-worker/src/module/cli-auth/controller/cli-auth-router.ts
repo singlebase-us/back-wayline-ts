@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
   ActorType,
+  isTrustedCliRequest,
   resolveTrustedActor,
   resolveTrustedCliAuthorization,
 } from "@wayline/common/identity";
@@ -228,15 +229,16 @@ function trustedCliContext(request: Request): {
   clientId: string;
   sessionId: string;
 } {
-  const actor = resolveTrustedActor(request.headers, ActorType.HubUser);
+  const actor = resolveTrustedActor(request.headers, ActorType.HubUser, { allowCli: true });
   const cli = resolveTrustedCliAuthorization(request.headers);
   if (!actor.success || !cli || cli.clientId !== cliClient.id) throw cliAuthErrors.unauthorized;
   return { userId: actor.actor.id, clientId: cli.clientId, sessionId: cli.sessionId };
 }
 
 function trustedBrowserUserId(request: Request): string {
-  const actor = resolveTrustedActor(request.headers, ActorType.HubUser);
+  // 显式放行再判断，保留「CLI 凭据调用浏览器端接口」返回 403 而不是 401 的语义。
+  const actor = resolveTrustedActor(request.headers, ActorType.HubUser, { allowCli: true });
   if (!actor.success) throw cliAuthErrors.unauthorized;
-  if (resolveTrustedCliAuthorization(request.headers)) throw cliAuthErrors.forbidden;
+  if (isTrustedCliRequest(request.headers)) throw cliAuthErrors.forbidden;
   return actor.actor.id;
 }

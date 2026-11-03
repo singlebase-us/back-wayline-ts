@@ -431,8 +431,9 @@ MCP 不属于第一版。若后续实现，默认复用当前 Hub User 委托、
 
 - Gateway 是唯一公网后端入口，下游服务不直接暴露；
 - 所有组织资源访问必须校验调用者的 Organization Membership，不信任客户端传入的身份头；
-- CLI 可访问的 Delivery Request 及子资源路由必须显式携带 Organization ID，不提供跨组织列表或
-  省略 Organization 的全局 UUID 读取入口；
+- CLI 操作 Delivery Request 及子资源时必须确认资源属于用户选定的 Organization（当前由 CLI 携带
+  `organization_id` 前置条件，后续改为 CLI 本地比对），不提供跨组织列表；服务端按 UUID 定位资源并
+  校验 Membership，不按客户端类型追加参数要求；
 - 用户、组织和任务等服务之间不共享数据库表，不建立跨服务外键；
 - 任务图变更必须在单次业务事务内完成 DAG 校验与持久化；数据库不通过递归函数或触发器承担 DAG 业务校验；
 - Delivery Request 的 Version 快照、Current 指针移动与审计必须在同一事务中提交，既有 Version 不可被覆盖；
@@ -479,8 +480,8 @@ Developer Profile 写入；实际 Admin 操作者进入审计。
 - 数据库约束、领域模型与 API 契约保持一致；
 - 核心资源可以通过 API 创建、读取和按已确认规则修改；
 - Admin User 与 Hub User 的身份边界能够被正确执行；
-- CLI Access JWT 只能访问 Gateway method/path 白名单内的 Hub User API 和当前 CLI Session API，普通
-  Web Access JWT 不受该白名单约束，也不携带 CLI claim；
+- CLI Access JWT 只能访问服务在接口上声明对 CLI 开放的 Hub User API 和当前 CLI Session API（默认拒绝），
+  普通 Web Access JWT 不受该白名单约束，也不携带 CLI claim；
 - Refresh Token 只以 HMAC 形式保存于服务端、每次刷新原子轮换，旧 Token 重放会撤销 Session；
 - Hub User 可以创建自己所在 Organization 的 Delivery Request 并更新其标题与描述；Admin User 不能代替客户创建 Delivery Request；
 - 未授权调用方无法访问或修改不属于自己的 Organization 数据；

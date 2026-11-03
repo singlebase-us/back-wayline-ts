@@ -590,7 +590,7 @@ CLI 的 `version-submissions` 只创建 Version 并设为 Current，同时登记
 仍需在 `POST .../changes` 发起。内部 Agent 入口不能调用 `version-submissions`
 （`actor.type === "agent"` 直接 forbidden），其幂等键是 `source_agent_analysis_id`。
 
-CLI 请求经 Gateway method/path 白名单约束，且必须带 `organization_id`；Organization、Delivery
+CLI 请求只能访问 Hub 在接口上声明对 CLI 开放的路由，并默认携带可选前置条件 `organization_id`；Organization、Delivery
 Request 归属与当前 Membership 必须一致；资源及版本必须属于该 Organization 和当前请求，非成员及
 跨组织/跨请求引用返回 404。
 
@@ -701,8 +701,8 @@ CLI 使用当前 Hub User 明确授权的受限凭证。Agent 不是独立身份
 User 一侧的审批能力，但不能代表 Admin 确认。
 
 User CLI 通过 Gateway 复用 `/hub/api/v1` User API，使用 User Worker 的浏览器设备授权和受限 CLI
-Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID，并通过 HTTP
-method/path 白名单限制该凭证；Hub 继续检查实时 Organization Membership。
+Session。Gateway 验证 Access JWT 后注入可信 Hub User、client ID 和 Session ID；Hub 在接口上声明哪些
+路由对 CLI 开放（默认拒绝），并继续检查实时 Organization Membership。
 
 离线提交不依赖 Analysis ID，也不维护 `Idempotency-Key` 或额外去重表；它仅通过
 `expected_current_version_id` 保证不会覆盖已经前进的 Current。若客户端因丢失响应而无法确认提交结果，
@@ -768,7 +768,7 @@ Published 版本载荷经 `infra/cached-workflow-store.ts` 写入 Hub KV，TTL �
 - `delivery-request/infra/cached-workflow-store.test.ts`：KV 命中、未命中、异常回源与 TTL；
 - `task-discussion/task-discussion-service.test.ts`：分页、计数回写与授权；
 - HTTP 测试另覆盖 User/Admin 身份、旧内部 Agent 密钥、CLI 无租约契约、严格输入、旧路径下线和
-  OpenAPI；Gateway 测试覆盖 CLI User API 白名单，Hub 测试覆盖显式 Organization/Membership 隔离、
+  OpenAPI；Gateway 测试覆盖 CLI 只转发给 CLI-aware 服务，Hub 测试覆盖接口级 CLI 声明、显式 Organization/Membership 隔离、
   Organization 只读、CAS Version 提交、User 审批、评论写入拒绝、双确认发布和路由隔离。
 - Graph Document 不暴露数据库 UUID；契约可读性由 `make api-check` 与上述测试共同保证。
 

@@ -57,7 +57,7 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
     async (c) => {
       const params = c.req.valid("param");
       const page = await service.listComments(
-        actorFromRequest(c.req.raw, ActorType.HubUser),
+        actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         params.id,
         params.nodeRef,
         c.req.valid("query"),

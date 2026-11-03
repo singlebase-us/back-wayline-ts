@@ -641,6 +641,7 @@ Agent 内部链路另有一组 `/internal/v1/delivery-requests/{id}/workspace` �
 | `420005` | 409  | 状态转换非法或唯一约束冲突                        |
 | `420006` | 400  | 头像对象不存在                                    |
 | `420007` | 503  | 头像存储暂时不可用                                |
+| `420008` | 403  | 接口未对 CLI 凭据开放                             |
 | `422001` | 400  | 邀请邮箱格式或长度不合法                          |
 | `422002` | 409  | 邀请超出 24 小时滚动配额                          |
 | `422003` | 409  | 邀请已过期、已消费或已撤销，不可接受              |
@@ -679,7 +680,7 @@ Hub User 版本只读并校验 Membership；Admin 版本位于 `/api/v1/admin` �
 | `GET`  | `/delivery-requests/{id}/service-point-usage`                         | 是    | 是       | 正式版本各 task 节点的 X、已扣、剩余与账户信息                |
 
 对外只暴露 `node_ref`，不暴露 `task_node_id`；`actor_admin_user_id` 只在 Admin 响应中返回。需求子资源
-接受可选 `organization_id` 作为组织边界，CLI 调用时由 Gateway 强制要求。
+接受可选 `organization_id` 作为组织前置条件，对 Web 与 CLI 一视同仁。
 
 ## 7. 权限矩阵
 
