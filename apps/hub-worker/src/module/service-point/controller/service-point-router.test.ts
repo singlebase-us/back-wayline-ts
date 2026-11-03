@@ -161,7 +161,7 @@ describe("service point HTTP contracts", () => {
     expect(services.servicePoints.createEntry).not.toHaveBeenCalled();
   });
 
-  it("hides the acting admin from Hub User deduction lists and forwards the boundary", async () => {
+  it("hides the acting admin from Hub User deduction lists and ignores a legacy organization_id", async () => {
     const { app, services } = fixture();
     vi.mocked(services.servicePoints.listDeductions).mockResolvedValue({
       items: [{ entry: deductionEntry, nodeRef: "n_TASK001" }],
@@ -178,8 +178,7 @@ describe("service point HTTP contracts", () => {
       { type: "user", id: userId },
       deliveryRequestId,
       undefined,
-      { limit: 20, organization_id: organizationId },
-      { expectedOrganizationId: organizationId },
+      { limit: 20 },
     );
     const body = await response.json<{ data: { items: Array<Record<string, unknown>> } }>();
     expect(body.data.items[0]).not.toHaveProperty("actor_admin_user_id");

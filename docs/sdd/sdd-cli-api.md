@@ -55,32 +55,25 @@ interface HubCallContext {
     sessionId: string;
   };
 }
-
-interface OrganizationBoundary {
-  expectedOrganizationId?: string;
-}
 ```
 
 - Agent Router 必须同时取得 Hub User Actor 和完整 CLI Context；缺少任一项都拒绝；
 - Admin Router 必须取得 Admin User Actor。Admin CLI 第一版不创建 CLI Session；
-- `expectedOrganizationId` 由 URL path 构造，不来自业务 body；
-- Agent 子资源调用必须提供 `expectedOrganizationId`，Service/Repository 查询必须同时校验资源归属；
-- 现有 Web/Admin 路由没有 Organization path 时可以不提供该字段，由 Service 从资源反查 Organization；
-- 非成员、Organization 不匹配和跨 Delivery Request 引用统一返回 404。
+- 有自己 UUID 的资源只按 UUID 定位，Service 从资源反查所属 Organization 再校验 Membership；
+- 非成员和跨 Delivery Request 引用统一返回 404。
 
-`OrganizationBoundary` 是服务端内部参数，不进入 OpenAPI。不得让客户端提交 `scope`、`is_admin`、
-`skip_membership` 或 `skip_lease`。
+不得让客户端提交 `scope`、`is_admin`、`skip_membership` 或 `skip_lease`。
 
 ## 4. Service 复用方案
 
 | 领域                  | 共享 Service/Query                    | Web、User CLI、Admin CLI 的使用方式                                                |
 | --------------------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
 | Organization          | `OrganizationService`                 | 复用 `list/get`；Agent Router 不注册 `create/update/delete`                        |
-| Task Group            | `DeliveryRequestService`              | 复用 list/create/update/delete；Agent 调用额外传入 Organization boundary           |
+| Task Group            | `DeliveryRequestService`              | 复用 list/create/update/delete                                                     |
 | Delivery Request      | `DeliveryRequestService`              | 复用 list/get/create/move/updateContent/updateStatus，各 Router 只暴露允许的方法   |
 | CLI 聚合上下文        | `DeliveryRequestContextQuery`（新增） | User/Admin CLI 共用，同一只读事务返回 Organization、Request、Version 和开放 Change |
 | Version、Diff、Change | `WorkflowService`                     | 复用 read/diff/change；在线 `save` 与 CLI `submitVersion` 分开，底层持久化函数共用 |
-| Published Task Graph  | `TaskGraphService`                    | 三种入口共用 `getGraph`，Agent 额外校验 Organization boundary                      |
+| Published Task Graph  | `TaskGraphService`                    | 三种入口共用 `getGraph`                                                            |
 | Task Execution        | `TaskExecutionService`                | get 共用；update 仍只允许 Admin                                                    |
 | Developer Profile     | `DeveloperProfileService`             | list/get 共用；CLI Router 不注册治理写方法                                         |
 | Task Discussion       | `TaskDiscussionService`               | list 共用；create 仍只允许 Admin，并要求 Developer Profile 作者                    |
@@ -193,10 +186,10 @@ Hub Service 继续执行相同的 Membership、领域权限和乐观并发校验
 Organization + 实时 Membership」决定；有自己 UUID 的资源保持扁平路径（如 `/delivery-requests/{id}/...`），
 只有 Organization 的子集合使用嵌套路径（如 `/organizations/{id}/delivery-requests`）。
 
-`organization_id` Query 是对 Web 与 CLI 一视同仁的**可选前置条件**：携带时 Hub 断言资源属于该
-Organization，不符返回 404。它不是安全边界——用户本就只能访问自己是成员的组织——只用于防止 Agent
-拿不可信文本中的 UUID 在用户并未打算操作的另一个组织里读写。`wayline-cli` 默认为每个需求子资源
-请求携带解析出的 Organization。
+Hub 不接受也不需要 `organization_id` Query 来定位或断言资源：资源 UUID 全局唯一，操作一个资源天然就是
+在它所属的 Organization 内操作。旧版 CLI 仍会携带该参数，Hub 的 Query Schema 不是 strict，会直接忽略。
+`wayline-cli` 只在集合命令（列出或创建 Task Group、Delivery Request，读取组织服务点数）上解析
+Organization，按 UUID 定位的命令不再处理 Organization。
 
 下表是当前声明对 CLI 开放的 Hub User API：
 
@@ -204,13 +197,13 @@ Organization，不符返回 404。它不是安全边界——用户本就只能�
 | -------------- | --------------------------------------------------------------------------------------------- | --------------------------------- |
 | GET            | `/organizations`、`/organizations/{organizationId}`                                           | `OrganizationService`             |
 | GET / POST     | `/organizations/{organizationId}/task-groups`                                                 | `DeliveryRequestService`          |
-| PATCH / DELETE | `/task-groups/{taskGroupId}?organization_id=...`                                              | `DeliveryRequestService`          |
+| PATCH / DELETE | `/task-groups/{taskGroupId}`                                                                  | `DeliveryRequestService`          |
 | GET / POST     | `/organizations/{organizationId}/delivery-requests`                                           | `DeliveryRequestService`          |
-| GET            | `/delivery-requests/{deliveryRequestId}?organization_id=...`                                  | `DeliveryRequestService`          |
-| PATCH          | `/delivery-requests/{deliveryRequestId}/content?organization_id=...`                          | `DeliveryRequestService`          |
-| PUT            | `/delivery-requests/{deliveryRequestId}/task-group?organization_id=...`                       | `DeliveryRequestService.move`     |
-| GET            | `/delivery-requests/{deliveryRequestId}/context?organization_id=...`                          | `DeliveryRequestContextQuery.get` |
-| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions?organization_id=...`              | `WorkflowService.submitVersion`   |
+| GET            | `/delivery-requests/{deliveryRequestId}`                                                      | `DeliveryRequestService`          |
+| PATCH          | `/delivery-requests/{deliveryRequestId}/content`                                              | `DeliveryRequestService`          |
+| PUT            | `/delivery-requests/{deliveryRequestId}/task-group`                                           | `DeliveryRequestService.move`     |
+| GET            | `/delivery-requests/{deliveryRequestId}/context`                                              | `DeliveryRequestContextQuery.get` |
+| POST           | `/delivery-requests/{deliveryRequestId}/version-submissions`                                  | `WorkflowService.submitVersion`   |
 | GET / POST     | `/delivery-requests/{deliveryRequestId}/versions`、`version-diff`、`changes` 及其子资源       | `WorkflowService`                 |
 | GET            | `/delivery-requests/{deliveryRequestId}/task-graph`、`task-execution`、节点 `comments`        | 对应读取 Service                  |
 | GET            | `/organizations/{organizationId}/service-point-account`、`service-point-entries`              | `ServicePointService`             |
@@ -260,7 +253,6 @@ module/<domain>/app/dto.ts                    # 领域请求和响应 Schema
 module/delivery-request/app/workflow-dto.ts    # 已落地：保存、离线提交、Change 输入 Schema
 module/<domain>/controller/<domain>-http.ts    # Presenter
 module/<domain>/controller/*-router.ts         # 声明 Route 和调用 Service
-module/shared/app/context.ts                   # 已落地：OrganizationBoundary
 module/shared/controller/http.ts               # 已落地：actorFromRequest 与错误响应 Schema
 ```
 
@@ -350,8 +342,7 @@ Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接�
 
 1. **部分完成：**输入 DTO 已集中到 `app/workflow-dto.ts`；响应 Schema 与 Presenter 仍在 Router 内，
    待继续迁移；
-2. **已完成：**可信 Header 提取（`shared/controller/http.ts`）与 `OrganizationBoundary`
-   （`shared/app/context.ts`）；
+2. **已完成：**可信 Header 提取（`shared/controller/http.ts`）；
 3. **已完成：**`DeliveryRequestContextQuery`，当前只服务 User CLI；
 4. **已完成：**User CLI 的 Organization 只读、Task Group、Delivery Request 与 context；
 5. **已完成：**共享 `WorkflowService.submitVersion`、Version Submission DTO 与并发校验，不增加幂等
@@ -361,9 +352,7 @@ Hub 继续从 User Router/Schema 生成唯一 OpenAPI，CLI 契约测试直接�
 8. **已完成：**Task Graph、Execution、Developer Profile 和 Discussion 只读路由进入 CLI 白名单；
 9. **已完成：**CLI 复用 Hub 完整 OpenAPI，不生成 Agent 子集文档；
 10. 新链路稳定后移除旧 Internal Agent API、共享密钥和 `source_agent_analysis_id`；
-11. **已完成：**CLI 白名单改由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行；服务端不再
-    强制 CLI 携带 `organization_id`；
-12. `wayline-cli` 在操作需求子资源前读取 `delivery-request get` 返回的 `organization_id`，与解析出的
-    Organization 比对（按需求 ID 本地缓存），不一致即本地失败，不再依赖服务端断言；
-13. 第 12 项上线后，移除 Hub 全部 `organization_id` 可选 Query 与 `OrganizationBoundary`，API 只保留
-    UUID 定位。
+11. **已完成：**CLI 白名单改由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行；
+12. **已完成：**Hub 移除全部 `organization_id` Query 与 `OrganizationBoundary`，资源只按 UUID 定位，
+    `context` 从 Delivery Request 推出所属 Organization；
+13. `wayline-cli` 按 UUID 定位的命令移除 `--organization-id` 与组织解析，只在集合命令上解析 Organization。

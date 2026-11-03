@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { pageQuerySchema } from "@wayline/common/pagination";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 import { nodeRefPattern } from "../../task-graph/domain/ref";
 import {
   ledgerEntryKinds,
@@ -19,10 +18,7 @@ export const taskNodeServicePointPathSchema = z.object({ id: z.uuid(), nodeRef: 
 export const listLedgerEntriesQuerySchema = pageQuerySchema.extend({
   kind: z.enum(ledgerEntryKinds).optional(),
 });
-export const listDeductionsQuerySchema = pageQuerySchema.extend(
-  organizationBoundaryQuerySchema.shape,
-);
-export const adminListDeductionsQuerySchema = pageQuerySchema;
+export const listDeductionsQuerySchema = pageQuerySchema;
 
 export const createLedgerEntryRequestSchema = z
   .object({
@@ -130,7 +126,7 @@ export const usageSchema = z
   .meta({ id: "ServicePointUsageView" });
 
 export type ListLedgerEntriesRequest = z.output<typeof listLedgerEntriesQuerySchema>;
-export type ListDeductionsRequest = z.output<typeof adminListDeductionsQuerySchema>;
+export type ListDeductionsRequest = z.output<typeof listDeductionsQuerySchema>;
 export type CreateLedgerEntryRequest = z.output<typeof createLedgerEntryRequestSchema>;
 export type CreateDeductionRequest = z.output<typeof createDeductionRequestSchema>;
 export type ServicePointAccountView = z.output<typeof servicePointAccountSchema>;

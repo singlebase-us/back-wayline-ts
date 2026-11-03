@@ -12,7 +12,7 @@ import { actorFromRequest, errorResponseSchema } from "../../shared/controller/h
 import {
   adminDeductionSchema,
   adminLedgerEntrySchema,
-  adminListDeductionsQuerySchema,
+  listDeductionsQuerySchema,
   createDeductionRequestSchema,
   createLedgerEntryRequestSchema,
   deductionResultSchema,
@@ -180,7 +180,7 @@ export function createAdminServicePointRouter(service: ServicePointService): Ope
       summary: "后台列出任务节点扣费记录",
       tags,
       security: [{ BearerAuth: [] }],
-      request: { params: taskNodeServicePointPathSchema, query: adminListDeductionsQuerySchema },
+      request: { params: taskNodeServicePointPathSchema, query: listDeductionsQuerySchema },
       responses: { 200: jsonResponse("扣费记录列表", deductionPageSuccess), ...commonErrors },
     }),
     async (c) => {
@@ -202,7 +202,7 @@ export function createAdminServicePointRouter(service: ServicePointService): Ope
       summary: "后台列出交付需求扣费记录",
       tags,
       security: [{ BearerAuth: [] }],
-      request: { params: resourcePathSchema, query: adminListDeductionsQuerySchema },
+      request: { params: resourcePathSchema, query: listDeductionsQuerySchema },
       responses: { 200: jsonResponse("扣费记录列表", deductionPageSuccess), ...commonErrors },
     }),
     async (c) => {

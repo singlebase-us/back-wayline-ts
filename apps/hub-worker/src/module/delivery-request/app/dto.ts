@@ -9,7 +9,6 @@ export const organizationDeliveryRequestPathSchema = z.object({
   organizationId: z.uuid(),
   deliveryRequestId: z.uuid(),
 });
-export const organizationBoundaryQuerySchema = z.object({ organization_id: z.uuid().optional() });
 export const taskGroupSchema = z
   .object({
     id: z.uuid(),

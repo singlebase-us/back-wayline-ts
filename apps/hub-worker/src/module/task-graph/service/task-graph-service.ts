@@ -1,31 +1,17 @@
 import { type ActorContext, ActorType } from "@wayline/common/identity";
 import type { TaskGraphTransaction } from "../../shared/app/transaction";
-import type { OrganizationBoundary } from "../../shared/app/context";
 import { isUuid } from "../../shared/domain/validation";
 import { taskGraphErrors as errors } from "../domain/error";
 import type { GraphDocument } from "../app/dto";
 import type { DeliveryRequestVersion } from "../../delivery-request/domain/workflow";
 export class TaskGraphService {
   constructor(private readonly transaction: TaskGraphTransaction) {}
-  async getGraph(
-    actor: ActorContext | null,
-    id: string,
-    boundary: OrganizationBoundary = {},
-  ): Promise<GraphDocument> {
+  async getGraph(actor: ActorContext | null, id: string): Promise<GraphDocument> {
     if (!actor || !isUuid(actor.id)) throw errors.authenticationRequired;
-    if (
-      !isUuid(id) ||
-      (boundary.expectedOrganizationId && !isUuid(boundary.expectedOrganizationId))
-    )
-      throw errors.invalidInput;
+    if (!isUuid(id)) throw errors.invalidInput;
     return this.transaction.run(async (repos) => {
       const request = await repos.deliveryRequests.findDeliveryRequest(id);
-      if (
-        !request ||
-        (boundary.expectedOrganizationId &&
-          request.organizationId !== boundary.expectedOrganizationId) ||
-        !(await repos.organizationAccess.exists(request.organizationId))
-      )
+      if (!request || !(await repos.organizationAccess.exists(request.organizationId)))
         throw errors.notFound;
       if (
         actor.type === ActorType.HubUser &&

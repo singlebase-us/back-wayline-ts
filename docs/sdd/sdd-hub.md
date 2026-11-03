@@ -680,7 +680,7 @@ Hub User 版本只读并校验 Membership；Admin 版本位于 `/api/v1/admin` �
 | `GET`  | `/delivery-requests/{id}/service-point-usage`                         | 是    | 是       | 正式版本各 task 节点的 X、已扣、剩余与账户信息                |
 
 对外只暴露 `node_ref`，不暴露 `task_node_id`；`actor_admin_user_id` 只在 Admin 响应中返回。需求子资源
-接受可选 `organization_id` 作为组织前置条件，对 Web 与 CLI 一视同仁。
+按 UUID 定位，Hub 从资源反查所属 Organization。
 
 ## 7. 权限矩阵
 

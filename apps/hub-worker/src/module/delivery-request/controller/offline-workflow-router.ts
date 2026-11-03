@@ -22,7 +22,6 @@ import {
   versionSchema,
 } from "../app/workflow-presentation";
 
-const organizationQuerySchema = z.object({ organization_id: z.uuid() });
 const contextSchema = z
   .object({
     organization: organizationUserSchema,
@@ -62,7 +61,7 @@ export function createOfflineWorkflowRouter(
       path: "/api/v1/delivery-requests/{id}/context",
       operationId: "getDeliveryRequestContext",
       summary: "获取一致的交付需求分析上下文",
-      request: { params: deliveryRequestPathSchema, query: organizationQuerySchema },
+      request: { params: deliveryRequestPathSchema },
       responses: {
         200: jsonResponse(
           "分析上下文",
@@ -74,7 +73,6 @@ export function createOfflineWorkflowRouter(
     async (c) => {
       const result = await contextQuery.get(
         actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
-        c.req.valid("query").organization_id,
         c.req.valid("param").id,
       );
       return c.json(
@@ -106,7 +104,6 @@ export function createOfflineWorkflowRouter(
       summary: "无编辑租约提交离线生成的交付版本",
       request: {
         params: deliveryRequestPathSchema,
-        query: organizationQuerySchema,
         body: jsonBody(offlineVersionSubmissionSchema, "完整任务图版本"),
       },
       responses: {
@@ -123,7 +120,6 @@ export function createOfflineWorkflowRouter(
         c.req.valid("param").id,
         c.req.valid("json"),
         c.get("requestId"),
-        { expectedOrganizationId: c.req.valid("query").organization_id },
       );
       return c.json(successBody(presentVersion(version)), 201);
     },

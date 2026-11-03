@@ -233,8 +233,6 @@ describe("service point PostgreSQL transactions", () => {
 
     await expect(deduct(60, "workday", 1)).rejects.toBe(errors.insufficientBalance);
     await expect(servicePoints.getAccount(outsider, organizationId)).rejects.toBe(errors.notFound);
-    await expect(
-      servicePoints.getUsage(user, request.id, { expectedOrganizationId: crypto.randomUUID() }),
-    ).rejects.toBe(errors.notFound);
+    await expect(servicePoints.getUsage(outsider, request.id)).rejects.toBe(errors.notFound);
   });
 });

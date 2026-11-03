@@ -2,7 +2,6 @@ import { type ActorContext, ActorType } from "@wayline/common/identity";
 import { paginateByCursor, type Page } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { DeliveryRequest } from "../../delivery-request/domain/delivery-request";
-import type { OrganizationBoundary } from "../../shared/app/context";
 import type {
   ServicePointRepositories,
   ServicePointTransaction,
@@ -140,7 +139,7 @@ export class ServicePointService {
     const admin = requireActor(actor, ActorType.AdminUser);
     requireUuid(deliveryRequestId);
     return await this.transaction.run(async (repos) => {
-      const request = await findRequest(repos, admin, deliveryRequestId, {});
+      const request = await findRequest(repos, admin, deliveryRequestId);
       const identity = await repos.servicePoints.findNodeIdentity(deliveryRequestId, nodeRef);
       if (!identity) throw errors.notFound;
       const published = await repos.workflow.findVersion(
@@ -215,13 +214,11 @@ export class ServicePointService {
     deliveryRequestId: string,
     nodeRef: string | undefined,
     input: ListDeductionsRequest,
-    boundary: OrganizationBoundary = {},
   ): Promise<Page<LedgerEntryRow>> {
     const authenticated = requireActor(actor);
     requireUuid(deliveryRequestId);
-    requireBoundary(boundary);
     return await this.transaction.run(async (repos) => {
-      await findRequest(repos, authenticated, deliveryRequestId, boundary);
+      await findRequest(repos, authenticated, deliveryRequestId);
       if (nodeRef === undefined) {
         return await this.page(repos, input, { deliveryRequestId, kind: "task_deduction" });
       }
@@ -235,13 +232,11 @@ export class ServicePointService {
   async getUsage(
     actor: ActorContext | null,
     deliveryRequestId: string,
-    boundary: OrganizationBoundary = {},
   ): Promise<ServicePointUsage> {
     const authenticated = requireActor(actor);
     requireUuid(deliveryRequestId);
-    requireBoundary(boundary);
     return await this.transaction.run(async (repos) => {
-      const request = await findRequest(repos, authenticated, deliveryRequestId, boundary);
+      const request = await findRequest(repos, authenticated, deliveryRequestId);
       const published = await repos.workflow.findVersion(
         deliveryRequestId,
         request.publishedVersionId,
@@ -312,14 +307,9 @@ async function findRequest(
   repos: ServicePointRepositories,
   actor: ActorContext,
   deliveryRequestId: string,
-  boundary: OrganizationBoundary,
 ): Promise<DeliveryRequest> {
   const request = await repos.deliveryRequests.findDeliveryRequest(deliveryRequestId);
-  if (
-    !request ||
-    (boundary.expectedOrganizationId && request.organizationId !== boundary.expectedOrganizationId)
-  )
-    throw errors.notFound;
+  if (!request) throw errors.notFound;
   await authorizeOrganization(repos, actor, request.organizationId);
   return request;
 }
@@ -361,10 +351,6 @@ function requireActor(actor: ActorContext | null, expectedType?: ActorType): Act
 
 function requireUuid(value: string): void {
   if (!isUuid(value)) throw errors.invalidInput;
-}
-
-function requireBoundary(boundary: OrganizationBoundary): void {
-  if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
 }
 
 function auditEvent(

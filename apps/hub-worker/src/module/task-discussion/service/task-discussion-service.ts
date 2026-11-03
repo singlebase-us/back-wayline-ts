@@ -3,7 +3,6 @@ import { paginateByCursor, type Page } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
 import type { TaskDiscussionTransaction } from "../../shared/app/transaction";
-import type { OrganizationBoundary } from "../../shared/app/context";
 import { isUuid } from "../../shared/domain/validation";
 import type { CreateTaskNodeCommentRequest, ListCommentsRequest } from "../app/dto";
 import { maxNodeRefsPerBatch } from "../app/dto";
@@ -73,18 +72,12 @@ export class TaskDiscussionService {
     deliveryRequestId: string,
     nodeRef: string,
     input: ListCommentsRequest,
-    boundary: OrganizationBoundary = {},
   ): Promise<Page<TaskNodeComment> & { nodeRef: string }> {
     const authenticated = requireActor(actor);
     requireUuid(deliveryRequestId);
-    if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
     return await this.transaction.run(async ({ organizationAccess, taskDiscussions }) => {
       const node = await taskDiscussions.findNode(deliveryRequestId, nodeRef);
-      if (
-        !node ||
-        (boundary.expectedOrganizationId && node.organizationId !== boundary.expectedOrganizationId)
-      )
-        throw taskDiscussionErrors.notFound;
+      if (!node) throw taskDiscussionErrors.notFound;
       if (authenticated.type === ActorType.HubUser) {
         await requireMembership(organizationAccess, node.organizationId, authenticated.id);
       }
@@ -102,25 +95,15 @@ export class TaskDiscussionService {
     actor: ActorContext | null,
     deliveryRequestId: string,
     nodeRefs: string[],
-    boundary: OrganizationBoundary = {},
   ): Promise<NodeCommentsBatch> {
     const authenticated = requireActor(actor);
     requireUuid(deliveryRequestId);
-    if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
     const refs = [...new Set(nodeRefs)];
     if (refs.length === 0 || refs.length > maxNodeRefsPerBatch) {
       throw taskDiscussionErrors.invalidInput;
     }
     return await this.transaction.run(async ({ organizationAccess, taskDiscussions }) => {
       const nodes = await taskDiscussions.findNodes(deliveryRequestId, refs);
-      if (
-        nodes.some(
-          (node) =>
-            boundary.expectedOrganizationId &&
-            node.organizationId !== boundary.expectedOrganizationId,
-        )
-      )
-        throw taskDiscussionErrors.notFound;
       if (nodes.length > 0 && authenticated.type === ActorType.HubUser) {
         await requireMembership(organizationAccess, nodes[0]!.organizationId, authenticated.id);
       }

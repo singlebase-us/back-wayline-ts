@@ -238,7 +238,6 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
         expected_lock_version: before.lockVersion,
       },
       "test",
-      { expectedOrganizationId: organizationId },
     );
     expect(updated.currentVersionId).toBe(version.id);
     expect(updated.publishedVersionId).toBe(request.publishedVersionId);
@@ -273,7 +272,6 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
         name: "Offline estimate",
       },
       "test",
-      { expectedOrganizationId: organizationId },
     );
 
     expect(submitted).toMatchObject({
@@ -297,19 +295,17 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
           source: { type: "payload", payload: payload("Offline estimate") },
         },
         "retry",
-        { expectedOrganizationId: organizationId },
       ),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
       workflow.submitVersion(
-        user,
+        { type: ActorType.HubUser, id: crypto.randomUUID() },
         request.id,
         {
           expected_current_version_id: submitted.id,
-          source: { type: "payload", payload: payload("Wrong organization") },
+          source: { type: "payload", payload: payload("Not a member") },
         },
         "test",
-        { expectedOrganizationId: crypto.randomUUID() },
       ),
     ).rejects.toMatchObject({ status: 404 });
 
@@ -397,7 +393,7 @@ describe("n8n-like workflow PostgreSQL transactions", () => {
       (await executions.get(user, request.id)).nodes.find((node) => node.node_ref === "n_TASK001"),
     ).toBeUndefined();
     expect(
-      (await executions.get(user, request.id, {}, version.id)).nodes.find(
+      (await executions.get(user, request.id, version.id)).nodes.find(
         (node) => node.node_ref === "n_TASK001",
       ),
     ).toMatchObject({ status: "implementing" });

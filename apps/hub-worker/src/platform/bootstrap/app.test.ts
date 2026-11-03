@@ -99,7 +99,7 @@ describe("hub worker", () => {
     expect(services.workflow.acquireLease).not.toHaveBeenCalled();
     expect(services.organizations.listMembers).not.toHaveBeenCalled();
 
-    // organization_id is an optional precondition for every client, never a CLI-only requirement.
+    // Resources are located by UUID alone; CLI requests need no organization_id.
     const graph = await app.request(`${requestPath}/task-graph`, { headers: cli });
     expect(graph.status).toBe(200);
     expect(services.taskGraphs.getGraph).toHaveBeenCalledTimes(1);

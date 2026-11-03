@@ -1,6 +1,5 @@
 import { type ActorContext, ActorType } from "@wayline/common/identity";
 import type { TaskExecutionTransaction } from "../../shared/app/transaction";
-import type { OrganizationBoundary } from "../../shared/app/context";
 import { isUuid } from "../../shared/domain/validation";
 import type { ExecutionDocument, ExecutionNodeDocument, ExecutionPatchInput } from "../app/dto";
 import { taskExecutionErrors as errors } from "../domain/error";
@@ -12,21 +11,13 @@ export class TaskExecutionService {
   async get(
     actor: ActorContext | null,
     id: string,
-    boundary: OrganizationBoundary = {},
     versionId?: string,
   ): Promise<ExecutionDocument> {
     this.requireActor(actor, id);
-    if (boundary.expectedOrganizationId && !isUuid(boundary.expectedOrganizationId))
-      throw errors.invalidInput;
     if (versionId !== undefined && !isUuid(versionId)) throw errors.invalidInput;
     return this.transaction.run(async (repos) => {
       const request = await repos.deliveryRequests.findDeliveryRequest(id);
-      if (
-        !request ||
-        (boundary.expectedOrganizationId &&
-          request.organizationId !== boundary.expectedOrganizationId) ||
-        !(await repos.organizationAccess.exists(request.organizationId))
-      )
+      if (!request || !(await repos.organizationAccess.exists(request.organizationId)))
         throw errors.notFound;
       if (
         actor.type === ActorType.HubUser &&

@@ -5,7 +5,7 @@ import { actorFromRequest, errorResponseSchema } from "../../shared/controller/h
 import {
   executionDocumentSchema,
   executionGraphPathSchema,
-  userExecutionGraphQuerySchema,
+  executionGraphQuerySchema,
 } from "../app/dto";
 import { taskExecutionErrors } from "../domain/error";
 import type { TaskExecutionService } from "../service/task-execution-service";
@@ -23,7 +23,7 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
       summary: "读取任务执行态",
       tags: ["任务执行"],
       security: [{ BearerAuth: [] }],
-      request: { params: executionGraphPathSchema, query: userExecutionGraphQuerySchema },
+      request: { params: executionGraphPathSchema, query: executionGraphQuerySchema },
       responses: {
         200: jsonResponse(
           "任务执行态",
@@ -40,7 +40,6 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
           await service.get(
             actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
             c.req.valid("param").id,
-            boundary(c.req.valid("query").organization_id),
             c.req.valid("query").version_id,
           ),
         ),
@@ -48,8 +47,4 @@ export function createTaskExecutionRouter(service: TaskExecutionService) {
       ),
   );
   return router;
-}
-
-function boundary(organizationId: string | undefined) {
-  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

@@ -3,7 +3,6 @@ import { ActorType } from "@wayline/common/identity";
 import { jsonResponse, successBody, successSchema } from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import { graphDocumentSchema, graphPathSchema } from "../app/dto";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 import { taskGraphErrors } from "../domain/error";
 import type { TaskGraphService } from "../service/task-graph-service";
 
@@ -30,22 +29,17 @@ export function createTaskGraphRouter(service: TaskGraphService): OpenAPIHono {
       summary: "读取任务图",
       tags: ["任务图"],
       security: [{ BearerAuth: [] }],
-      request: { params: graphPathSchema, query: organizationBoundaryQuerySchema },
+      request: { params: graphPathSchema },
       responses: { 200: jsonResponse("任务图", graphSuccess), ...commonErrors },
     }),
     async (c) => {
       const graph = await service.getGraph(
         actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
-        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(graph), 200);
     },
   );
 
   return router;
-}
-
-function boundary(organizationId: string | undefined) {
-  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

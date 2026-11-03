@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { pageQuerySchema } from "@wayline/common/pagination";
 import { nodeRefPattern } from "../../task-graph/domain/ref";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 import { taskDiscussionErrors } from "../domain/error";
 
 const nodeRefSchema = z.string().regex(nodeRefPattern);
@@ -28,14 +27,12 @@ export const listCommentsQuerySchema = pageQuerySchema;
 
 export const maxNodeRefsPerBatch = 100;
 
-export const listCommentsByNodesQuerySchema = z
-  .object({
-    node_refs: z
-      .string()
-      .min(1)
-      .max(62 * maxNodeRefsPerBatch),
-  })
-  .extend(organizationBoundaryQuerySchema.shape);
+export const listCommentsByNodesQuerySchema = z.object({
+  node_refs: z
+    .string()
+    .min(1)
+    .max(62 * maxNodeRefsPerBatch),
+});
 
 export type ListCommentsByNodesRequest = z.output<typeof listCommentsByNodesQuerySchema>;
 

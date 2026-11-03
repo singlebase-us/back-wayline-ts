@@ -17,7 +17,6 @@ import { ServicePointService } from "./service-point-service";
 const admin = { type: ActorType.AdminUser, id: "e2e77051-e1ae-4733-a88c-326823c576d9" };
 const user = { type: ActorType.HubUser, id: "9f723f10-b43b-4a79-9a22-97c1de38cf27" };
 const organizationId = "fb0a0ddb-5c65-43ad-8ea5-c9beeeae23ce";
-const otherOrganizationId = "0b8f4c1e-2f4b-4a63-9d2e-6a7c1d0e5f11";
 const deliveryRequestId = "a4f5a41a-9fd9-407a-bfc6-b6eaf2b9d17f";
 const publishedVersionId = "5d1c7a2e-8b3f-4c6d-9e0a-1b2c3d4e5f60";
 const taskNodeId = "97ec17e5-71b9-49c6-82ce-9cdacfa9e20f";
@@ -153,20 +152,14 @@ describe("service point service", () => {
     await expect(service.getUsage(user, deliveryRequestId)).rejects.toBe(errors.notFound);
   });
 
-  it("enforces the explicit organization boundary on request reads", async () => {
-    const { service } = fixture({ balancePoints: 0 });
+  it("hides request deductions from Hub Users outside the request's organization", async () => {
+    const { organizationAccess, service } = fixture({ balancePoints: 0 });
+    vi.mocked(organizationAccess.hasMembership).mockResolvedValue(false);
 
     await expect(
-      service.listDeductions(
-        user,
-        deliveryRequestId,
-        undefined,
-        { limit: 20 },
-        {
-          expectedOrganizationId: otherOrganizationId,
-        },
-      ),
+      service.listDeductions(user, deliveryRequestId, undefined, { limit: 20 }),
     ).rejects.toBe(errors.notFound);
+    expect(organizationAccess.hasMembership).toHaveBeenCalledWith(organizationId, user.id);
   });
 
   it("lists node deductions by stable identity, newest first", async () => {

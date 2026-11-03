@@ -15,7 +15,7 @@
 
 > 实现状态：User Worker 的 Device Authorization、CLI Session、opaque Refresh Token 轮换，
 > Gateway 的 CLI JWT claim 校验和可信 Header 注入，以及 `skill-wayline` 中的登录、
-> `~/.wayline` 凭证存储与主动刷新、Hub User API 的 CLI 白名单、Organization boundary、context、
+> `~/.wayline` 凭证存储与主动刷新、Hub User API 的 CLI 白名单、context、
 > 无 Lease Version 提交及 User CLI 业务命令已经落地。浏览器设备授权激活页也已由前端仓库
 > `front-wayline-user` 的 `/cli/activate` 路由提供（`verification_uri` 即指向该页面）。
 > Admin CLI 的离线提交链路仍未实现。
@@ -374,7 +374,7 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 - Gateway 拒绝非 RS256、错误 issuer/audience、Refresh Token 和不完整的 CLI claims；
 - Gateway 删除外部伪造的所有可信身份与 Session Header；
 - CLI Access JWT 只能访问 Gateway 白名单中的 User API；浏览器可继续访问同一 User API；
-- User API 每次检查 Membership，显式 Organization boundary 不匹配时返回 404；
+- User API 每次从资源反查 Organization 并检查 Membership，非成员返回 404；
 - CLI 白名单不暴露 Lease、Task Execution 写入、直接发布或成员管理能力；
 - CLI 可以发起和执行 User 一侧审批命令，但不能伪造 Admin 确认；
 - 成功提交后的相同请求因 expected Current 过期而返回 409，客户端通过重读 context 消歧；
@@ -387,7 +387,7 @@ Agent 不是第三种身份，也不是 Organization Member。审计可以记录
 2. **已完成：**Gateway 扩展 JWT Claims、可信授权上下文和 CLI/Web 路由隔离；
 3. **已完成：**CLI 实现双二进制、`~/.wayline` 私有文件存储、登录、缓存刷新和注销；
 4. **已完成：**User Web（`front-wayline-user`）提供 `/cli/activate` 设备授权激活页；
-5. **已完成：**CLI 白名单由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行，Hub 对子资源校验显式 Organization boundary；
+5. **已完成：**CLI 白名单由 Hub/User 在接口上声明（默认拒绝），Gateway 只按服务放行，资源只按 UUID 定位；
 6. **已完成：**Hub 增加 context 与无 Lease、expected Current 提交用例，不增加幂等表；
 7. **已完成：**CLI 使用显式 Organization 参数调用 User API；
 8. **已完成：**Skill 只通过 CLI 调用 Hub，不直接处理 Token 或 HTTP；

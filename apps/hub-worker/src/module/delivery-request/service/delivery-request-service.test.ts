@@ -13,7 +13,6 @@ import { DeliveryRequestService } from "./delivery-request-service";
 const userId = "10000000-0000-4000-8000-000000000001";
 const requestId = "20000000-0000-4000-8000-000000000001";
 const organizationId = "30000000-0000-4000-8000-000000000001";
-const otherOrganizationId = "40000000-0000-4000-8000-000000000001";
 const now = new Date("2026-10-23T08:00:00.000Z");
 
 describe("DeliveryRequestService.updateContent", () => {
@@ -42,7 +41,6 @@ describe("DeliveryRequestService.updateContent", () => {
           expected_lock_version: 3,
         },
         "request-id",
-        { expectedOrganizationId: organizationId },
       ),
     ).resolves.toEqual(updated);
 
@@ -65,21 +63,24 @@ describe("DeliveryRequestService.updateContent", () => {
     );
   });
 
-  it("hides a Delivery Request outside the Agent Organization boundary", async () => {
+  it("hides a Delivery Request from Hub Users who are not members of its Organization", async () => {
     const { service, repositories, request } = fixture();
     vi.mocked(repositories.deliveryRequests.lockDeliveryRequest).mockResolvedValue(request);
+    vi.mocked(repositories.organizationAccess.hasMembership).mockResolvedValue(false);
 
     await expect(
       service.updateContent(
         { type: ActorType.HubUser, id: userId },
         requestId,
-        { title: "Wrong organization", expected_lock_version: 3 },
+        { title: "Not a member", expected_lock_version: 3 },
         "request-id",
-        { expectedOrganizationId: otherOrganizationId },
       ),
     ).rejects.toMatchObject({ status: 404 });
 
-    expect(repositories.organizationAccess.hasMembership).not.toHaveBeenCalled();
+    expect(repositories.organizationAccess.hasMembership).toHaveBeenCalledWith(
+      organizationId,
+      userId,
+    );
     expect(repositories.deliveryRequests.updateDeliveryRequestContent).not.toHaveBeenCalled();
     expect(repositories.audits.append).not.toHaveBeenCalled();
   });

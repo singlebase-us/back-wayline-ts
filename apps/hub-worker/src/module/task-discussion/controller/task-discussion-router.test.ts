@@ -80,7 +80,6 @@ describe("task discussion HTTP contracts", () => {
       { type: "user", id: userId },
       requestId,
       ["n_TASK001", "n_SUMMARY"],
-      {},
     );
     const body = await response.json<{ data: { items: Array<Record<string, unknown>> } }>();
     expect(body.data.items).toEqual([

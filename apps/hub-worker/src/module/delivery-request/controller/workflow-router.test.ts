@@ -137,7 +137,6 @@ describe("workflow HTTP contracts", () => {
         expected_lock_version: 0,
       },
       expect.any(String),
-      {},
     );
   });
 
@@ -204,9 +203,9 @@ describe("workflow HTTP contracts", () => {
         open_change: null,
       },
     });
+    // Older CLIs still send organization_id; the Hub ignores it and derives the organization.
     expect(services.deliveryRequestContext.get).toHaveBeenCalledWith(
       { type: ActorType.HubUser, id },
-      organizationId,
       id,
     );
 
@@ -221,7 +220,6 @@ describe("workflow HTTP contracts", () => {
       id,
       input,
       expect.any(String),
-      { expectedOrganizationId: organizationId },
     );
 
     const paths = createHubOpenApiDocument().paths!;

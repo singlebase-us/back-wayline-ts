@@ -289,7 +289,6 @@ Admin 版本位于 `/api/v1/admin` 下，与 Hub User 版本使用独立 Router�
 - 扣费记录接口只返回 `task_deduction`；充值与调整只出现在组织流水中；
 - 写接口返回最新账户与本次流水，扣除额外返回该节点扣除后的额度；
 - Hub User 接口校验 Organization Membership，资源不存在、不属于该组织或非成员统一返回 404；
-- 5、6、7 支持可选的 `organization_id` Query 作为组织前置条件，对 Web 与 CLI 一视同仁；
   1、2 的组织 ID 已在路径中，不需要额外参数；3、4 不对 CLI 开放。
 
 错误码（新号段 `423xxx`）：

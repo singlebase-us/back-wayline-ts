@@ -91,18 +91,18 @@ describe("task execution document projection", () => {
   });
   it("projects an explicitly requested version", async () => {
     const { service, repos } = fixture();
-    await service.get(actor, id, {}, olderVersionId);
+    await service.get(actor, id, olderVersionId);
     expect(repos.workflow.findVersion).toHaveBeenCalledWith(id, olderVersionId);
     expect(repos.taskExecutions.list).toHaveBeenCalled();
   });
   it("rejects malformed version ids before opening a transaction", async () => {
     const { service, repos } = fixture();
-    await expect(service.get(actor, id, {}, "not-a-uuid")).rejects.toMatchObject({ status: 400 });
+    await expect(service.get(actor, id, "not-a-uuid")).rejects.toMatchObject({ status: 400 });
     expect(repos.workflow.findVersion).not.toHaveBeenCalled();
   });
   it("returns not found for versions that do not belong to the request", async () => {
     const { service } = fixture(new Set([currentVersionId]));
-    await expect(service.get(actor, id, {}, olderVersionId)).rejects.toMatchObject({
+    await expect(service.get(actor, id, olderVersionId)).rejects.toMatchObject({
       status: 404,
     });
   });

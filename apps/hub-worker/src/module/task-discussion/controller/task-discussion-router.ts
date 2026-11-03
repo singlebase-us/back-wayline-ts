@@ -8,10 +8,7 @@ import {
   successSchema,
 } from "@wayline/platform/http/contract";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
-import {
-  organizationBoundaryQuerySchema,
-  deliveryRequestPathSchema,
-} from "../../delivery-request/app/dto";
+import { deliveryRequestPathSchema } from "../../delivery-request/app/dto";
 import {
   listCommentsByNodesQuerySchema,
   listCommentsQuerySchema,
@@ -50,7 +47,7 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
       security: [{ BearerAuth: [] }],
       request: {
         params: taskNodeCommentPathSchema,
-        query: listCommentsQuerySchema.extend(organizationBoundaryQuerySchema.shape),
+        query: listCommentsQuerySchema,
       },
       responses: { 200: jsonResponse("评论列表", commentPageSuccess), ...commonErrors },
     }),
@@ -61,7 +58,6 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
         params.id,
         params.nodeRef,
         c.req.valid("query"),
-        boundary(c.req.valid("query").organization_id),
       );
       return c.json(
         pageBody(
@@ -92,15 +88,10 @@ export function createTaskDiscussionRouter(service: TaskDiscussionService): Open
         actorFromRequest(c.req.raw, ActorType.HubUser),
         c.req.valid("param").id,
         parseNodeRefs(query.node_refs),
-        boundary(query.organization_id),
       );
       return c.json(successBody(presentCommentBatch(batch)), 200);
     },
   );
 
   return router;
-}
-
-function boundary(organizationId: string | undefined) {
-  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

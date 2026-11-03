@@ -2,7 +2,6 @@ import { type ActorContext, ActorType } from "@wayline/common/identity";
 import { paginateByCursor, type Page } from "@wayline/common/pagination";
 import type { AuditEvent } from "../../audit/domain/audit-event";
 import type { OrganizationAccessPolicy } from "../../organization/domain/access";
-import type { OrganizationBoundary } from "../../shared/app/context";
 import type { DeliveryRequestTransaction } from "../../shared/app/transaction";
 import { isUuid } from "../../shared/domain/validation";
 import type {
@@ -82,14 +81,12 @@ export class DeliveryRequestService {
     id: string,
     request: UpdateTaskGroupRequest,
     requestId: string,
-    boundary: OrganizationBoundary = {},
   ): Promise<TaskGroup> {
     const user = requireActor(actor, ActorType.HubUser);
     requireUuid(id);
-    requireBoundary(boundary);
     return await this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
       const group = await deliveryRequests.findGroupById(id);
-      if (!group || outsideBoundary(group.organizationId, boundary)) throw taskErrors.notFound;
+      if (!group) throw taskErrors.notFound;
       await requireMembership(organizationAccess, group.organizationId, user.id);
       if (group.isDefault) throw taskErrors.conflict;
       const groups = await deliveryRequests.listGroups(group.organizationId);
@@ -126,15 +123,12 @@ export class DeliveryRequestService {
     actor: ActorContext | null,
     id: string,
     requestId: string,
-    boundary: OrganizationBoundary = {},
   ): Promise<{ id: string }> {
     const user = requireActor(actor, ActorType.HubUser);
     requireUuid(id);
-    requireBoundary(boundary);
     return await this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
       const existing = await deliveryRequests.findGroupById(id, true);
-      if (!existing || outsideBoundary(existing.organizationId, boundary))
-        throw taskErrors.notFound;
+      if (!existing) throw taskErrors.notFound;
       await requireMembership(organizationAccess, existing.organizationId, user.id);
       if (existing.isDeleted) return { id };
       const group = await deliveryRequests.lockGroup(id);
@@ -266,17 +260,12 @@ export class DeliveryRequestService {
     });
   }
 
-  async getDeliveryRequest(
-    actor: ActorContext | null,
-    id: string,
-    boundary: OrganizationBoundary = {},
-  ): Promise<DeliveryRequest> {
+  async getDeliveryRequest(actor: ActorContext | null, id: string): Promise<DeliveryRequest> {
     const authenticated = requireAuthenticatedActor(actor);
     requireUuid(id);
-    requireBoundary(boundary);
     return await this.transaction.run(async ({ organizationAccess, deliveryRequests }) => {
       const request = await deliveryRequests.findDeliveryRequest(id);
-      if (!request || outsideBoundary(request.organizationId, boundary)) throw taskErrors.notFound;
+      if (!request) throw taskErrors.notFound;
       await requireOrganization(organizationAccess, request.organizationId);
       if (authenticated.type === ActorType.HubUser) {
         await requireMembership(organizationAccess, request.organizationId, authenticated.id);
@@ -290,16 +279,12 @@ export class DeliveryRequestService {
     id: string,
     input: MoveDeliveryRequestRequest,
     requestId: string,
-    boundary: OrganizationBoundary = {},
   ): Promise<DeliveryRequest> {
     const user = requireActor(actor, ActorType.HubUser);
     requireUuid(id);
-    requireBoundary(boundary);
     return await this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
       const visibleRequest = await deliveryRequests.findDeliveryRequest(id);
-      if (!visibleRequest || outsideBoundary(visibleRequest.organizationId, boundary)) {
-        throw taskErrors.notFound;
-      }
+      if (!visibleRequest) throw taskErrors.notFound;
       await requireMembership(organizationAccess, visibleRequest.organizationId, user.id);
 
       // Lock the target group before the request, matching deleteGroup's group-before-request order.
@@ -365,20 +350,12 @@ export class DeliveryRequestService {
     id: string,
     input: UpdateDeliveryRequestContentRequest,
     requestId: string,
-    boundary: OrganizationBoundary = {},
   ): Promise<DeliveryRequest> {
     const authenticated = requireAuthenticatedActor(actor);
     requireUuid(id);
-    if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
     return this.transaction.run(async ({ organizationAccess, deliveryRequests, audits }) => {
       const request = await deliveryRequests.lockDeliveryRequest(id);
       if (!request) throw taskErrors.notFound;
-      if (
-        boundary.expectedOrganizationId &&
-        request.organizationId !== boundary.expectedOrganizationId
-      ) {
-        throw taskErrors.notFound;
-      }
       if (authenticated.type === ActorType.HubUser) {
         await requireMembership(organizationAccess, request.organizationId, authenticated.id);
       } else {
@@ -432,16 +409,6 @@ async function requireOrganization(
   organizationId: string,
 ): Promise<void> {
   if (!(await organizationAccess.exists(organizationId))) throw taskErrors.notFound;
-}
-
-function requireBoundary(boundary: OrganizationBoundary): void {
-  if (boundary.expectedOrganizationId) requireUuid(boundary.expectedOrganizationId);
-}
-
-function outsideBoundary(organizationId: string, boundary: OrganizationBoundary): boolean {
-  return Boolean(
-    boundary.expectedOrganizationId && boundary.expectedOrganizationId !== organizationId,
-  );
 }
 
 function requireAuthenticatedActor(actor: ActorContext | null): ActorContext {

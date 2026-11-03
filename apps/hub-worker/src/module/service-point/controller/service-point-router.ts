@@ -7,7 +7,6 @@ import {
   successBody,
   successSchema,
 } from "@wayline/platform/http/contract";
-import { organizationBoundaryQuerySchema } from "../../delivery-request/app/dto";
 import { actorFromRequest, errorResponseSchema } from "../../shared/controller/http";
 import {
   deductionSchema,
@@ -103,7 +102,6 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
         c.req.valid("param").id,
         undefined,
         query,
-        boundary(query.organization_id),
       );
       return c.json(pageBody(page.items.map(presentDeduction), page.nextCursor), 200);
     },
@@ -127,7 +125,6 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
         params.id,
         params.nodeRef,
         query,
-        boundary(query.organization_id),
       );
       return c.json(pageBody(page.items.map(presentDeduction), page.nextCursor), 200);
     },
@@ -140,22 +137,17 @@ export function createServicePointRouter(service: ServicePointService): OpenAPIH
       summary: "读取交付需求的工时额度使用情况",
       tags,
       security: [{ BearerAuth: [] }],
-      request: { params: resourcePathSchema, query: organizationBoundaryQuerySchema },
+      request: { params: resourcePathSchema },
       responses: { 200: jsonResponse("额度使用情况", usageSuccess), ...commonErrors },
     }),
     async (c) => {
       const usage = await service.getUsage(
         actorFromRequest(c.req.raw, ActorType.HubUser, { cli: true }),
         c.req.valid("param").id,
-        boundary(c.req.valid("query").organization_id),
       );
       return c.json(successBody(presentUsage(usage)), 200);
     },
   );
 
   return router;
-}
-
-function boundary(organizationId: string | undefined) {
-  return organizationId ? { expectedOrganizationId: organizationId } : {};
 }

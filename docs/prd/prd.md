@@ -431,9 +431,9 @@ MCP 不属于第一版。若后续实现，默认复用当前 Hub User 委托、
 
 - Gateway 是唯一公网后端入口，下游服务不直接暴露；
 - 所有组织资源访问必须校验调用者的 Organization Membership，不信任客户端传入的身份头；
-- CLI 操作 Delivery Request 及子资源时必须确认资源属于用户选定的 Organization（当前由 CLI 携带
-  `organization_id` 前置条件，后续改为 CLI 本地比对），不提供跨组织列表；服务端按 UUID 定位资源并
-  校验 Membership，不按客户端类型追加参数要求；
+- 有自己 UUID 的资源（Delivery Request 及其子资源、Task Group）只按 UUID 定位，操作资源即在其所属
+  Organization 内操作；服务端从资源反查 Organization 并校验 Membership，不提供跨组织列表，也不按
+  客户端类型追加参数要求；
 - 用户、组织和任务等服务之间不共享数据库表，不建立跨服务外键；
 - 任务图变更必须在单次业务事务内完成 DAG 校验与持久化；数据库不通过递归函数或触发器承担 DAG 业务校验；
 - Delivery Request 的 Version 快照、Current 指针移动与审计必须在同一事务中提交，既有 Version 不可被覆盖；

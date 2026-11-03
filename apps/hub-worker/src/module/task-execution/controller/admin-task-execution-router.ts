@@ -53,7 +53,6 @@ export function createAdminTaskExecutionRouter(service: TaskExecutionService) {
           await service.get(
             actorFromRequest(c.req.raw, ActorType.AdminUser),
             c.req.valid("param").id,
-            {},
             c.req.valid("query").version_id,
           ),
         ),

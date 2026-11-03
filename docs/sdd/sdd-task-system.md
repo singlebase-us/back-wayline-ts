@@ -590,8 +590,7 @@ CLI 的 `version-submissions` 只创建 Version 并设为 Current，同时登记
 仍需在 `POST .../changes` 发起。内部 Agent 入口不能调用 `version-submissions`
 （`actor.type === "agent"` 直接 forbidden），其幂等键是 `source_agent_analysis_id`。
 
-CLI 请求只能访问 Hub 在接口上声明对 CLI 开放的路由，并默认携带可选前置条件 `organization_id`；Organization、Delivery
-Request 归属与当前 Membership 必须一致；资源及版本必须属于该 Organization 和当前请求，非成员及
+CLI 请求只能访问 Hub 在接口上声明对 CLI 开放的路由；资源按 UUID 定位，Hub 从资源反查 Organization 并校验当前 Membership；资源及版本必须属于该 Organization 和当前请求，非成员及
 跨组织/跨请求引用返回 404。
 
 ### 7.3 发布事务
@@ -672,8 +671,8 @@ Execution 与评论写入、Membership 管理、Admin 确认或绕过双确认�
 
 Hub User 和管理员分别通过 `PATCH /api/v1/delivery-requests/{id}/content` 与
 `PATCH /api/v1/admin/delivery-requests/{id}/content` 独立修改标题和需求描述；User CLI 复用前一个
-User API，并携带 `organization_id` Query。请求都携带 `expected_lock_version`，并由 Hub 验证实时
-Membership、显式 Organization 边界与 Delivery Request 归属。该操作不需要 Edit Lease，不创建 Version，
+User API。请求都携带 `expected_lock_version`，并由 Hub 验证 Delivery Request 所属 Organization 的实时
+Membership。该操作不需要 Edit Lease，不创建 Version，
 不改变 Current、Published 或正在审批的 Candidate，也不会清除任何确认；发布或恢复任务图时始终保留
 Delivery Request 当时最新的标题和描述。
 
