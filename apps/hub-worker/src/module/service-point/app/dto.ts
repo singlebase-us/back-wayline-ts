@@ -5,6 +5,7 @@ import {
   ledgerEntryKinds,
   manualEntryKinds,
   maxServicePoints,
+  notDeductibleReasons,
   serviceRateTypes,
 } from "../domain/service-point";
 
@@ -53,7 +54,10 @@ export const ledgerEntrySchema = z
   .object({
     id: z.uuid(),
     kind: z.enum(ledgerEntryKinds),
-    points: z.number().int(),
+    points: z.number().int().meta({
+      description:
+        "带符号的点数（1 点 = 1 分钟）：grant 为正，task_deduction 为负，adjustment 可正可负",
+    }),
     delivery_request_id: z.uuid().nullable(),
     node_ref: nodeRefSchema.nullable(),
     work_minutes: z.number().int().nullable(),
@@ -76,7 +80,9 @@ export const deductionSchema = z
     work_minutes: z.number().int(),
     rate_type: z.enum(serviceRateTypes),
     multiplier_bp: z.number().int(),
-    points: z.number().int(),
+    points: z.number().int().meta({
+      description: "本次扣除的点数，与流水一致为负数：-ceil(work_minutes × multiplier_bp / 10000)",
+    }),
     note: z.string(),
     created_at: timestampSchema,
   })
@@ -108,7 +114,14 @@ export const deductionResultSchema = z
   .meta({ id: "ServicePointDeductionResult" });
 
 export const usageNodeSchema = nodeQuotaSchema
-  .extend({ deducted_points: z.number().int(), deductible: z.boolean() })
+  .extend({
+    deducted_points: z.number().int().meta({ description: "该节点累计已扣点数，以正数表示" }),
+    deductible: z.boolean().meta({ description: "当前是否还能继续扣除（不考虑组织余额）" }),
+    not_deductible_reason: z.enum(notDeductibleReasons).nullable().meta({
+      description:
+        "不可扣除的原因：no_estimate 为正式版本中预估为空，quota_exhausted 为累计扣除已达到或超过当前预估；可扣除时为 null",
+    }),
+  })
   .meta({ id: "ServicePointUsageNode" });
 
 export const usageSchema = z
@@ -117,11 +130,16 @@ export const usageSchema = z
     published_version_id: z.uuid(),
     account: servicePointAccountSchema,
     nodes: z.array(usageNodeSchema),
-    totals: z.object({
-      estimated_minutes: z.number().int(),
-      deducted_minutes: z.number().int(),
-      deducted_points: z.number().int(),
-    }),
+    totals: z
+      .object({
+        estimated_minutes: z.number().int(),
+        deducted_minutes: z.number().int(),
+        deducted_points: z.number().int(),
+      })
+      .meta({
+        description:
+          "estimated_minutes 只统计 nodes 中当前正式版本的 task 节点；deducted_* 统计该需求的全部扣除，包含已从正式版本删除的节点，因此可能大于 nodes 各行之和。点数以正数表示",
+      }),
   })
   .meta({ id: "ServicePointUsageView" });
 

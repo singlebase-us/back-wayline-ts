@@ -80,12 +80,23 @@ describe("service point service", () => {
     const quota = fixture({ balancePoints: 1_000, deducted: 250 });
     await expect(
       quota.service.deduct(admin, deliveryRequestId, "n_TASK001", deduction(3), "request-3"),
-    ).rejects.toBe(errors.taskQuotaExceeded);
+    ).rejects.toMatchObject({
+      code: 423007,
+      details: {
+        estimated_minutes: 300,
+        deducted_minutes: 250,
+        remaining_minutes: 50,
+        work_minutes: 60,
+      },
+    });
 
     const balance = fixture({ balancePoints: 59 });
     await expect(
       balance.service.deduct(admin, deliveryRequestId, "n_TASK001", deduction(3), "request-4"),
-    ).rejects.toBe(errors.insufficientBalance);
+    ).rejects.toMatchObject({
+      code: 423006,
+      details: { required_points: 60, balance_points: 59 },
+    });
   });
 
   it("rejects summary nodes, unestimated nodes and nodes outside the published version", async () => {
@@ -199,6 +210,7 @@ describe("service point service", () => {
         remainingMinutes: 0,
         deductedPoints: 350,
         deductible: false,
+        notDeductibleReason: "quota_exhausted",
       },
       {
         nodeRef: "n_NOEST01",
@@ -207,6 +219,7 @@ describe("service point service", () => {
         remainingMinutes: null,
         deductedPoints: 0,
         deductible: false,
+        notDeductibleReason: "no_estimate",
       },
     ]);
     expect(usage.totals).toEqual({

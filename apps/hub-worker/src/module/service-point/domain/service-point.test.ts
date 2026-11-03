@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { servicePointErrors as errors } from "./error";
 import {
   deductionPoints,
+  notDeductibleReason,
   maxServicePoints,
   planDeduction,
   planManualEntry,
@@ -37,7 +38,7 @@ describe("service point domain", () => {
     const plan = planDeduction({ ...base, rateType: "weekend", deductedMinutes: 240 });
     expect(plan).toMatchObject({ multiplierBp: 15_000, points: 90, deductedMinutesAfter: 300 });
     expect(() => planDeduction({ ...base, deductedMinutes: 241 })).toThrow(
-      errors.taskQuotaExceeded,
+      expect.objectContaining({ code: 423007 }),
     );
   });
 
@@ -51,7 +52,7 @@ describe("service point domain", () => {
   it("rejects deductions that would make the balance negative", () => {
     expect(planDeduction({ ...base, balancePoints: 60 }).balanceAfter).toBe(0);
     expect(() => planDeduction({ ...base, rateType: "weekend", balancePoints: 89 })).toThrow(
-      errors.insufficientBalance,
+      expect.objectContaining({ code: 423006 }),
     );
   });
 
@@ -60,7 +61,9 @@ describe("service point domain", () => {
     expect(planManualEntry("adjustment", -100, 100)).toBe(0);
     expect(() => planManualEntry("grant", -1, 100)).toThrow(errors.invalidInput);
     expect(() => planManualEntry("adjustment", 0, 100)).toThrow(errors.invalidInput);
-    expect(() => planManualEntry("adjustment", -101, 100)).toThrow(errors.insufficientBalance);
+    expect(() => planManualEntry("adjustment", -101, 100)).toThrow(
+      expect.objectContaining({ code: 423006 }),
+    );
     expect(() => planManualEntry("grant", 1, maxServicePoints)).toThrow(errors.invalidInput);
   });
 
@@ -68,5 +71,34 @@ describe("service point domain", () => {
     expect(remainingMinutes(300, 120)).toBe(180);
     expect(remainingMinutes(100, 120)).toBe(0);
     expect(remainingMinutes(null, 120)).toBeNull();
+  });
+
+  it("explains why a node cannot be deducted", () => {
+    expect(notDeductibleReason(null, 0)).toBe("no_estimate");
+    expect(notDeductibleReason(300, 300)).toBe("quota_exhausted");
+    expect(notDeductibleReason(100, 120)).toBe("quota_exhausted");
+    expect(notDeductibleReason(300, 120)).toBeNull();
+  });
+
+  it("carries the quota and balance context on conflict errors", () => {
+    expect(() => planDeduction({ ...base, deductedMinutes: 280 })).toThrow(
+      expect.objectContaining({
+        code: 423007,
+        details: {
+          estimated_minutes: 300,
+          deducted_minutes: 280,
+          remaining_minutes: 20,
+          work_minutes: 60,
+        },
+      }),
+    );
+    expect(() => planManualEntry("adjustment", -150, 100)).toThrow(
+      expect.objectContaining({
+        code: 423006,
+        details: { required_points: 150, balance_points: 100 },
+      }),
+    );
+    // Shared singletons stay detail-free; each conflict derives its own instance.
+    expect(errors.taskQuotaExceeded.details).toBeUndefined();
   });
 });

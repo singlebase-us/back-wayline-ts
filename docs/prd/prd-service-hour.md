@@ -291,18 +291,27 @@ Admin 版本位于 `/api/v1/admin` 下，与 Hub User 版本使用独立 Router�
 - Hub User 接口校验 Organization Membership，资源不存在、不属于该组织或非成员统一返回 404；
   1、2 的组织 ID 已在路径中，不需要额外参数；3、4 不对 CLI 开放。
 
+返回值约定：
+
+- 流水与扣费记录的 `points` 带符号：充值为正，扣除为负，调整可正可负；`service-point-usage` 中的
+  `deducted_points` 与 `totals.deducted_points` 以正数表示已扣点数；
+- `service-point-usage` 的 `nodes` 只列出当前正式版本的 task 节点，`totals.deducted_*` 统计该需求全部扣除
+  （含已删除节点），因此可能大于各行之和；`totals.estimated_minutes` 只统计 `nodes`；
+- 每个节点的 `not_deductible_reason` 为 `no_estimate`（预估为空）、`quota_exhausted`（累计扣除已达到或
+  超过当前预估）或 `null`（可继续扣除），与 `deductible` 一致。
+
 错误码（新号段 `423xxx`）：
 
-| 错误码   | HTTP | 含义                                                  |
-| -------- | ---- | ----------------------------------------------------- |
-| `423001` | 400  | 请求不合法                                            |
-| `423002` | 401  | 未认证                                                |
-| `423003` | 403  | Actor 类型不允许                                      |
-| `423004` | 404  | 组织、需求或节点不存在，或调用者不是组织成员          |
-| `423005` | 409  | `expected_lock_version` 已过期                        |
-| `423006` | 409  | 余额不足                                              |
-| `423007` | 409  | 超出任务额度，`sum(Y)` 将超过 X                       |
-| `423008` | 409  | 节点不可扣除：不在正式版本、是 Summary Node 或 X 为空 |
+| 错误码   | HTTP | 含义                                                                                                                       |
+| -------- | ---- | -------------------------------------------------------------------------------------------------------------------------- |
+| `423001` | 400  | 请求不合法                                                                                                                 |
+| `423002` | 401  | 未认证                                                                                                                     |
+| `423003` | 403  | Actor 类型不允许                                                                                                           |
+| `423004` | 404  | 组织、需求或节点不存在，或调用者不是组织成员                                                                               |
+| `423005` | 409  | `expected_lock_version` 已过期                                                                                             |
+| `423006` | 409  | 余额不足；`details` 带 `required_points` 与 `balance_points`                                                               |
+| `423007` | 409  | 超出任务额度，`sum(Y)` 将超过 X；`details` 带 `estimated_minutes`、`deducted_minutes`、`remaining_minutes`、`work_minutes` |
+| `423008` | 409  | 节点不可扣除：不在正式版本、是 Summary Node 或 X 为空                                                                      |
 
 ## 11. 决策记录
 

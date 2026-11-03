@@ -76,6 +76,7 @@ export function presentUsage(usage: ServicePointUsage): UsageView {
       ...presentNodeQuota(node),
       deducted_points: node.deductedPoints,
       deductible: node.deductible,
+      not_deductible_reason: node.notDeductibleReason,
     })),
     totals: {
       estimated_minutes: usage.totals.estimatedMinutes,

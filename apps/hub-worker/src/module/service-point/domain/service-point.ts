@@ -62,6 +62,18 @@ export function deductionPoints(workMinutes: number, multiplierBp: number): numb
   return Math.floor((workMinutes * multiplierBp + 9_999) / 10_000);
 }
 
+export const notDeductibleReasons = ["no_estimate", "quota_exhausted"] as const;
+export type NotDeductibleReason = (typeof notDeductibleReasons)[number];
+
+/** 节点不可扣除的原因；可扣除时为 null。 */
+export function notDeductibleReason(
+  estimatedMinutes: number | null,
+  deductedMinutes: number,
+): NotDeductibleReason | null {
+  if (estimatedMinutes === null) return "no_estimate";
+  return deductedMinutes >= estimatedMinutes ? "quota_exhausted" : null;
+}
+
 /** 节点剩余额度；X 为空时不可扣除，已扣超出当前 X 时显示为 0。 */
 export function remainingMinutes(estimatedMinutes: number | null, deductedMinutes: number) {
   return estimatedMinutes === null ? null : Math.max(0, estimatedMinutes - deductedMinutes);
@@ -87,10 +99,22 @@ export function planDeduction(input: DeductionPlanInput): DeductionPlan {
   if (input.estimatedMinutes === null) throw errors.nodeNotDeductible;
   if (!Number.isSafeInteger(input.workMinutes) || input.workMinutes < 1) throw errors.invalidInput;
   const deductedMinutesAfter = input.deductedMinutes + input.workMinutes;
-  if (deductedMinutesAfter > input.estimatedMinutes) throw errors.taskQuotaExceeded;
+  if (deductedMinutesAfter > input.estimatedMinutes) {
+    throw errors.taskQuotaExceeded.withDetails({
+      estimated_minutes: input.estimatedMinutes,
+      deducted_minutes: input.deductedMinutes,
+      remaining_minutes: Math.max(0, input.estimatedMinutes - input.deductedMinutes),
+      work_minutes: input.workMinutes,
+    });
+  }
   const multiplierBp = serviceRateMultipliersBp[input.rateType];
   const points = deductionPoints(input.workMinutes, multiplierBp);
-  if (points > input.balancePoints) throw errors.insufficientBalance;
+  if (points > input.balancePoints) {
+    throw errors.insufficientBalance.withDetails({
+      required_points: points,
+      balance_points: input.balancePoints,
+    });
+  }
   return {
     multiplierBp,
     points,
@@ -108,7 +132,12 @@ export function planManualEntry(
   if (!Number.isSafeInteger(points) || points === 0) throw errors.invalidInput;
   if (kind === "grant" && points < 0) throw errors.invalidInput;
   const balanceAfter = balancePoints + points;
-  if (balanceAfter < 0) throw errors.insufficientBalance;
+  if (balanceAfter < 0) {
+    throw errors.insufficientBalance.withDetails({
+      required_points: -points,
+      balance_points: balancePoints,
+    });
+  }
   if (balanceAfter > maxServicePoints) throw errors.invalidInput;
   return balanceAfter;
 }

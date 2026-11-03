@@ -1,9 +1,20 @@
 import { HubError, type HubErrorStatus } from "../../shared/domain/error";
 
 export class ServicePointError extends HubError {
-  constructor(code: number, status: HubErrorStatus, publicMessage: string) {
+  constructor(
+    code: number,
+    status: HubErrorStatus,
+    publicMessage: string,
+    /** 返回给客户端的结构化上下文，例如还差多少点数、还剩多少额度。 */
+    readonly details?: Record<string, unknown>,
+  ) {
     super(code, status, publicMessage);
     this.name = "ServicePointError";
+  }
+
+  /** 共享错误是单例；需要携带本次请求的上下文时派生一个同码的新实例。 */
+  withDetails(details: Record<string, unknown>): ServicePointError {
+    return new ServicePointError(this.code, this.status, this.publicMessage, details);
   }
 }
 

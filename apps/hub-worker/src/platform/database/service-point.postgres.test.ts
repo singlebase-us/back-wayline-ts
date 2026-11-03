@@ -213,13 +213,17 @@ describe("service point PostgreSQL transactions", () => {
 
     await publish(60);
 
-    await expect(deduct(1, "workday", 2)).rejects.toBe(errors.taskQuotaExceeded);
+    await expect(deduct(1, "workday", 2)).rejects.toMatchObject({
+      code: 423007,
+      details: { estimated_minutes: 60, deducted_minutes: 100, remaining_minutes: 0 },
+    });
     const usage = await servicePoints.getUsage(user, request.id);
     expect(usage.nodes[0]).toMatchObject({
       estimatedMinutes: 60,
       deductedMinutes: 100,
       remainingMinutes: 0,
       deductible: false,
+      notDeductibleReason: "quota_exhausted",
     });
 
     await publish(200);
@@ -231,7 +235,10 @@ describe("service point PostgreSQL transactions", () => {
     await publish(300);
     await grant(50, 0);
 
-    await expect(deduct(60, "workday", 1)).rejects.toBe(errors.insufficientBalance);
+    await expect(deduct(60, "workday", 1)).rejects.toMatchObject({
+      code: 423006,
+      details: { required_points: 60, balance_points: 50 },
+    });
     await expect(servicePoints.getAccount(outsider, organizationId)).rejects.toBe(errors.notFound);
     await expect(servicePoints.getUsage(outsider, request.id)).rejects.toBe(errors.notFound);
   });

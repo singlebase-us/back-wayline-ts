@@ -16,9 +16,11 @@ import type {
 import { servicePointErrors as errors } from "../domain/error";
 import {
   emptyAccount,
+  notDeductibleReason,
   planDeduction,
   planManualEntry,
   remainingMinutes,
+  type NotDeductibleReason,
   type ServicePointAccount,
   type ServicePointLedgerEntry,
 } from "../domain/service-point";
@@ -45,6 +47,7 @@ export interface DeductionResult {
 export interface UsageNode extends NodeQuota {
   deductedPoints: number;
   deductible: boolean;
+  notDeductibleReason: NotDeductibleReason | null;
 }
 
 export interface ServicePointUsage {
@@ -248,6 +251,7 @@ export class ServicePointService {
         const estimatedMinutes = node.attributes.estimated_minutes;
         const deducted = totalsByNode.get(node.ref) ?? { minutes: 0, points: 0 };
         const remaining = remainingMinutes(estimatedMinutes, deducted.minutes);
+        const reason = notDeductibleReason(estimatedMinutes, deducted.minutes);
         return [
           {
             nodeRef: node.ref,
@@ -255,7 +259,8 @@ export class ServicePointService {
             deductedMinutes: deducted.minutes,
             remainingMinutes: remaining,
             deductedPoints: deducted.points,
-            deductible: remaining !== null && remaining > 0,
+            deductible: reason === null,
+            notDeductibleReason: reason,
           },
         ];
       });
