@@ -64,7 +64,7 @@ export const invitationRoles = ["collaborator"] as const;
 
 创建和重发时，Hub 通过已有用户服务连接调用 `GET /api/v1/user/me`，以可信 Actor 的 `X-User-ID` 实时读取
 账号邮箱，在数据库事务之外完成查询。受邀邮箱与当前操作人的账号邮箱经 trim + 小写后相同，返回
-`409 / 422006`（`cannot invite yourself`）。Owner 重发协作者的邀请时，比对 Owner 本人的邮箱。
+`409 / 422006`（`cannot invite yourself`）。重发只能由发起人本人执行，因此比对的始终是发起人自己的账号邮箱。
 
 邮箱不进入展示资料或 KV 缓存，避免用户更换邮箱后使用旧值判断。用户服务未配置、不可用或无法提供账号邮箱时，
 返回 `503 / 422007`（`inviter identity unavailable`），不跳过校验。拒绝时不创建记录、不记创建审计、不发邮件；

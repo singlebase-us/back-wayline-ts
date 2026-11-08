@@ -696,7 +696,7 @@ Hub User 版本只读并校验 Membership；Admin 版本位于 `/api/v1/admin` �
 | 删除 Organization             | 否   | 否               | 否                    | 404                | 后台软删除                   |
 | 管理 Membership               | 否   | 读成员列表       | 读成员列表            | 404                | 无对外 API                   |
 | 创建/列出邮箱邀请             | 否   | 是               | 是                    | 404                | 否                           |
-| 重发/撤销邮箱邀请             | 否   | 是               | 仅自己发出的邀请      | 404                | 否                           |
+| 重发/撤销邮箱邀请             | 否   | 仅自己发出的邀请 | 仅自己发出的邀请      | 404                | 否                           |
 | 预览邮箱邀请                  | 是   | —                | —                     | —                  | —                            |
 | 接受邮箱邀请                  | 否   | 已是成员则 409   | 已是成员则 409        | 成为 Collaborator  | 否                           |
 | 管理普通任务分组              | 否   | 是               | 是                    | 404                | 否                           |
@@ -915,7 +915,7 @@ H4 完成时必须满足：
 
 - 新 migration 可从空数据库和现有 `000001` 状态执行、验证并回滚；
 - Hub User 可以创建和查询 Organization，创建者自动成为唯一 Owner；
-- Owner 可以重命名、暂停、恢复和归档 Organization，Collaborator 只能读取；
+- Owner 可以重命名、暂停、恢复和归档 Organization，Collaborator 对 Organization 本身只能读取；
 - Admin 可以通过独立后台 Router 列出、查看和软删除 Organization，但不能代替 Hub User 创建、重命名或变更状态；
 - Organization 创建必定原子地产生唯一 Owner Membership 和 Audit Event；
 - Hub User 只能读取自己具有 Membership 的 Organization；

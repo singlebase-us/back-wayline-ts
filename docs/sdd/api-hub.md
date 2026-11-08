@@ -456,7 +456,7 @@ Authorization: Bearer <hub-user-token>
 ## 6. 组织邀请 API
 
 邀请的领域语义、状态机与配额见 [Organization 邮箱邀请设计](./sdd-organization-invitation.md)。任何有效
-Membership 都可以发起邀请；重发与撤销只有 Owner 或该邀请的发起人才可以执行。
+Membership 都可以发起邀请；重发与撤销只有该邀请的发起人才可以执行，Owner 也不例外。
 
 ### 6.1 创建邮箱邀请
 
