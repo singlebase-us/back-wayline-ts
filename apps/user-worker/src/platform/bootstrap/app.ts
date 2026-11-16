@@ -61,6 +61,7 @@ export interface UserBindings {
   USER_RESEND_API_KEY?: string;
   USER_RESEND_FROM_EMAIL?: string;
   USER_RESET_BASE_URL?: string;
+  USER_REGISTRATION_INVITE_CODES?: string;
 }
 
 interface UserRepositoryDependencies {
@@ -73,6 +74,7 @@ interface UserRepositoryDependencies {
   avatarStorage: AvatarStorage;
   oauthProviders?: OAuthProviders;
   cliAuth: CliAuthUseCases;
+  registrationInviteCodes?: string | undefined;
 }
 
 interface UserServiceDependencies {
@@ -101,6 +103,8 @@ export function createUserApp(dependencies: UserAppDependencies): OpenAPIHono {
             dependencies.tokens,
             dependencies.avatarStorage,
             dependencies.oauthProviders,
+            undefined,
+            parseInviteCodes(dependencies.registrationInviteCodes),
           ),
           jwks: dependencies.tokens,
         };
@@ -187,6 +191,7 @@ export async function fetchUserWorker(
           githubRedirectUri: env.USER_GITHUB_REDIRECT_URI,
         }),
         cliAuth: createCliAuthService(database, userRepository, tokens, env),
+        registrationInviteCodes: env.USER_REGISTRATION_INVITE_CODES,
       }),
     };
   }
@@ -253,7 +258,18 @@ function environmentKey(env: UserBindings): string {
     env.USER_RESEND_API_KEY,
     env.USER_RESEND_FROM_EMAIL,
     env.USER_RESET_BASE_URL,
+    env.USER_REGISTRATION_INVITE_CODES,
   ].join("\0");
+}
+
+/** Comma-separated invite codes; empty or unset leaves registration open. */
+export function parseInviteCodes(input: string | undefined): ReadonlySet<string> {
+  return new Set(
+    (input ?? "")
+      .split(",")
+      .map((code) => code.trim())
+      .filter((code) => code.length > 0),
+  );
 }
 
 export function positiveInteger(input: string, name: string): number {

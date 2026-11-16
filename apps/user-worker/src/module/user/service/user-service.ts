@@ -59,12 +59,19 @@ export class UserService {
     readonly avatarStorage: AvatarStorage | null = null,
     readonly oauthProviders: OAuthProviders = { google: null, github: null },
     readonly now: () => Date = () => new Date(),
+    readonly registrationInviteCodes: ReadonlySet<string> = new Set(),
   ) {}
 
   async registerHubUser(
     request: RegisterHubUserRequest,
     ip: string,
   ): Promise<AuthenticationResult> {
+    if (
+      this.registrationInviteCodes.size > 0 &&
+      !this.registrationInviteCodes.has(request.inviteCode?.trim() ?? "")
+    ) {
+      throw userErrors.invalidInviteCode;
+    }
     const user = await this.createHubUser(request.username, request.email, request.password);
     return await this.completeLogin(user, ActorType.HubUser, ip);
   }

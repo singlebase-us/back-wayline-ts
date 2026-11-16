@@ -60,6 +60,7 @@ const app = createUserApp({
     githubClientSecret: process.env.USER_GITHUB_CLIENT_SECRET,
     githubRedirectUri: process.env.USER_GITHUB_REDIRECT_URI,
   }),
+  registrationInviteCodes: process.env.USER_REGISTRATION_INVITE_CODES,
   cliAuth: new CliAuthService(
     new PostgresCliAuthRepository(database, databaseSchema),
     userRepository,

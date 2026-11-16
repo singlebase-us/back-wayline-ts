@@ -14,7 +14,16 @@ const credentialsShape = {
 };
 
 export const registerHubUserRequestSchema = z
-  .object(credentialsShape)
+  .object({
+    ...credentialsShape,
+    invite_code: z
+      .string()
+      .trim()
+      .max(128)
+      .optional()
+      .meta({ description: "注册邀请码；服务端配置了邀请码时必填", example: "WAYLINE-2026" }),
+  })
+  .transform(({ invite_code: inviteCode, ...credentials }) => ({ ...credentials, inviteCode }))
   .meta({ id: "RegisterHubUserRequest" });
 
 export const createAdminUserRequestSchema = z

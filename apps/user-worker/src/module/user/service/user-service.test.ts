@@ -276,3 +276,54 @@ describe("UserService session watermark", () => {
     expect(tokens.issueRefresh).toHaveBeenCalledWith(userId, ActorType.HubUser, at);
   });
 });
+
+describe("UserService registration invite codes", () => {
+  const request = {
+    username: "Bob",
+    email: "bob@example.com",
+    password: "password123",
+    inviteCode: undefined,
+  };
+
+  function registrationService(codes: string[]) {
+    const repository = mockPort<UserRepository>({
+      createHubUser: vi.fn(async () => undefined),
+      findSessionRevokedAt: async () => null,
+      recordLogin: async () => undefined,
+    });
+    const tokens = mockPort<AuthTokenProvider>({
+      issueAccess: async () => ({ token: "access", expiresIn: 900 }),
+      issueRefresh: async () => ({ token: "refresh", expiresIn: 2592000 }),
+    });
+    const service = new UserService(
+      repository,
+      hasher,
+      passwordValidator,
+      tokens,
+      null,
+      undefined,
+      undefined,
+      new Set(codes),
+    );
+    return { repository, service };
+  }
+
+  it("rejects a missing or unknown invite code before creating the user", async () => {
+    const { repository, service } = registrationService(["alpha", "beta"]);
+    await expect(service.registerHubUser(request, "")).rejects.toBe(userErrors.invalidInviteCode);
+    await expect(service.registerHubUser({ ...request, inviteCode: "gamma" }, "")).rejects.toBe(
+      userErrors.invalidInviteCode,
+    );
+    expect(repository.createHubUser).not.toHaveBeenCalled();
+  });
+
+  it("accepts any configured invite code, and any request when none is configured", async () => {
+    const gated = registrationService(["alpha", "beta"]);
+    await gated.service.registerHubUser({ ...request, inviteCode: " beta " }, "");
+    expect(gated.repository.createHubUser).toHaveBeenCalledOnce();
+
+    const open = registrationService([]);
+    await open.service.registerHubUser(request, "");
+    expect(open.repository.createHubUser).toHaveBeenCalledOnce();
+  });
+});

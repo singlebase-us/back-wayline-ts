@@ -179,10 +179,13 @@ export function createUserRouter(dependencies: {
       method: "post",
       path: "/api/v1/user/register",
       summary: "注册 Hub 用户",
+      description:
+        "服务端配置了 USER_REGISTRATION_INVITE_CODES 时，必须携带其中之一作为 invite_code。",
       tags: ["身份认证"],
       request: { body: jsonBody(registerHubUserRequestSchema, "注册信息") },
       responses: {
         201: jsonResponse("注册成功", authSuccessSchema),
+        403: jsonResponse("邀请码缺失或无效", errorSchema),
         409: jsonResponse("邮箱已注册", errorSchema),
       },
     }),

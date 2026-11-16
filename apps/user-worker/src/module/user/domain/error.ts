@@ -32,6 +32,7 @@ export const userErrors = {
   passwordResetTooSoon: new UserError(410015, 409, "too many password reset requests"),
   passwordResetUnavailable: new UserError(410016, 503, "password reset is unavailable"),
   invalidResetToken: new UserError(410017, 401, "invalid or expired password reset link"),
+  invalidInviteCode: new UserError(410018, 403, "invalid invite code"),
 } as const;
 
 export class AvatarObjectNotFoundError extends Error {
